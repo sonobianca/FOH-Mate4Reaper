@@ -2,10 +2,11 @@
 
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are kept at the bottom, with what was found.
-New items get the next free number (next: 252).
+New items get the next free number (next: 253).
 
 ## Open
 
+- [ ] 252. (0.15.30) The Controls library window keeps its position when FOH-Mate is closed and started again (not just when the window is closed and reopened). The first time ever it still opens next to the Racks window.
 - [ ] 251. (0.15.29) Mouse cursors in design mode: over a selected control's handle the matching resize cursor (left-right on the side handles of a horizontal slider, up-down on a vertical slider's, diagonal arrows on corners, four arrows on a line's ends); it stays while you drag the handle. Over a control (not its handle) the four-arrow cursor.
 - [ ] 250. (0.15.29) Moving: drag a control (a button, a slider, an XY pad, a label, a frame by its edge, a line by its body): it follows the pointer cell by cell (a line by whole grid points, keeping its shape), never leaves the grid, and the cursor is four arrows while dragging. A plain click (no drag) only selects it and moves nothing. The place is saved with the project. Dragging a handle still resizes; dragging empty space does nothing.
 - [ ] 249. (0.15.28) Frames: a frame's outline is drawn just outside its cells. Place a frame, then an encoder, a button... inside it on its border cells: they never touch or overlap the frame's edge. Clicking a frame selects it only on its edge (so what is inside stays pickable); a frame is drawn under the controls inside it.

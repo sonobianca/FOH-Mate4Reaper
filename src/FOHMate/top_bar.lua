@@ -268,6 +268,10 @@ function begin_window(id, title, def_w, def_h, p_open, flags, dock)
   if not st then
     local w, h = reaper.GetExtState(EXT_SECTION, 'win_' .. id):match('^(%d+)x(%d+)$')
     st = { w = tonumber(w) or def_w, h = tonumber(h) or def_h, last = -10 }
+    if KEEP_POS[id] then            -- its position too, from the last run
+      local px, py = reaper.GetExtState(EXT_SECTION, 'pos_' .. id):match('^(-?%d+),(-?%d+)$')
+      if px then st.x, st.y, st.px, st.py = tonumber(px), tonumber(py), tonumber(px), tonumber(py) end
+    end
     WINSZ[id] = st
   end
   local focus = false
@@ -310,6 +314,11 @@ function begin_window(id, title, def_w, def_h, p_open, flags, dock)
   if vis then
     st.last = FRAME
     st.x, st.y = ig.GetWindowPos(ctx)
+    if KEEP_POS[id] and not back and not ig.IsMouseDown(ctx, 0)
+       and (math.floor(st.x) ~= st.px or math.floor(st.y) ~= st.py) then     -- moved: kept for the next run
+      st.px, st.py = math.floor(st.x), math.floor(st.y)
+      reaper.SetExtState(EXT_SECTION, 'pos_' .. id, ('%d,%d'):format(st.px, st.py), true)
+    end
     if dock and ig.GetWindowDockID then                -- where it is docked (0: floating), kept for next time
       local did = ig.GetWindowDockID(ctx) or 0
       if did ~= st.dock then
