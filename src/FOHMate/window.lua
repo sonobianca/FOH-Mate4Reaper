@@ -1332,9 +1332,10 @@ function draw_perf_scrollbar(dl, x, y, w, h)
     local mx = ig.GetMousePos(ctx)
     PERF_SET_X = clamp((mx - x - thumb / 2) / math.max(1, w - thumb), 0, 1) * smx
   end
-  local ink = S.daylight and 0x000000FF or 0xFFFFFFFF
-  ig.DrawList_AddRectFilled(dl, x, ty, x + w, ty + th, (ink & 0xFFFFFF00) | 0x28, th / 2)
-  ig.DrawList_AddRectFilled(dl, tx, ty, tx + thumb, ty + th, (ink & 0xFFFFFF00) | ((act or hov) and 0xE0 or 0x90), th / 2)
+  -- ImGui's own scrollbar colors, so it looks like the other scrollbars (Daylight included)
+  local grab = act and ig.Col_ScrollbarGrabActive() or (hov and ig.Col_ScrollbarGrabHovered() or ig.Col_ScrollbarGrab())
+  ig.DrawList_AddRectFilled(dl, x, ty, x + w, ty + th, ig.GetStyleColor(ctx, ig.Col_ScrollbarBg()), th / 2)
+  ig.DrawList_AddRectFilled(dl, tx, ty, tx + thumb, ty + th, ig.GetStyleColor(ctx, grab), th / 2)
   hint_hovered('Drag: move the racks sideways')
 end
 
