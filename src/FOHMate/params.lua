@@ -2019,11 +2019,17 @@ end
 
 PARAM_WIN_RESTORE = nil   -- set at start: the windows to open again, once (in Edit mode, with a rack)
 
+-- the Parameters and Inspector windows are closed in Show mode and in Performance mode (the Performance
+-- panel has its own controls)
+function param_windows_blocked()
+  return is_locked() or S.view == 'perf'
+end
+
 function draw_param_picker()
   if PARAM_WIN_RESTORE then
     local w = PARAM_WIN_RESTORE
     PARAM_WIN_RESTORE = nil
-    if not is_locked() and #param_racks() > 0 then
+    if not param_windows_blocked() and #param_racks() > 0 then
       if w:find('t') then param_pick_toggle('tree') end
       if w:find('i') then param_pick_toggle('insp') end
     end
@@ -2031,8 +2037,8 @@ function draw_param_picker()
   local P = PARAM_PICK
   if not P then return end
   -- Show mode closes them; back in Edit mode they come back (Settings > Reopen the Parameters and Inspector windows)
-  if P.back and not is_locked() then
-    if CFG.reopen_windows ~= 0 and valid(P.tr) and #param_racks() > 0 then
+  if P.back and not param_windows_blocked() then
+    if (CFG.reopen_windows ~= 0 or P.back.view) and valid(P.tr) and #param_racks() > 0 then
       P.tree_open, P.insp_open = P.back.tree, P.back.insp
       if P.insp_open then raise_window('paraminsp') end          -- (in front, not stuck behind the Racks window)
       if P.tree_open then raise_window('parampick', true) end
@@ -2040,9 +2046,10 @@ function draw_param_picker()
     P.back = nil
   end
   if not (P.tree_open or P.insp_open) then P.hl, P.focus = nil, nil; return end
-  if not valid(P.tr) or is_locked() then
-    if is_locked() then P.back = { tree = P.tree_open, insp = P.insp_open } end
-    P.tree_open, P.insp_open, P.hl, P.focus = false, false, nil, nil     -- (Show mode closes them)
+  if not valid(P.tr) or param_windows_blocked() then
+    -- (Performance mode: they always come back when it is left; Show mode: as the setting says)
+    if param_windows_blocked() then P.back = { tree = P.tree_open, insp = P.insp_open, view = S.view == 'perf' } end
+    P.tree_open, P.insp_open, P.hl, P.focus = false, false, nil, nil     -- (Show and Performance modes close them)
     return
   end
   local D = param_pick_data(P)

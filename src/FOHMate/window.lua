@@ -1562,12 +1562,15 @@ function draw(dt, now)
         ig.DrawList_AddRectFilled(dl, x, sy, x + v.w, sy + M.fh, ig.GetStyleColor(ctx, ig.Col_ButtonActive()), ROUNDING)
       end
       local tw = ig.CalcTextSize(ctx, v[2])
+      local dim = not on and is_locked() and S.view == 'perf'            -- can't be picked now
       ig.DrawList_AddText(dl, x + (v.w - tw) / 2, sy + (M.fh - M.tlh) / 2,
-                          ig.GetStyleColor(ctx, on and ig.Col_Text() or ig.Col_TextDisabled()), v[2])
+                          ig.GetStyleColor(ctx, on and ig.Col_Text() or ig.Col_TextDisabled()) & (dim and 0xFFFFFF60 or 0xFFFFFFFF), v[2])
       ig.SetCursorScreenPos(ctx, x, sy)
-      if ig.InvisibleButton(ctx, 'view_' .. v[1], v.w, M.fh) and not on then set_view(v[1]) end
-      hint_hovered(v[3]:gsub('\n.*', ''))
-      if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, v[3]) end
+      -- in Show mode, the Performance view can't be left (the racks and panels would change under the show)
+      local stuck = is_locked() and S.view == 'perf' and not on
+      if ig.InvisibleButton(ctx, 'view_' .. v[1], v.w, M.fh) and not on and not stuck then set_view(v[1]) end
+      hint_hovered(stuck and 'Show mode: switch to Edit mode first to leave the Performance view' or (v[3]:gsub('\n.*', '')))
+      if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, stuck and 'Switch to Edit mode first to leave the Performance view.' or v[3]) end
       x = x + v.w
     end
   end

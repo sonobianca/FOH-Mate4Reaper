@@ -2,10 +2,12 @@
 
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are kept at the bottom, with what was found.
-New items get the next free number (next: 236).
+New items get the next free number (next: 238).
 
 ## Open
 
+- [ ] 237. (0.15.24) Show mode, Performance view: the Rack and Quick access segments of the view switch are dimmed and do nothing (tooltip: switch to Edit mode first); the Performance segment is the lit one. Edit mode: all three work again. From Quick access or Rack, Show mode can still switch to Performance.
+- [ ] 236. (0.15.24) Parameters and Inspector windows and the Performance view. (a) With Parameters and/or Inspector open in Quick access (Edit mode), switch to Performance: they close, and Display > Windows > Show parameter treeview / inspector are greyed out. (b) Back to Quick access (or Rack): the ones that were open come back, in front, where they were, also when Settings > Reopen the Parameters and Inspector windows is off. (c) With them open, Show mode, then Performance, Edit mode (still Performance), then Quick access: they come back. (d) Open only one of them: only that one comes back.
 
 ## Done
 

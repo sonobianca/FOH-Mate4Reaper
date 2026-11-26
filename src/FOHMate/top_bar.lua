@@ -94,7 +94,7 @@ function draw_display_menu()
   end
   if ig.BeginMenu(ctx, 'Windows') then
     local P = PARAM_PICK
-    local can = not is_locked()                          -- (the parameter windows are for Edit mode)
+    local can = not param_windows_blocked()              -- (the parameter windows are for Edit mode, not for Performance mode)
     if ig.MenuItem(ctx, 'Show parameter treeview', nil, P ~= nil and P.tree_open == true, can) then param_pick_toggle('tree') end
     if ig.MenuItem(ctx, 'Show parameters inspector', nil, P ~= nil and P.insp_open == true, can) then param_pick_toggle('insp') end
     ig.Separator(ctx)
