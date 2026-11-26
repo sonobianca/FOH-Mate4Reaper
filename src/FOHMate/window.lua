@@ -1320,7 +1320,7 @@ function draw_perf_scrollbar(dl, x, y, w, h)
   local smx, sx = PERF_SMX or 0, PERF_SX or 0
   if smx <= 1 then return end
   local th = 6
-  local ty = y + (h - th) / 2
+  local ty = y + h - th                                 -- the strip is the gap above it, then the bar
   local thumb = math.max(24, w * w / (w + smx))
   local tx = x + (w - thumb) * (sx / smx)
   ig.SetCursorScreenPos(ctx, x, y)
@@ -1622,7 +1622,7 @@ function draw(dt, now)
   -- panel, in a window only as tall as they are, so the rest of the panel stays clickable.
   local area_h = child_h
   local perf_view = S.view == 'perf'
-  local strip_h = perf_view and 12 or 0                  -- the sideways bar of the racks, above them
+  local strip_h = perf_view and (rack_gap() + 6) or 0   -- the sideways bar of the racks, above them: the gap under the top bar, then the bar (the racks' own gap follows)
   local racks_top = top + strip_h
   if perf_view then
     local base_h = 0

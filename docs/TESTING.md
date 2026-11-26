@@ -2,10 +2,11 @@
 
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are kept at the bottom, with what was found.
-New items get the next free number (next: 232).
+New items get the next free number (next: 233).
 
 ## Open
 
+- [ ] 232. (0.15.20) The racks' sideways bar (Performance view): the gap between the top bar and the bar equals the gap between the bar and the racks.
 - [ ] 231. (0.15.19) Performance view, the racks' sideways bar: no built-in scrollbar under the racks any more and no vertical scrollbar; with more racks than fit, a slim bar sits in a thin strip above the racks (thumb brighter when pointed at); click or drag it: the racks move sideways (a trackpad's sideways swipe still works). Open an FX section: the bar stays where it is, above the racks, not over the panel. Few racks: no bar. Quick access and Rack views keep their own scrollbars (unchanged).
 - [ ] 230. (0.15.19) The panel's title box is now a white frame (grey in Daylight) with no fill, white text. Hovering it, or anywhere on the panel, shows no tooltip (a rack's latency tooltip used to show there; it now only shows over the latency box when that box is visible).
 - [ ] 229. (0.15.18) Performance panel: at its top a title box reading "Performance", like a rack's name box (bold, centered, rounded) but a bit smaller, in grey; in Daylight too.
