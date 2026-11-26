@@ -2,10 +2,12 @@
 
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are kept at the bottom, with what was found.
-New items get the next free number (next: 250).
+New items get the next free number (next: 252).
 
 ## Open
 
+- [ ] 251. (0.15.29) Mouse cursors in design mode: over a selected control's handle the matching resize cursor (left-right on the side handles of a horizontal slider, up-down on a vertical slider's, diagonal arrows on corners, four arrows on a line's ends); it stays while you drag the handle. Over a control (not its handle) the four-arrow cursor.
+- [ ] 250. (0.15.29) Moving: drag a control (a button, a slider, an XY pad, a label, a frame by its edge, a line by its body): it follows the pointer cell by cell (a line by whole grid points, keeping its shape), never leaves the grid, and the cursor is four arrows while dragging. A plain click (no drag) only selects it and moves nothing. The place is saved with the project. Dragging a handle still resizes; dragging empty space does nothing.
 - [ ] 249. (0.15.28) Frames: a frame's outline is drawn just outside its cells. Place a frame, then an encoder, a button... inside it on its border cells: they never touch or overlap the frame's edge. Clicking a frame selects it only on its edge (so what is inside stays pickable); a frame is drawn under the controls inside it.
 - [ ] 248. (0.15.28) Lines are lines: drag a Line from the library (a horizontal line, 4 cells long, on grid points; the silhouette is a line too). Selected, it has a handle on each end: drag each end on its own, it lands exactly on grid dots (any direction, diagonals too), never leaves the grid, and can't shrink to a point. Click near the line (a few px) to select it. Saved with the project. Right-click it > Remove.
 - [ ] 247. (0.15.28) Selecting and resizing (design mode): click a control to select it (highlighted, with white square handles); click empty space to unselect; a control just placed is selected. Resize by the handles, always on cells, at least 1 cell, inside the grid: Encoder (corners, stays square), Horizontal slider (left and right only), Vertical slider (top and bottom only), Meter (top and bottom only), Button, XY pad, Label, Frame, Value box (all corners and sides). The size is saved with the project; leaving design mode unselects.

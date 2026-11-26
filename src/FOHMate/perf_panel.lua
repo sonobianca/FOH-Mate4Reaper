@@ -38,6 +38,7 @@ PERF_DRAG = nil     -- the kind being dragged from the library (nil: none)
 PERF_DRAG_SEEN = -10
 PERF_SEL  = nil     -- the identifier of the selected control (design mode)
 PERF_RS   = nil     -- a resize in progress: { h = the handle held }
+PERF_MV   = nil     -- a move in progress: { id, fx, fy (where it was grabbed, in cells), c0 (where it was) }
 PERF_MENU_ID = nil  -- the control the right-click menu is for
 PERF_GRID = nil     -- the grid of the panel this frame: { x, y, w, h, cs, cols, rows }
 
@@ -169,7 +170,7 @@ function perf_set_design(on)
   if on and not S.design then raise_window('perf_lib') end
   S.design = on
   S.lib_open = on
-  if not on then PERF_SEL, PERF_RS = nil, nil end
+  if not on then PERF_SEL, PERF_RS, PERF_MV = nil, nil, nil end
 end
 
 -- the pencil button, next to the title box and as tall as it: a frame, and a pencil drawn from corner to corner
@@ -356,6 +357,29 @@ function perf_resize(c, h, g, mx, my)
   c.col, c.row, c.cw, c.ch = L, T, R - L, B - T
 end
 
+-- the mouse cursor that goes with a handle (a line's ends move freely: four arrows)
+function perf_handle_cursor(h)
+  if h == 'e' or h == 'w' then return ig.MouseCursor_ResizeEW() end
+  if h == 'n' or h == 's' then return ig.MouseCursor_ResizeNS() end
+  if h == 'nw' or h == 'se' then return ig.MouseCursor_ResizeNWSE() end
+  if h == 'ne' or h == 'sw' then return ig.MouseCursor_ResizeNESW() end
+  return ig.MouseCursor_ResizeAll()
+end
+
+-- a control dragged to the pointer: it keeps its size and moves on the grid, inside it
+function perf_move(c, mv, g, mx, my)
+  local dx, dy = cell_round((mx - g.x) / g.cs - mv.fx), cell_round((my - g.y) / g.cs - mv.fy)
+  local o = mv.c0
+  if c.type == 'line' then
+    local lx, hx = math.min(o.col, o.x2), math.max(o.col, o.x2)
+    local ly, hy = math.min(o.row, o.y2), math.max(o.row, o.y2)
+    dx, dy = clamp(dx, -lx, g.cols - hx), clamp(dy, -ly, g.rows - hy)
+    c.col, c.row, c.x2, c.y2 = o.col + dx, o.row + dy, o.x2 + dx, o.y2 + dy
+  else
+    c.col, c.row = clamp(o.col + dx, 0, g.cols - c.cw), clamp(o.row + dy, 0, g.rows - c.ch)
+  end
+end
+
 ---------------------------------------------------------------- the panel
 
 -- The panel at the bottom of the window. It never scrolls (only the row of racks above it does); its content
@@ -420,23 +444,51 @@ function draw_perf_panel(w, h, M)
         local mx, my = ig.GetMousePos(ctx)
         local sel = perf_find(PERF_SEL)
         if PERF_RS then                                           -- a handle is held: the control follows the pointer
+          ig.SetMouseCursor(ctx, perf_handle_cursor(PERF_RS.h))
           if sel and ig.IsMouseDown(ctx, 0) then
             perf_resize(sel, PERF_RS.h, g, mx, my)
           else
             PERF_RS = nil
             perf_save()
           end
+        elseif PERF_MV then                                       -- a control is being dragged: it moves on the grid
+          if sel and ig.IsMouseDown(ctx, 0) then
+            if PERF_MV.moving or math.abs(mx - PERF_MV.mx) + math.abs(my - PERF_MV.my) > 3 then
+              PERF_MV.moving = true
+              ig.SetMouseCursor(ctx, ig.MouseCursor_ResizeAll())
+              perf_move(sel, PERF_MV, g, mx, my)
+            end
+          else
+            if PERF_MV.moving then perf_save() end
+            PERF_MV = nil
+          end
         elseif over and ig.IsMouseClicked(ctx, 0) then
           local hh = sel and perf_handle_at(sel, g, mx, my)
-          if hh then PERF_RS = { h = hh } else PERF_SEL = perf_hit(g, mx, my) end
+          if hh then
+            PERF_RS = { h = hh }
+          else
+            PERF_SEL = perf_hit(g, mx, my)                        -- (nothing there: unselected)
+            local c = perf_find(PERF_SEL)
+            if c then                                             -- dragging it moves it
+              local o = { col = c.col, row = c.row, x2 = c.x2, y2 = c.y2 }
+              PERF_MV = { id = c.id, mx = mx, my = my, c0 = o,
+                          fx = (mx - g.x) / g.cs, fy = (my - g.y) / g.cs }
+            end
+          end
         elseif over and ig.IsMouseClicked(ctx, 1) then
           local id = perf_hit(g, mx, my)
           if id then PERF_SEL, PERF_MENU_ID = id, id; ig.OpenPopup(ctx, 'perf_ctl_menu') else ig.OpenPopup(ctx, 'perf_menu') end
         end
-        if over and not PERF_RS then
+        if over and not PERF_RS and not PERF_MV then
           local id = perf_hit(g, mx, my)
           local c = perf_find(id)
-          hint_hovered(c and ('%s %s  \194\183  click: select  \194\183  right-click: remove it'):format(c.params.label, c.id)
+          local hh = sel and perf_handle_at(sel, g, mx, my)
+          if hh then
+            ig.SetMouseCursor(ctx, perf_handle_cursor(hh))
+          elseif c then
+            ig.SetMouseCursor(ctx, ig.MouseCursor_ResizeAll())      -- it can be dragged
+          end
+          hint_hovered(c and ('%s %s  \194\183  click: select  \194\183  drag: move  \194\183  right-click: remove it'):format(c.params.label, c.id)
                          or 'Click empty space: nothing selected  \194\183  right-click: the panel menu')
         end
       else
