@@ -2,10 +2,11 @@
 
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are kept at the bottom, with what was found.
-New items get the next free number (next: 229).
+New items get the next free number (next: 230).
 
 ## Open
 
+- [ ] 229. (0.15.18) Performance panel: at its top a title box reading "Performance", like a rack's name box (bold, centered, rounded) but a bit smaller, in grey; in Daylight too.
 - [ ] 228. (0.15.17) Settings: a new group **Rack row** holds the three folding settings (fold by themselves, also in Edit mode, fold after); they work in Quick access and in Performance, and the Display > Fold automatically tooltip points to them. The Quick access mode group keeps the rest (Control position, Emphasis...).
 - [ ] 227. (0.15.17) Performance view: the panel fills everything from the bottom of the racks to the help line. Show mode: it starts right under the folded racks (and their sideways scrollbar space) and doesn't move when you open an FX section; the section opens over it (clicks on the section work, the rest of the panel is not blocked). Edit mode: the panel starts under the full racks. Resizing the window resizes the panel.
 - [ ] 226. (0.15.16) The Performance panel is framed (white line in dark mode, grey in Daylight) on a dark grey background (light grey in Daylight), rounded like the racks, so it stands out from the window. Settings > Performance mode: Panel color and Panel color, Daylight change it at once and are kept after a restart. In Show mode, a rack's FX section opens above the panel and you can see it does.

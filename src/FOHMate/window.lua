@@ -1326,8 +1326,17 @@ function draw_perf_panel(w, h, M)
   if vis then
     local pdl = ig.GetWindowDrawList(ctx)
     ig.DrawList_AddRect(pdl, x + 1, y + 1, x + w - 1, y + h - 1, border, ROUNDING + 2, 0, 2)
-    ig.SetCursorScreenPos(ctx, x + 10, y + 8)
-    ig.TextDisabled(ctx, 'Performance panel')
+    -- the title box: like a rack's name box, a little smaller, in a neutral grey
+    local tc = rack_colors(0x909090, false)
+    local pad = math.max(PAD, 4)
+    local fs = NAME_FONT_SIZE * 0.85
+    local th = (name_font and (fs + 8) or (M.fh + 4))
+    ig.DrawList_AddRectFilled(pdl, x + pad, y + pad, x + w - pad, y + pad + th, tc.name_bg, ROUNDING)
+    local pushed = push_bold(name_font, fs)
+    local title = 'Performance'
+    local tw, lh = ig.CalcTextSize(ctx, title), ig.GetTextLineHeight(ctx)
+    ig.DrawList_AddText(pdl, x + (w - tw) / 2, y + pad + (th - lh) / 2, tc.name_txt, title)
+    if pushed then ig.PopFont(ctx) end
     ig.EndChild(ctx)
   end
 end
