@@ -1213,7 +1213,7 @@ function draw_perf_area(infos, M, dt, now)
   local x_left, y_top = ig.GetCursorScreenPos(ctx)
   local gap = rack_gap()
   local wx = x_left + GLOW_M
-  local y = y_top + gap
+  local y = y_top + (S.view == 'perf' and PERF_BAR_GAP or gap)   -- Performance view: right under the bar above
   local rects = {}
 
   if #infos == 0 then
@@ -1313,6 +1313,8 @@ function draw_perf_area(infos, M, dt, now)
   ig.SetCursorScreenPos(ctx, x_left, deepest)
   ig.Dummy(ctx, total_w, 1)
 end
+
+PERF_BAR_GAP = 4      -- Performance view: the gap above and below the racks' sideways bar
 
 -- Performance view: the sideways bar of the row of racks, in a strip above them (the built-in one
 -- would sit under the racks, over the panel). Click or drag to move the racks.
@@ -1622,7 +1624,7 @@ function draw(dt, now)
   -- panel, in a window only as tall as they are, so the rest of the panel stays clickable.
   local area_h = child_h
   local perf_view = S.view == 'perf'
-  local strip_h = perf_view and (rack_gap() + 6) or 0   -- the sideways bar of the racks, above them: the gap under the top bar, then the bar (the racks' own gap follows)
+  local strip_h = perf_view and (PERF_BAR_GAP + 6) or 0   -- the sideways bar of the racks, above them: a small gap under the top bar, then the bar (the racks start the same small gap below it)
   local racks_top = top + strip_h
   if perf_view then
     local base_h = 0
@@ -1632,7 +1634,7 @@ function draw(dt, now)
       for _, inf in ipairs(infos) do base_h = math.max(base_h, inf.nat) end
     end
     local gap = rack_gap()
-    local panel_top = strip_h + gap + base_h + gap
+    local panel_top = strip_h + PERF_BAR_GAP + base_h + gap
     local ext = strip_h + (PERF_EXT or 0) + gap         -- what the racks need right now (last frame)
     child_h = math.min(area_h, math.max(panel_top, ext)) - strip_h
     ig.SetCursorScreenPos(ctx, wx, top + math.min(panel_top, area_h - 40))
