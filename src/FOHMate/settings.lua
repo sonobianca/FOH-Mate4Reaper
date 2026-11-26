@@ -54,12 +54,12 @@ SCHEMA = {
   { group = 'FX type colors', key = 'col_DX', label = 'DX', kind = 'color', def = 0xB0B0B0 },
   { group = 'FX type colors', key = 'col_Other', label = 'Other', kind = 'color', def = 0x9A9A9A },
 
-  { group = 'Performance mode', key = 'perf_cell', label = 'Grid cell size', kind = 'i', min = 24, max = 120, def = 48, fmt = '%d px',
-    tip = 'The Performance panel grid: controls snap to square cells of this size.' },
-  { group = 'Performance mode', key = 'perf_panel_col', label = 'Panel color', kind = 'color', def = 0x2A2A2A,
-    tip = 'The background of the Performance panel (not in Daylight mode).' },
-  { group = 'Performance mode', key = 'perf_panel_col_day', label = 'Panel color, Daylight', kind = 'color', def = 0xD6D6D6,
-    tip = 'The background of the Performance panel in Daylight mode.' },
+  { group = 'Performance mode', key = 'perf_cell', label = 'Grid cell size', kind = 'i', min = 24, max = 120, def = 48, fmt = '%d px', proj = true,
+    tip = 'The Performance panel grid: controls snap to square cells of this size.\nSaved with the project.' },
+  { group = 'Performance mode', key = 'perf_panel_col', label = 'Panel color', kind = 'color', def = 0x2A2A2A, proj = true,
+    tip = 'The background of the Performance panel (not in Daylight mode).\nSaved with the project.' },
+  { group = 'Performance mode', key = 'perf_panel_col_day', label = 'Panel color, Daylight', kind = 'color', def = 0xD6D6D6, proj = true,
+    tip = 'The background of the Performance panel in Daylight mode.\nSaved with the project.' },
 
   { group = 'Behavior', key = 'copy_mod', label = 'Copy modifier key', kind = 'mod', def = 'ctrl',
     tip = 'Hold while dropping an FX to copy it (Ctrl is Cmd on macOS).' },
@@ -153,7 +153,9 @@ function migrate_cfg()
   end
 end
 
+-- the Performance panel's look (e.proj) belongs to the project; every other setting is general
 function save_cfg_value(e)
+  if e.proj then return perf_save_cfg() end
   reaper.SetExtState(EXT_SECTION, 'cfg_' .. e.key, tostring(CFG[e.key]), true)
 end
 
@@ -162,6 +164,7 @@ function reset_cfg()
     CFG[e.key] = e.def
     reaper.DeleteExtState(EXT_SECTION, 'cfg_' .. e.key, true)
   end
+  perf_save_cfg()
 end
 
 -- copies the editable settings into the names the rest of the script uses

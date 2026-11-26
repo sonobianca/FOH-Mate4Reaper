@@ -85,6 +85,22 @@ end
 
 ---------------------------------------------------------------- saved with the project
 
+-- the panel's look (the settings marked proj in SCHEMA: grid cell size, panel colors) is saved with the project
+function perf_proj_cfg()
+  local t = {}
+  for _, e in ipairs(SCHEMA) do
+    if e.proj then t[#t + 1] = ('%s=%s'):format(e.key, tostring(CFG[e.key])) end
+  end
+  return table.concat(t, ';')
+end
+
+function perf_save_cfg()
+  local str = perf_proj_cfg()
+  reaper.SetProjExtState(0, EXT_SECTION, 'perf_cfg', str)
+  PERF_RAW = nil                       -- (read the whole thing again next time: cheap, and always right)
+  PERF_CFG_SAVED = str
+end
+
 function perf_save()
   local lines = {}
   for _, c in ipairs(PERF_CTLS) do
@@ -92,7 +108,7 @@ function perf_save()
   end
   reaper.SetProjExtState(0, EXT_SECTION, 'perf_controls', table.concat(lines, '\n'))
   reaper.SetProjExtState(0, EXT_SECTION, 'perf_seq', tostring(PERF_SEQ))
-  PERF_RAW = table.concat(lines, '\n') .. '|' .. tostring(PERF_SEQ)
+  PERF_RAW = nil
 end
 
 -- read again when the project changes (a project tab, a new, closed or opened project, an undo): it is the
@@ -104,9 +120,16 @@ function perf_load_if_needed()
   PERF_PROJ, PERF_CNT = proj, cnt
   local _, str = reaper.GetProjExtState(0, EXT_SECTION, 'perf_controls')
   local _, seq = reaper.GetProjExtState(0, EXT_SECTION, 'perf_seq')
-  local raw = (str or '') .. '|' .. (seq or '')
+  local _, look = reaper.GetProjExtState(0, EXT_SECTION, 'perf_cfg')
+  local raw = (str or '') .. '|' .. (seq or '') .. '|' .. (look or '')
   if raw == PERF_RAW then return end
   PERF_RAW = raw
+  -- the panel's look: this project's, or the defaults when it has none yet
+  local vals = {}
+  for k, v in (look or ''):gmatch('([%w_]+)=([^;]*)') do vals[k] = tonumber(v) end
+  for _, e in ipairs(SCHEMA) do
+    if e.proj then CFG[e.key] = clamp(vals[e.key] or e.def, e.min or 0, e.max or 0xFFFFFF) end
+  end
   PERF_CTLS = {}
   for line in (str or ''):gmatch('[^\n]+') do
     local id, kind, col, row, cw, ch = line:match('^([^,]+),([^,]+),(-?%d+),(-?%d+),(%d+),(%d+)$')
@@ -319,6 +342,7 @@ end
 ---------------------------------------------------------------- the controls library (a window)
 
 function draw_perf_lib()
+  perf_load_if_needed()                        -- the open project's controls and panel look (Settings shows them too)
   -- design mode is for Edit mode, in the Performance view only
   if S.design and (is_locked() or S.view ~= 'perf') then perf_set_design(false) end
   if not S.lib_open then return end

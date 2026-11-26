@@ -2,10 +2,11 @@
 
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are kept at the bottom, with what was found.
-New items get the next free number (next: 246).
+New items get the next free number (next: 247).
 
 ## Open
 
+- [ ] 246. (0.15.27) The panel's look is saved with the project: Settings > Performance mode: Grid cell size, Panel color and Panel color, Daylight (their tooltips say "Saved with the project"). Set different values in two projects (tabs): each project keeps its own, switching tabs, closing and reopening the project, and Ctrl+Z follow the project; a project that never had any starts with the defaults (48 px, dark grey, light grey). "Reset to defaults" in Settings puts the open project's values back to the defaults. Restarting REAPER keeps them (they are in the project file).
 - [ ] 245. (0.15.26) The controls always belong to the open project: close the project (File > Close project, or open another one in the same tab, or New project): the panel shows that project's controls (none for a new one); switching project tabs does the same; Ctrl+Z after placing or removing a control undoes it with the project.
 - [ ] 244. (0.15.26) The Controls library window reopens where it was when it was closed (in the same session).
 - [ ] 243. (0.15.26) The pencil button now sits beside the title box (outside its frame, as tall as it): a pencil drawn from corner to corner with a clear sharpened tip (lead point) at the lower left and a pink eraser at the upper right; the button lights up when pointed at (thicker frame) and stays lit while design mode is on; dimmed in Show mode. The title box is a bit shorter and its text stays centered in it.
