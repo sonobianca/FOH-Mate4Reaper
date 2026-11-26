@@ -2,10 +2,13 @@
 
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are kept at the bottom, with what was found.
-New items get the next free number (next: 255).
+New items get the next free number (next: 258).
 
 ## Open
 
+- [ ] 257. (0.15.32) Right-click an FX in a rack: "Inspect FX..." is greyed out in the Rack and Performance views and works in Quick access (as the other Display options, 253).
+- [ ] 256. (0.15.32) Reordering the tabs: press on a tab and drag: its outline (white frame) follows the pointer, the tab stays dim where it was, a bar between tabs shows where it will land; let go: the pages are in the new order (the controls stay with their page). A simple click only shows that page. The order is saved with the project.
+- [ ] 255. (0.15.32) Pages (Page 1-3): each control belongs to one page; a control added (dropped from the library) goes on the page being shown; switching pages shows only that page's controls (and its selection is dropped); controls that already existed are on Page 1; the page of each control, and the pages, are saved with the project (close and reopen it). Lines, frames and the rest all follow.
 - [ ] 254. (0.15.31) Placeholder tabs along the bottom of the Performance panel: "Page 1", "Page 2", "Page 3" in rounded boxes like the title box, a small "+" after them. The current tab is lit (frame and light fill), the others dimmer, a light fill when pointed at; clicking one lights it (nothing else changes, they are only to see how tabs look); the + has a tooltip "New pages come later". The grid area ends above the tabs; Daylight looks right; a narrow panel is not a problem (tabs run off the right edge for now).
 - [ ] 253. (0.15.31) Display menu: Emphasis, Hide disabled parameters and Windows are greyed out in the Rack and Performance views and usable in Quick access (Windows also needs Edit mode, as before). Fold automatically and Rack latency box stay usable in every view.
 

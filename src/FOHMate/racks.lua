@@ -690,7 +690,7 @@ function draw_rack(info, x0, y0, H, M, dt, now, vis_h)
         ig.EndMenu(ctx)
       end
       if ig.MenuItem(ctx, 'Color...') then fx_open_picker(tr, fx_guid, it.name) end
-      if ig.MenuItem(ctx, 'Inspect FX...') then param_pick_fx(tr, fx_guid) end
+      if ig.MenuItem(ctx, 'Inspect FX...', nil, false, S.view == 'quick') then param_pick_fx(tr, fx_guid) end   -- (the Inspector is for the Quick access view)
       if ig.MenuItem(ctx, 'Delete FX...') then
         -- with rows in the Performance it always asks, even after "Don't show this again": remove
         -- the rows too, or keep them for a matching FX to take back

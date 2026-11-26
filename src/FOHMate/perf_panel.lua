@@ -40,8 +40,9 @@ PERF_SEL  = nil     -- the identifier of the selected control (design mode)
 PERF_RS   = nil     -- a resize in progress: { h = the handle held }
 PERF_MV   = nil     -- a move in progress: { id, fx, fy (where it was grabbed, in cells), c0 (where it was) }
 PERF_MENU_ID = nil  -- the control the right-click menu is for
-PERF_TABS = { 'Page 1', 'Page 2', 'Page 3' }   -- placeholders, to see how tabs look (no effect yet)
-PERF_PAGE = 1
+PERF_PAGES = {}     -- the pages (tabs) of the panel, in order: { id = 'p1', name = 'Page 1' }; every control is on one
+PERF_PAGE_ID = nil  -- the page shown
+PERF_TD   = nil     -- a tab being dragged: { from, sx (where it was grabbed), moving }
 PERF_GRID = nil     -- the grid of the panel this frame: { x, y, w, h, cs, cols, rows }
 
 -- a simple picture of a kind of control, in a square of side s at (x, y)
@@ -111,11 +112,14 @@ function perf_save()
   local lines = {}
   for _, c in ipairs(PERF_CTLS) do
     if c.type == 'line' then          -- a line: its two ends (grid points) take the place of the size
-      lines[#lines + 1] = ('%s,%s,%d,%d,%d,%d'):format(c.id, c.type, c.col, c.row, c.x2, c.y2)
+      lines[#lines + 1] = ('%s,%s,%d,%d,%d,%d,%s'):format(c.id, c.type, c.col, c.row, c.x2, c.y2, c.page)
     else
-      lines[#lines + 1] = ('%s,%s,%d,%d,%d,%d'):format(c.id, c.type, c.col, c.row, c.cw, c.ch)
+      lines[#lines + 1] = ('%s,%s,%d,%d,%d,%d,%s'):format(c.id, c.type, c.col, c.row, c.cw, c.ch, c.page)
     end
   end
+  local pages = {}
+  for _, pg in ipairs(PERF_PAGES) do pages[#pages + 1] = pg.id .. ',' .. pg.name end
+  reaper.SetProjExtState(0, EXT_SECTION, 'perf_pages', table.concat(pages, '\n'))
   reaper.SetProjExtState(0, EXT_SECTION, 'perf_controls', table.concat(lines, '\n'))
   reaper.SetProjExtState(0, EXT_SECTION, 'perf_seq', tostring(PERF_SEQ))
   PERF_RAW = nil
@@ -123,6 +127,10 @@ end
 
 -- read again when the project changes (a project tab, a new, closed or opened project, an undo): it is the
 -- project's own saved text that counts, so the controls are always the open project's
+function perf_page(id)
+  for _, pg in ipairs(PERF_PAGES) do if pg.id == id then return pg end end
+end
+
 function perf_load_if_needed()
   local proj = reaper.EnumProjects(-1)
   local cnt = reaper.GetProjectStateChangeCount(0)
@@ -131,7 +139,8 @@ function perf_load_if_needed()
   local _, str = reaper.GetProjExtState(0, EXT_SECTION, 'perf_controls')
   local _, seq = reaper.GetProjExtState(0, EXT_SECTION, 'perf_seq')
   local _, look = reaper.GetProjExtState(0, EXT_SECTION, 'perf_cfg')
-  local raw = (str or '') .. '|' .. (seq or '') .. '|' .. (look or '')
+  local _, pstr = reaper.GetProjExtState(0, EXT_SECTION, 'perf_pages')
+  local raw = (str or '') .. '|' .. (seq or '') .. '|' .. (look or '') .. '|' .. (pstr or '')
   if raw == PERF_RAW then return end
   PERF_RAW = raw
   -- the panel's look: this project's, or the defaults when it has none yet
@@ -140,12 +149,23 @@ function perf_load_if_needed()
   for _, e in ipairs(SCHEMA) do
     if e.proj then CFG[e.key] = clamp(vals[e.key] or e.def, e.min or 0, e.max or 0xFFFFFF) end
   end
+  -- the pages: this project's, or three placeholders for a project that has none yet
+  PERF_PAGES = {}
+  for line in (pstr or ''):gmatch('[^\n]+') do
+    local id, name = line:match('^([^,]+),(.*)$')
+    if id then PERF_PAGES[#PERF_PAGES + 1] = { id = id, name = name } end
+  end
+  if #PERF_PAGES == 0 then
+    for i = 1, 3 do PERF_PAGES[i] = { id = 'p' .. i, name = 'Page ' .. i } end
+  end
+  if not perf_page(PERF_PAGE_ID) then PERF_PAGE_ID = PERF_PAGES[1].id; PERF_SEL, PERF_RS, PERF_MV = nil, nil, nil end
   PERF_CTLS = {}
   for line in (str or ''):gmatch('[^\n]+') do
-    local id, kind, col, row, cw, ch = line:match('^([^,]+),([^,]+),(-?%d+),(-?%d+),(%d+),(%d+)$')
+    local id, kind, col, row, cw, ch, page = line:match('^([^,]+),([^,]+),(-?%d+),(-?%d+),(%d+),(%d+),?(%w*)$')
     if id and CTL_TYPES[kind] then
-      local c = { id = id, type = kind, col = tonumber(col), row = tonumber(row),
-                  cw = tonumber(cw), ch = tonumber(ch), params = { label = CTL_TYPES[kind].name } }
+      -- (controls saved before there were pages go on the first page)
+      local c = { id = id, type = kind, col = tonumber(col), row = tonumber(row), cw = tonumber(cw), ch = tonumber(ch),
+                  page = perf_page(page) and page or PERF_PAGES[1].id, params = { label = CTL_TYPES[kind].name } }
       if kind == 'line' then c.x2, c.y2, c.cw, c.ch = c.cw, c.ch, nil, nil end
       PERF_CTLS[#PERF_CTLS + 1] = c
     end
@@ -158,7 +178,7 @@ function perf_add_control(kind, col, row)
   local def = CTL_TYPES[kind]
   PERF_SEQ = PERF_SEQ + 1
   local c = { id = 'c' .. PERF_SEQ, type = kind, col = col, row = row, cw = def.cw, ch = def.ch,
-              params = { label = def.name } }
+              page = PERF_PAGE_ID, params = { label = def.name } }
   if kind == 'line' then c.x2, c.y2, c.cw, c.ch = col + def.cw, row, nil, nil end
   PERF_CTLS[#PERF_CTLS + 1] = c
   PERF_SEL = c.id
@@ -250,8 +270,9 @@ function perf_find(id)
   for _, c in ipairs(PERF_CTLS) do if c.id == id then return c end end
 end
 
--- is it on the panel (the grid may have got smaller)
+-- is it shown: on the page being shown, and on the grid (it may have got smaller)
 function perf_visible(c, g)
+  if c.page ~= PERF_PAGE_ID then return false end        -- on another page
   if c.type == 'line' then
     return c.col <= g.cols and c.x2 <= g.cols and c.row <= g.rows and c.y2 <= g.rows
   end
@@ -579,25 +600,37 @@ function draw_perf_panel(w, h, M)
       end
     end
 
-    -- the tabs (placeholders): rounded boxes like the title box; the current one is lit, the + is for later
+    -- the tabs: rounded boxes like the title box; the current page is lit; drag one to reorder (its outline follows
+    -- the pointer, a bar shows where it will go); the + (new pages) is for later
     do
-      local tx, ty = x + pad, y + h - pad - tab_h
+      local ty = y + h - pad - tab_h
       local pushed = push_bold(name_font, fs * 0.9)
       local tlh = ig.GetTextLineHeight(ctx)
-      for i, name in ipairs(PERF_TABS) do
-        local tw = math.max(80, ig.CalcTextSize(ctx, name) + 28)
-        ig.SetCursorScreenPos(ctx, tx, ty)
-        ig.InvisibleButton(ctx, 'perf_tab' .. i, tw, tab_h)
-        local on, hov = i == PERF_PAGE, ig.IsItemHovered(ctx)
-        if ig.IsItemClicked(ctx, 0) then PERF_PAGE = i end
-        if on or hov then
-          ig.DrawList_AddRectFilled(pdl, tx, ty, tx + tw, ty + tab_h, (ink & 0xFFFFFF00) | (on and 0x30 or 0x18), ROUNDING)
-        end
-        ig.DrawList_AddRect(pdl, tx, ty, tx + tw, ty + tab_h, on and border or ((ink & 0xFFFFFF00) | 0x70), ROUNDING, 0, on and 1.5 or 1)
-        ig.DrawList_AddText(pdl, tx + (tw - ig.CalcTextSize(ctx, name)) / 2, ty + (tab_h - tlh) / 2,
-                            (ink & 0xFFFFFF00) | (on and 0xFF or 0xA0), name)
-        hint_hovered('Pages of the panel (placeholders for now)')
+      local tabs, tx = {}, x + pad
+      for i, pg in ipairs(PERF_PAGES) do
+        local tw = math.max(80, ig.CalcTextSize(ctx, pg.name) + 28)
+        tabs[i] = { x = tx, w = tw }
         tx = tx + tw + pad
+      end
+      local mx = ig.GetMousePos(ctx)
+      local dragged = PERF_TD and PERF_TD.moving and PERF_TD.from
+      for i, pg in ipairs(PERF_PAGES) do
+        local t = tabs[i]
+        ig.SetCursorScreenPos(ctx, t.x, ty)
+        ig.InvisibleButton(ctx, 'perf_tab' .. i, t.w, tab_h)
+        local on, hov = pg.id == PERF_PAGE_ID, ig.IsItemHovered(ctx)
+        if ig.IsItemClicked(ctx, 0) then
+          if pg.id ~= PERF_PAGE_ID then PERF_PAGE_ID, PERF_SEL, PERF_RS, PERF_MV = pg.id, nil, nil, nil end
+          PERF_TD = { from = i, sx = mx, moving = false }
+        end
+        local a = (dragged == i) and 0.35 or 1          -- the tab being dragged is left dim where it was
+        if on or hov then
+          ig.DrawList_AddRectFilled(pdl, t.x, ty, t.x + t.w, ty + tab_h, (ink & 0xFFFFFF00) | math.floor((on and 0x30 or 0x18) * a), ROUNDING)
+        end
+        ig.DrawList_AddRect(pdl, t.x, ty, t.x + t.w, ty + tab_h, on and ((border & 0xFFFFFF00) | math.floor(0xFF * a)) or ((ink & 0xFFFFFF00) | math.floor(0x70 * a)), ROUNDING, 0, on and 1.5 or 1)
+        ig.DrawList_AddText(pdl, t.x + (t.w - ig.CalcTextSize(ctx, pg.name)) / 2, ty + (tab_h - tlh) / 2,
+                            (ink & 0xFFFFFF00) | math.floor((on and 0xFF or 0xA0) * a), pg.name)
+        hint_hovered('Click: show this page  \194\183  drag: change the order of the pages')
       end
       ig.SetCursorScreenPos(ctx, tx, ty)
       ig.InvisibleButton(ctx, 'perf_tab_add', tab_h, tab_h)
@@ -607,6 +640,37 @@ function draw_perf_panel(w, h, M)
       ig.DrawList_AddLine(pdl, cx - 5, cy, cx + 5, cy, (ink & 0xFFFFFF00) | 0x80, 2)
       ig.DrawList_AddLine(pdl, cx, cy - 5, cx, cy + 5, (ink & 0xFFFFFF00) | 0x80, 2)
       if hov then ig.SetTooltip(ctx, 'New pages come later') end
+
+      -- a tab being dragged
+      if PERF_TD then
+        local from = PERF_TD.from
+        local f = tabs[from]
+        if f and ig.IsMouseDown(ctx, 0) then
+          if not PERF_TD.moving and math.abs(mx - PERF_TD.sx) > 4 then PERF_TD.moving = true end
+          if PERF_TD.moving then
+            ig.SetMouseCursor(ctx, ig.MouseCursor_ResizeAll())
+            -- where it would go: after as many of the other tabs as are left of the pointer's tab center
+            local gx0 = mx - (PERF_TD.sx - f.x)
+            local to, others = 1, {}
+            for i, t in ipairs(tabs) do if i ~= from then others[#others + 1] = t end end
+            for _, t in ipairs(others) do if gx0 + f.w / 2 > t.x + t.w / 2 then to = to + 1 end end
+            PERF_TD.to = to
+            local bx = others[to] and (others[to].x - pad / 2) or (others[#others].x + others[#others].w + pad / 2)
+            ig.DrawList_AddLine(pdl, bx, ty - 3, bx, ty + tab_h + 3, border, 3)
+            ig.DrawList_AddRectFilled(pdl, gx0, ty, gx0 + f.w, ty + tab_h, (ink & 0xFFFFFF00) | 0x30, ROUNDING)
+            ig.DrawList_AddRect(pdl, gx0, ty, gx0 + f.w, ty + tab_h, border, ROUNDING, 0, 2)
+            local nm = PERF_PAGES[from].name
+            ig.DrawList_AddText(pdl, gx0 + (f.w - ig.CalcTextSize(ctx, nm)) / 2, ty + (tab_h - tlh) / 2, ink, nm)
+          end
+        else
+          if PERF_TD.moving and PERF_TD.to and PERF_TD.to ~= from then
+            local pg = table.remove(PERF_PAGES, from)
+            table.insert(PERF_PAGES, PERF_TD.to, pg)
+            perf_save()
+          end
+          PERF_TD = nil
+        end
+      end
       if pushed then ig.PopFont(ctx) end
     end
 
