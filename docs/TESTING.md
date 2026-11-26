@@ -2,10 +2,13 @@
 
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are kept at the bottom, with what was found.
-New items get the next free number (next: 247).
+New items get the next free number (next: 250).
 
 ## Open
 
+- [ ] 249. (0.15.28) Frames: a frame's outline is drawn just outside its cells. Place a frame, then an encoder, a button... inside it on its border cells: they never touch or overlap the frame's edge. Clicking a frame selects it only on its edge (so what is inside stays pickable); a frame is drawn under the controls inside it.
+- [ ] 248. (0.15.28) Lines are lines: drag a Line from the library (a horizontal line, 4 cells long, on grid points; the silhouette is a line too). Selected, it has a handle on each end: drag each end on its own, it lands exactly on grid dots (any direction, diagonals too), never leaves the grid, and can't shrink to a point. Click near the line (a few px) to select it. Saved with the project. Right-click it > Remove.
+- [ ] 247. (0.15.28) Selecting and resizing (design mode): click a control to select it (highlighted, with white square handles); click empty space to unselect; a control just placed is selected. Resize by the handles, always on cells, at least 1 cell, inside the grid: Encoder (corners, stays square), Horizontal slider (left and right only), Vertical slider (top and bottom only), Meter (top and bottom only), Button, XY pad, Label, Frame, Value box (all corners and sides). The size is saved with the project; leaving design mode unselects.
 - [ ] 246. (0.15.27) The panel's look is saved with the project: Settings > Performance mode: Grid cell size, Panel color and Panel color, Daylight (their tooltips say "Saved with the project"). Set different values in two projects (tabs): each project keeps its own, switching tabs, closing and reopening the project, and Ctrl+Z follow the project; a project that never had any starts with the defaults (48 px, dark grey, light grey). "Reset to defaults" in Settings puts the open project's values back to the defaults. Restarting REAPER keeps them (they are in the project file).
 - [ ] 245. (0.15.26) The controls always belong to the open project: close the project (File > Close project, or open another one in the same tab, or New project): the panel shows that project's controls (none for a new one); switching project tabs does the same; Ctrl+Z after placing or removing a control undoes it with the project.
 - [ ] 244. (0.15.26) The Controls library window reopens where it was when it was closed (in the same session).

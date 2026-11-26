@@ -19,7 +19,7 @@ CTL_LIB = {
   { group = 'Passive controls', items = {
     { type = 'label', name = 'Label', cw = 3, ch = 1 },
     { type = 'frame', name = 'Frame', cw = 4, ch = 3 },
-    { type = 'line',  name = 'Line',  cw = 4, ch = 1 },
+    { type = 'line',  name = 'Line',  cw = 4, ch = 0 },   -- (its two ends sit on grid points: it starts 4 cells long)
   } },
   { group = 'Display controls', items = {
     { type = 'valuebox', name = 'Value box', cw = 2, ch = 1 },
@@ -36,6 +36,9 @@ PERF_PROJ = nil     -- the project they were read from (and PERF_CNT: its state 
 PERF_CNT, PERF_RAW = nil, nil
 PERF_DRAG = nil     -- the kind being dragged from the library (nil: none)
 PERF_DRAG_SEEN = -10
+PERF_SEL  = nil     -- the identifier of the selected control (design mode)
+PERF_RS   = nil     -- a resize in progress: { h = the handle held }
+PERF_MENU_ID = nil  -- the control the right-click menu is for
 PERF_GRID = nil     -- the grid of the panel this frame: { x, y, w, h, cs, cols, rows }
 
 -- a simple picture of a kind of control, in a square of side s at (x, y)
@@ -104,7 +107,11 @@ end
 function perf_save()
   local lines = {}
   for _, c in ipairs(PERF_CTLS) do
-    lines[#lines + 1] = ('%s,%s,%d,%d,%d,%d'):format(c.id, c.type, c.col, c.row, c.cw, c.ch)
+    if c.type == 'line' then          -- a line: its two ends (grid points) take the place of the size
+      lines[#lines + 1] = ('%s,%s,%d,%d,%d,%d'):format(c.id, c.type, c.col, c.row, c.x2, c.y2)
+    else
+      lines[#lines + 1] = ('%s,%s,%d,%d,%d,%d'):format(c.id, c.type, c.col, c.row, c.cw, c.ch)
+    end
   end
   reaper.SetProjExtState(0, EXT_SECTION, 'perf_controls', table.concat(lines, '\n'))
   reaper.SetProjExtState(0, EXT_SECTION, 'perf_seq', tostring(PERF_SEQ))
@@ -134,8 +141,10 @@ function perf_load_if_needed()
   for line in (str or ''):gmatch('[^\n]+') do
     local id, kind, col, row, cw, ch = line:match('^([^,]+),([^,]+),(-?%d+),(-?%d+),(%d+),(%d+)$')
     if id and CTL_TYPES[kind] then
-      PERF_CTLS[#PERF_CTLS + 1] = { id = id, type = kind, col = tonumber(col), row = tonumber(row),
-                                    cw = tonumber(cw), ch = tonumber(ch), params = { label = CTL_TYPES[kind].name } }
+      local c = { id = id, type = kind, col = tonumber(col), row = tonumber(row),
+                  cw = tonumber(cw), ch = tonumber(ch), params = { label = CTL_TYPES[kind].name } }
+      if kind == 'line' then c.x2, c.y2, c.cw, c.ch = c.cw, c.ch, nil, nil end
+      PERF_CTLS[#PERF_CTLS + 1] = c
     end
   end
   PERF_SEQ = tonumber(seq) or 0
@@ -145,8 +154,11 @@ end
 function perf_add_control(kind, col, row)
   local def = CTL_TYPES[kind]
   PERF_SEQ = PERF_SEQ + 1
-  PERF_CTLS[#PERF_CTLS + 1] = { id = 'c' .. PERF_SEQ, type = kind, col = col, row = row, cw = def.cw, ch = def.ch,
-                                params = { label = def.name } }
+  local c = { id = 'c' .. PERF_SEQ, type = kind, col = col, row = row, cw = def.cw, ch = def.ch,
+              params = { label = def.name } }
+  if kind == 'line' then c.x2, c.y2, c.cw, c.ch = col + def.cw, row, nil, nil end
+  PERF_CTLS[#PERF_CTLS + 1] = c
+  PERF_SEL = c.id
   perf_save()
 end
 
@@ -157,6 +169,7 @@ function perf_set_design(on)
   if on and not S.design then raise_window('perf_lib') end
   S.design = on
   S.lib_open = on
+  if not on then PERF_SEL, PERF_RS = nil, nil end
 end
 
 -- the pencil button, next to the title box and as tall as it: a frame, and a pencil drawn from corner to corner
@@ -212,9 +225,135 @@ function perf_snap(kind, mx, my)
   local def = CTL_TYPES[kind]
   if not g or not def or def.cw > g.cols or def.ch > g.rows then return nil end
   if mx < g.x or my < g.y or mx > g.x + g.w or my > g.y + g.h then return nil end
+  if kind == 'line' then           -- a line sits on grid points: its start is the nearest one, 4 cells long
+    return clamp(cell_round((mx - g.x) / g.cs - def.cw / 2), 0, g.cols - def.cw), clamp(cell_round((my - g.y) / g.cs), 0, g.rows)
+  end
   local col = math.floor((mx - g.x) / g.cs - def.cw / 2 + 0.5)
   local row = math.floor((my - g.y) / g.cs - def.ch / 2 + 0.5)
   return clamp(col, 0, g.cols - def.cw), clamp(row, 0, g.rows - def.ch)
+end
+
+---------------------------------------------------------------- selecting and resizing
+
+function cell_round(v) return math.floor(v + 0.5) end
+
+-- how a kind of control can be resized: 'hv' both ways, 'h' sideways only, 'v' up and down only,
+-- 'sq' keeping its shape (a square), 'ends' a line: each end moves on its own
+CTL_RESIZE = { encoder = 'sq', hslider = 'h', vslider = 'v', button = 'hv', xy = 'hv', label = 'hv', frame = 'hv',
+               valuebox = 'hv', meter = 'v', line = 'ends' }
+
+function perf_find(id)
+  if not id then return nil end
+  for _, c in ipairs(PERF_CTLS) do if c.id == id then return c end end
+end
+
+-- is it on the panel (the grid may have got smaller)
+function perf_visible(c, g)
+  if c.type == 'line' then
+    return c.col <= g.cols and c.x2 <= g.cols and c.row <= g.rows and c.y2 <= g.rows
+  end
+  return c.col + c.cw <= g.cols and c.row + c.ch <= g.rows
+end
+
+-- the pixels a control covers: its cells; a frame is drawn just outside them (by 1 px, the controls inside
+-- keep 2 px from the cell edges), so what is placed inside a frame never touches its edge
+function perf_bounds(c, g)
+  local x1, y1 = g.x + c.col * g.cs, g.y + c.row * g.cs
+  local x2, y2 = x1 + c.cw * g.cs, y1 + c.ch * g.cs
+  if c.type == 'frame' then return x1 - 1, y1 - 1, x2 + 1, y2 + 1 end
+  return x1, y1, x2, y2
+end
+
+-- the handles of a selected control: { name, x, y }
+function perf_handles(c, g)
+  if c.type == 'line' then
+    return { { 'p1', g.x + c.col * g.cs, g.y + c.row * g.cs }, { 'p2', g.x + c.x2 * g.cs, g.y + c.y2 * g.cs } }
+  end
+  local x1, y1, x2, y2 = perf_bounds(c, g)
+  local mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+  local mode = CTL_RESIZE[c.type]
+  if mode == 'hv' then
+    return { { 'nw', x1, y1 }, { 'n', mx, y1 }, { 'ne', x2, y1 }, { 'e', x2, my },
+             { 'se', x2, y2 }, { 's', mx, y2 }, { 'sw', x1, y2 }, { 'w', x1, my } }
+  elseif mode == 'sq' then
+    return { { 'nw', x1, y1 }, { 'ne', x2, y1 }, { 'se', x2, y2 }, { 'sw', x1, y2 } }
+  elseif mode == 'h' then
+    return { { 'w', x1, my }, { 'e', x2, my } }
+  end
+  return { { 'n', mx, y1 }, { 's', mx, y2 } }
+end
+
+HANDLE_R = 5        -- half the side of a handle
+
+function perf_handle_at(c, g, mx, my)
+  for _, h in ipairs(perf_handles(c, g)) do
+    if math.abs(mx - h[2]) <= HANDLE_R + 2 and math.abs(my - h[3]) <= HANDLE_R + 2 then return h[1] end
+  end
+end
+
+function seg_dist(px, py, x1, y1, x2, y2)
+  local dx, dy = x2 - x1, y2 - y1
+  local l2 = dx * dx + dy * dy
+  local t = l2 > 0 and clamp(((px - x1) * dx + (py - y1) * dy) / l2, 0, 1) or 0
+  return math.sqrt((px - x1 - t * dx) ^ 2 + (py - y1 - t * dy) ^ 2)
+end
+
+-- the control under the pointer: controls first (the last placed on top), then lines, then frames (by their edge,
+-- so what is inside a frame can be picked)
+function perf_hit(g, mx, my)
+  for i = #PERF_CTLS, 1, -1 do
+    local c = PERF_CTLS[i]
+    if c.type ~= 'line' and c.type ~= 'frame' and perf_visible(c, g) then
+      local x1, y1, x2, y2 = perf_bounds(c, g)
+      if mx >= x1 and mx <= x2 and my >= y1 and my <= y2 then return c.id end
+    end
+  end
+  for i = #PERF_CTLS, 1, -1 do
+    local c = PERF_CTLS[i]
+    if c.type == 'line' and perf_visible(c, g)
+       and seg_dist(mx, my, g.x + c.col * g.cs, g.y + c.row * g.cs, g.x + c.x2 * g.cs, g.y + c.y2 * g.cs) <= 6 then
+      return c.id
+    end
+  end
+  for i = #PERF_CTLS, 1, -1 do
+    local c = PERF_CTLS[i]
+    if c.type == 'frame' and perf_visible(c, g) then
+      local x1, y1, x2, y2 = perf_bounds(c, g)
+      local outer = mx >= x1 - 6 and mx <= x2 + 6 and my >= y1 - 6 and my <= y2 + 6
+      local inner = mx > x1 + 6 and mx < x2 - 6 and my > y1 + 6 and my < y2 - 6
+      if outer and not inner then return c.id end
+    end
+  end
+end
+
+-- a handle dragged to the pointer (mx, my): the control follows on the grid
+function perf_resize(c, h, g, mx, my)
+  local fx, fy = (mx - g.x) / g.cs, (my - g.y) / g.cs
+  if c.type == 'line' then
+    local px, py = clamp(cell_round(fx), 0, g.cols), clamp(cell_round(fy), 0, g.rows)
+    if h == 'p1' then
+      if not (px == c.x2 and py == c.y2) then c.col, c.row = px, py end
+    elseif not (px == c.col and py == c.row) then
+      c.x2, c.y2 = px, py
+    end
+    return
+  end
+  local L, T, R, B = c.col, c.row, c.col + c.cw, c.row + c.ch
+  if CTL_RESIZE[c.type] == 'sq' then
+    local west, north = h:find('w') ~= nil, h:find('n') ~= nil
+    local ax, ay = west and R or L, north and B or T            -- the corner that stays
+    local sx, sy = west and -1 or 1, north and -1 or 1
+    local n = math.max(1, cell_round(math.max(math.abs(fx - ax), math.abs(fy - ay))))
+    n = math.min(n, sx > 0 and (g.cols - ax) or ax, sy > 0 and (g.rows - ay) or ay)
+    local nx, ny = ax + sx * n, ay + sy * n
+    L, R, T, B = math.min(ax, nx), math.max(ax, nx), math.min(ay, ny), math.max(ay, ny)
+  else
+    if h:find('w') then L = clamp(cell_round(fx), 0, R - 1) end
+    if h:find('e') then R = clamp(cell_round(fx), L + 1, g.cols) end
+    if h:find('n') then T = clamp(cell_round(fy), 0, B - 1) end
+    if h:find('s') then B = clamp(cell_round(fy), T + 1, g.rows) end
+  end
+  c.col, c.row, c.cw, c.ch = L, T, R - L, B - T
 end
 
 ---------------------------------------------------------------- the panel
@@ -272,11 +411,38 @@ function draw_perf_panel(w, h, M)
     if cols >= 1 and rows >= 1 then
       PERF_GRID = { x = gx, y = gy, w = cols * cs, h = rows * cs, cs = cs, cols = cols, rows = rows }
 
-      -- empty space: right-click for the menu
+      -- the area under everything: right-click for the panel menu; in design mode the mouse also selects and resizes
       ig.SetCursorScreenPos(ctx, gx, gy)
       ig.InvisibleButton(ctx, 'perf_bg', gw, gh)
-      if ig.IsItemClicked(ctx, 1) then ig.OpenPopup(ctx, 'perf_menu') end
-      hint_hovered('Right-click: the panel menu')
+      local over = ig.IsItemHovered(ctx)
+      local g = PERF_GRID
+      if S.design then
+        local mx, my = ig.GetMousePos(ctx)
+        local sel = perf_find(PERF_SEL)
+        if PERF_RS then                                           -- a handle is held: the control follows the pointer
+          if sel and ig.IsMouseDown(ctx, 0) then
+            perf_resize(sel, PERF_RS.h, g, mx, my)
+          else
+            PERF_RS = nil
+            perf_save()
+          end
+        elseif over and ig.IsMouseClicked(ctx, 0) then
+          local hh = sel and perf_handle_at(sel, g, mx, my)
+          if hh then PERF_RS = { h = hh } else PERF_SEL = perf_hit(g, mx, my) end
+        elseif over and ig.IsMouseClicked(ctx, 1) then
+          local id = perf_hit(g, mx, my)
+          if id then PERF_SEL, PERF_MENU_ID = id, id; ig.OpenPopup(ctx, 'perf_ctl_menu') else ig.OpenPopup(ctx, 'perf_menu') end
+        end
+        if over and not PERF_RS then
+          local id = perf_hit(g, mx, my)
+          local c = perf_find(id)
+          hint_hovered(c and ('%s %s  \194\183  click: select  \194\183  right-click: remove it'):format(c.params.label, c.id)
+                         or 'Click empty space: nothing selected  \194\183  right-click: the panel menu')
+        end
+      else
+        if ig.IsItemClicked(ctx, 1) then ig.OpenPopup(ctx, 'perf_menu') end
+        hint_hovered('Right-click: the panel menu')
+      end
 
       if S.design then                                  -- the grid: a dot at every corner of a cell
         local dot = (ink & 0xFFFFFF00) | 0x60
@@ -285,33 +451,56 @@ function draw_perf_panel(w, h, M)
         end
       end
 
-      -- the controls placed (placeholders: a frame, the thumbnail, the name and the identifier)
-      for _, c in ipairs(PERF_CTLS) do
-        if c.col + c.cw <= cols and c.row + c.ch <= rows then
-          local cx, cy = gx + c.col * cs, gy + c.row * cs
-          local cw, chh = c.cw * cs, c.ch * cs
-          ig.DrawList_AddRectFilled(pdl, cx + 2, cy + 2, cx + cw - 2, cy + chh - 2, (ink & 0xFFFFFF00) | 0x18, 4)
-          ig.DrawList_AddRect(pdl, cx + 2, cy + 2, cx + cw - 2, cy + chh - 2, (ink & 0xFFFFFF00) | 0x90, 4, 0, 1)
-          local ts = math.min(cw, chh, cs * 1.2) - 8
-          ctl_thumb(pdl, c.type, cx + (cw - ts) / 2, cy + (chh - ts) / 2, ts, ink)
-          ig.DrawList_AddText(pdl, cx + 6, cy + 4, (ink & 0xFFFFFF00) | 0xB0, fit_text(c.params.label .. '  ' .. c.id, cw - 12))
-          ig.SetCursorScreenPos(ctx, cx, cy)
-          ig.InvisibleButton(ctx, 'ctl_' .. c.id, cw, chh)
-          if S.design then
-            if ig.IsItemClicked(ctx, 1) then ig.OpenPopup(ctx, 'perf_ctl_' .. c.id) end
-            hint_hovered(('%s %s  \194\183  right-click: remove it'):format(c.params.label, c.id))
-            if ig.BeginPopup(ctx, 'perf_ctl_' .. c.id) then
-              if ig.MenuItem(ctx, 'Remove ' .. c.id) then
-                local id = c.id
-                later[#later + 1] = function()
-                  for i, k in ipairs(PERF_CTLS) do if k.id == id then table.remove(PERF_CTLS, i); break end end
-                  perf_save()
-                end
-              end
-              ig.EndPopup(ctx)
-            end
+      -- the controls placed (placeholders): frames first, so what sits inside them is drawn over; then the rest;
+      -- then the lines
+      local order = {}
+      for _, c in ipairs(PERF_CTLS) do if c.type == 'frame' then order[#order + 1] = c end end
+      for _, c in ipairs(PERF_CTLS) do if c.type ~= 'frame' and c.type ~= 'line' then order[#order + 1] = c end end
+      for _, c in ipairs(PERF_CTLS) do if c.type == 'line' then order[#order + 1] = c end end
+      local lit = (ink & 0xFFFFFF00) | 0x90
+      for _, c in ipairs(order) do
+        if perf_visible(c, g) then
+          local selected = S.design and c.id == PERF_SEL
+          local col = selected and T.glow or lit
+          if c.type == 'line' then
+            local x1, y1, x2, y2 = gx + c.col * cs, gy + c.row * cs, gx + c.x2 * cs, gy + c.y2 * cs
+            ig.DrawList_AddLine(pdl, x1, y1, x2, y2, selected and T.glow or ink, 3)
+            ig.DrawList_AddCircleFilled(pdl, x1, y1, 3.5, selected and T.glow or ink, 0)
+            ig.DrawList_AddCircleFilled(pdl, x2, y2, 3.5, selected and T.glow or ink, 0)
+          elseif c.type == 'frame' then
+            local x1, y1, x2, y2 = perf_bounds(c, g)
+            ig.DrawList_AddRect(pdl, x1, y1, x2, y2, col, 4, 0, selected and 2 or 1.5)
+            ig.DrawList_AddText(pdl, x1 + 8, y1 + 4, (ink & 0xFFFFFF00) | 0xB0, fit_text(c.params.label .. '  ' .. c.id, x2 - x1 - 16))
+          else
+            local cx, cy = gx + c.col * cs, gy + c.row * cs
+            local cw, chh = c.cw * cs, c.ch * cs
+            ig.DrawList_AddRectFilled(pdl, cx + 2, cy + 2, cx + cw - 2, cy + chh - 2, (ink & 0xFFFFFF00) | 0x18, 4)
+            ig.DrawList_AddRect(pdl, cx + 2, cy + 2, cx + cw - 2, cy + chh - 2, col, 4, 0, selected and 2 or 1)
+            local ts = math.min(cw, chh, cs * 1.2) - 8
+            ctl_thumb(pdl, c.type, cx + (cw - ts) / 2, cy + (chh - ts) / 2, ts, ink)
+            ig.DrawList_AddText(pdl, cx + 6, cy + 4, (ink & 0xFFFFFF00) | 0xB0, fit_text(c.params.label .. '  ' .. c.id, cw - 12))
           end
         end
+      end
+      -- the handles of the selected control, over everything
+      local sel = S.design and perf_find(PERF_SEL)
+      if sel and perf_visible(sel, g) then
+        for _, h in ipairs(perf_handles(sel, g)) do
+          ig.DrawList_AddRectFilled(pdl, h[2] - HANDLE_R, h[3] - HANDLE_R, h[2] + HANDLE_R, h[3] + HANDLE_R, WHITE, 2)
+          ig.DrawList_AddRect(pdl, h[2] - HANDLE_R, h[3] - HANDLE_R, h[2] + HANDLE_R, h[3] + HANDLE_R, T.glow, 2, 0, 1.5)
+        end
+      end
+      if ig.BeginPopup(ctx, 'perf_ctl_menu') then
+        local c = perf_find(PERF_MENU_ID)
+        if c and ig.MenuItem(ctx, 'Remove ' .. c.id) then
+          local id = c.id
+          later[#later + 1] = function()
+            for i, k in ipairs(PERF_CTLS) do if k.id == id then table.remove(PERF_CTLS, i); break end end
+            if PERF_SEL == id then PERF_SEL = nil end
+            perf_save()
+          end
+        end
+        ig.EndPopup(ctx)
       end
 
       -- a control dragged in from the library: its silhouette sticks to the grid; letting go places it
@@ -321,8 +510,14 @@ function draw_perf_panel(w, h, M)
         if col then
           local def = CTL_TYPES[PERF_DRAG]
           local sx, sy = gx + col * cs, gy + row * cs
-          ig.DrawList_AddRectFilled(pdl, sx + 2, sy + 2, sx + def.cw * cs - 2, sy + def.ch * cs - 2, 0xFFFFFF40, 4)
-          ig.DrawList_AddRect(pdl, sx + 2, sy + 2, sx + def.cw * cs - 2, sy + def.ch * cs - 2, 0xFFFFFFFF, 4, 0, 2)
+          if PERF_DRAG == 'line' then
+            ig.DrawList_AddLine(pdl, sx, sy, sx + def.cw * cs, sy, 0xFFFFFFFF, 3)
+            ig.DrawList_AddCircleFilled(pdl, sx, sy, 3.5, 0xFFFFFFFF, 0)
+            ig.DrawList_AddCircleFilled(pdl, sx + def.cw * cs, sy, 3.5, 0xFFFFFFFF, 0)
+          else
+            ig.DrawList_AddRectFilled(pdl, sx + 2, sy + 2, sx + def.cw * cs - 2, sy + def.ch * cs - 2, 0xFFFFFF40, 4)
+            ig.DrawList_AddRect(pdl, sx + 2, sy + 2, sx + def.cw * cs - 2, sy + def.ch * cs - 2, 0xFFFFFFFF, 4, 0, 2)
+          end
           if ig.IsMouseReleased(ctx, 0) then perf_add_control(PERF_DRAG, col, row) end
         end
         if ig.IsMouseReleased(ctx, 0) then PERF_DRAG = nil end
@@ -364,7 +559,7 @@ function draw_perf_lib()
           ctl_thumb(dl, it.type, x + 4, y + 4, ts, ink)
           ig.DrawList_AddText(dl, x + ts + 14, y + (rh - ig.GetTextLineHeight(ctx)) / 2 - 6, ink, it.name)
           ig.DrawList_AddText(dl, x + ts + 14, y + (rh - ig.GetTextLineHeight(ctx)) / 2 + 8,
-                              (ink & 0xFFFFFF00) | 0x80, ('%d x %d cells'):format(it.cw, it.ch))
+                              (ink & 0xFFFFFF00) | 0x80, (it.type == 'line') and 'both ends on the grid' or ('%d x %d cells'):format(it.cw, it.ch))
           if ig.BeginDragDropSource(ctx, ig.DragDropFlags_SourceNoPreviewTooltip()) then
             ig.SetDragDropPayload(ctx, 'FOHCTL', it.type)
             PERF_DRAG, PERF_DRAG_SEEN = it.type, FRAME
