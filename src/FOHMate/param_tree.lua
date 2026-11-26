@@ -197,6 +197,8 @@ end
 --   in_label: after the counts ("3 of 12 " .. in_label)
 --   add_label, remove_label (+ add_tip, remove_tip): the buttons
 --   leaf_menu(P, D, fx, p, name): more items in a parameter's right-click menu (optional)
+--   single (optional): pick ONE parameter: no tick boxes, only a parameter can be selected (a click replaces the
+--     selection), and one button, add_label, calls on_assign({ tr, guid, idx, name }) for the selected parameter
 function draw_tree(P, D, o)
   local racks, fxs, gm = D.racks, D.fxs, D.gm
   do
@@ -229,6 +231,7 @@ function draw_tree(P, D, o)
     local order = {}
     local box = lh - 6                                   -- the check boxes: this size whatever the text
     local function click(key, shift, ctrl)
+      if o.single then P.sel = { [key] = true }; P.anchor = key; return end
       if shift and P.anchor then
         local a, b
         for i, k in ipairs(P.order) do
@@ -366,7 +369,7 @@ function draw_tree(P, D, o)
             param_row_color(rack_col, { col = type(kept) == 'table' and kept.col or nil, pname = nm }), dark)
           -- (rack_col here is the color of the FX the parameter is in)
         end
-        draw_row({ id = key, sel = key, depth = depth, h = h_par, check = true, on = inn, col = col,
+        draw_row({ id = key, sel = key, depth = depth, h = h_par, check = not o.single, on = inn, col = col,
           name = label .. (nick and (' (' .. nick .. ')') or '') .. (hid and '  (hidden)' or ''),
           tip = label ~= nm and nm or nil,
           right = function()
@@ -402,10 +405,10 @@ function draw_tree(P, D, o)
         if P.unfold and P.unfold[fx.guid] then P.open[gkey] = true end   -- Shift+right-click on the rack's name
         local opened = low ~= '' or P.open[gkey] == true
         local g_have = count_have(fx, nd.ps)
-        draw_row({ id = gkey, sel = gkey, depth = depth, h = h_grp, font = sect_font, size = SECT_FONT_SIZE,
+        draw_row({ id = gkey, sel = (not o.single) and gkey or nil, depth = depth, h = h_grp, font = sect_font, size = SECT_FONT_SIZE,
           col = param_name_color(param_row_color(rack_col, { pname = nd.label }), dark),
-          arrow = true, open = opened, check = true, on = g_have == #nd.ps, part = g_have > 0, name = nd.label,
-          count = ('%d of %d '):format(g_have, #nd.ps) .. o.in_label,
+          arrow = true, open = opened, check = not o.single, on = g_have == #nd.ps, part = g_have > 0, name = nd.label,
+          count = (not o.single) and (('%d of %d '):format(g_have, #nd.ps) .. o.in_label) or nil,
           on_toggle = function() P.open[gkey] = not opened end,
           -- the check box: every parameter of the branch in or out
           on_check = function() o.apply(fx.tr, targets_of(fx, nd.ps), g_have < #nd.ps) end })
@@ -428,7 +431,7 @@ function draw_tree(P, D, o)
       for _, rk in ipairs(racks) do
         local rkey = 'R:' .. rk.guid
         local ropen = P.open[rkey] == true
-        draw_row({ id = rkey, sel = rkey, h = h_rack, font = head_font, size = HEAD_FONT_SIZE, arrow = true, open = ropen,
+        draw_row({ id = rkey, sel = (not o.single) and rkey or nil, h = h_rack, font = head_font, size = HEAD_FONT_SIZE, arrow = true, open = ropen,
           name = rk.name, col = param_name_color(track_color(rk.tr), dark),
           -- clicked: the rack is selected in the Racks window too (Cmd/Ctrl or Shift: added to the selection)
           on_select = function() select_rack(rk.tr, has_mod('ctrl') or has_mod('shift')) end,
@@ -449,11 +452,11 @@ function draw_tree(P, D, o)
             for p = 0, #fx.names - 1 do if not fx.hide[p] and have[fx.guid .. ':' .. p] then n_have = n_have + 1 end end
             local opened = low ~= '' or P.open[fkey] == true
             local fcol = fx_color(fx.tr, fx.guid, rack_col)           -- the FX's color: its own, or the rack's
-            draw_row({ id = pkey, sel = pkey, depth = 0, h = h_grp, font = sect_font, size = SECT_FONT_SIZE,
+            draw_row({ id = pkey, sel = (not o.single) and pkey or nil, depth = 0, h = h_grp, font = sect_font, size = SECT_FONT_SIZE,
               col = param_name_color(fcol, dark),
-              menu = function() if ig.MenuItem(ctx, 'Color...') then fx_open_picker(fx.tr, fx.guid, fx.name) end end,
-              arrow = true, open = opened, check = true, on = n_have == fx.nvis and n_have > 0, part = n_have > 0,
-              name = pname, type = ptype, count = ('%d of %d '):format(n_have, fx.nvis) .. o.in_label,
+              menu = (not o.single) and function() if ig.MenuItem(ctx, 'Color...') then fx_open_picker(fx.tr, fx.guid, fx.name) end end or nil,
+              arrow = true, open = opened, check = not o.single, on = n_have == fx.nvis and n_have > 0, part = n_have > 0,
+              name = pname, type = ptype, count = (not o.single) and (('%d of %d '):format(n_have, fx.nvis) .. o.in_label) or nil,
               on_toggle = function() P.open[fkey] = not opened end,
               -- the check box: every parameter of the FX in or out
               on_check = function()
@@ -476,6 +479,16 @@ function draw_tree(P, D, o)
     P.order = order
 
     local any = next(P.sel) ~= nil
+    if o.single then                                   -- one parameter to pick: one button
+      if not any and ig.BeginDisabled then ig.BeginDisabled(ctx, true) end
+      if ig.Button(ctx, o.add_label) then
+        local t = param_pick_targets(P, fxs)[1]
+        if t then o.on_assign(t) end
+      end
+      if not any and ig.EndDisabled then ig.EndDisabled(ctx) end
+      if o.add_tip and ig.IsItemHovered(ctx, ig.HoveredFlags_AllowWhenDisabled()) then ig.SetTooltip(ctx, o.add_tip) end
+      return
+    end
     if not any and ig.BeginDisabled then ig.BeginDisabled(ctx, true) end
     if ig.Button(ctx, o.add_label) then param_pick_apply(P, fxs, true, o.apply) end
     if o.add_tip and ig.IsItemHovered(ctx, ig.HoveredFlags_AllowWhenDisabled()) then ig.SetTooltip(ctx, o.add_tip) end

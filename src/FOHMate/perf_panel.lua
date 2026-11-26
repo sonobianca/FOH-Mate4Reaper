@@ -113,10 +113,14 @@ end
 function perf_save()
   local lines = {}
   for _, c in ipairs(PERF_CTLS) do
+    -- after the page: the parameter it is linked to (rack track guid, FX guid, index, name), when it has one
+    local pm = c.params
+    local link = pm.tr and (',%s,%s,%d,%s'):format(pm.tr, pm.fx, pm.idx, (pm.pname:gsub('[%%,\n\r]', function(ch) return ('%%%02X'):format(ch:byte()) end)))
+                 or ',,,,'
     if c.type == 'line' then          -- a line: its two ends (grid points) take the place of the size
-      lines[#lines + 1] = ('%s,%s,%d,%d,%d,%d,%s'):format(c.id, c.type, c.col, c.row, c.x2, c.y2, c.page)
+      lines[#lines + 1] = ('%s,%s,%d,%d,%d,%d,%s%s'):format(c.id, c.type, c.col, c.row, c.x2, c.y2, c.page, link)
     else
-      lines[#lines + 1] = ('%s,%s,%d,%d,%d,%d,%s'):format(c.id, c.type, c.col, c.row, c.cw, c.ch, c.page)
+      lines[#lines + 1] = ('%s,%s,%d,%d,%d,%d,%s%s'):format(c.id, c.type, c.col, c.row, c.cw, c.ch, c.page, link)
     end
   end
   local pages = {}
@@ -163,12 +167,18 @@ function perf_load_if_needed()
   if not perf_page(PERF_PAGE_ID) then PERF_PAGE_ID = PERF_PAGES[1].id; PERF_SEL, PERF_RS, PERF_MV = nil, nil, nil end
   PERF_CTLS = {}
   for line in (str or ''):gmatch('[^\n]+') do
-    local id, kind, col, row, cw, ch, page = line:match('^([^,]+),([^,]+),(-?%d+),(-?%d+),(%d+),(%d+),?(%w*)$')
-    if id and CTL_TYPES[kind] then
+    local f = {}
+    for part in (line .. ','):gmatch('([^,]*),') do f[#f + 1] = part end
+    local id, kind = f[1], f[2]
+    if id and CTL_TYPES[kind] and tonumber(f[3]) and tonumber(f[4]) and tonumber(f[5]) and tonumber(f[6]) then
       -- (controls saved before there were pages go on the first page)
-      local c = { id = id, type = kind, col = tonumber(col), row = tonumber(row), cw = tonumber(cw), ch = tonumber(ch),
-                  page = perf_page(page) and page or PERF_PAGES[1].id, params = { label = CTL_TYPES[kind].name } }
+      local c = { id = id, type = kind, col = tonumber(f[3]), row = tonumber(f[4]), cw = tonumber(f[5]), ch = tonumber(f[6]),
+                  page = perf_page(f[7]) and f[7] or PERF_PAGES[1].id, params = { label = CTL_TYPES[kind].name } }
       if kind == 'line' then c.x2, c.y2, c.cw, c.ch = c.cw, c.ch, nil, nil end
+      if f[8] and f[8] ~= '' and f[9] and f[9] ~= '' and tonumber(f[10]) then      -- the parameter it is linked to
+        c.params.tr, c.params.fx, c.params.idx = f[8], f[9], tonumber(f[10])
+        c.params.pname = (f[11] or ''):gsub('%%(%x%x)', function(h) return string.char(tonumber(h, 16)) end)
+      end
       PERF_CTLS[#PERF_CTLS + 1] = c
     end
   end
@@ -194,7 +204,7 @@ function perf_set_design(on)
   if on and not S.design then raise_window('perf_lib') end
   S.design = on
   S.lib_open = on
-  if not on then PERF_SEL, PERF_RS, PERF_MV = nil, nil, nil end
+  if not on then PERF_SEL, PERF_RS, PERF_MV = nil, nil, nil; S.cinsp_open, CPICK.win = false, false end
 end
 
 -- the pencil button, next to the title box and as tall as it: a frame, and a pencil drawn from corner to corner
@@ -405,6 +415,72 @@ function perf_move(c, mv, g, mx, my)
   end
 end
 
+---------------------------------------------------------------- the encoder (linked to one parameter)
+
+PERF_TRMAP, PERF_TRMAP_F = {}, -1
+
+-- the rack's track from its guid (the racks of the project, worked out once a frame)
+function perf_track(guid)
+  if PERF_TRMAP_F ~= FRAME then
+    PERF_TRMAP, PERF_TRMAP_F = {}, FRAME
+    for _, rk in ipairs(param_racks()) do PERF_TRMAP[rk.guid] = rk.tr end
+  end
+  return PERF_TRMAP[guid]
+end
+
+-- the encoder control: the linked parameter's control as in a quick access row (draw_param_ctl), its value under it,
+-- its name at the bottom, in the colors of the parameter's rack. Not linked yet, or the FX is gone: the control at
+-- rest, dim. In design mode it only shows (no mouse: the panel selects and moves it).
+function perf_encoder(c, dl, x, y, w, h, ink, design, frame_col, selected)
+  local pm = c.params
+  local tr = pm.tr and perf_track(pm.tr)
+  local fxi = tr and fx_guid_map(tr)[pm.fx]
+  local r = tr and fxi and { guid = pm.fx, idx = pm.idx, pname = pm.pname }
+  local mm = r and param_row_memo(tr, r, fxi)
+  local live = mm and not mm.missing
+  local rc = rack_colors(live and param_row_color(fx_color(tr, pm.fx, track_color(tr)), r) or 0x808080FF, false)
+  ig.DrawList_AddRectFilled(dl, x, y, x + w, y + h, live and rc.bg or ((ink & 0xFFFFFF00) | 0x18), 6)
+  ig.DrawList_AddRect(dl, x, y, x + w, y + h, selected and frame_col or (live and rc.border or ((ink & 0xFFFFFF00) | 0x60)), 6, 0, selected and 2 or 1)
+  local lh = ig.GetTextLineHeight(ctx)
+  local kr = math.max(8, math.min((w - 12) / 2, (h - 14 - 2 * lh) / 2))
+  local kcx, kcy = x + w / 2, y + 6 + kr
+  local f = math.max(0.5, kr / 20)
+  local inkc = live and rc.ink or ink
+  local norm, vtxt, kind = 0, '', nil
+  if live then
+    norm = reaper.TrackFX_GetParamNormalized(tr, fxi, pm.idx)
+    if norm ~= mm.norm or FRAME - (mm.f_txt or -99) >= 30 then
+      local _, txt = reaper.TrackFX_GetFormattedParamValue(tr, fxi, pm.idx)
+      mm.vtxt, mm.norm, mm.f_txt = param_vtext(txt, norm, pm.pname, tr, fxi), norm, FRAME
+    end
+    vtxt = mm.vtxt or ''
+    kind = param_kind(tr, fxi, r)
+  end
+  local cl = { body = live and rc.sec_bg or ((ink & 0xFFFFFF00) | 0x20), col = live and rc.border or ((ink & 0xFFFFFF00) | 0x80),
+               ptr = live and T.dots or T.dim }
+  if live and not design then
+    local newv = draw_param_ctl('pc' .. c.id, tr, fxi, r, kind, kind.kind, mm, norm, kcx, kcy, kr, f, cl, 'perfpanel')
+    if newv then reaper.TrackFX_SetParamNormalized(tr, fxi, pm.idx, newv) end
+  else
+    draw_encoder('pc' .. c.id, kcx, kcy, kr, live and norm or 0,
+                 { body = cl.body, col = cl.col, ptr = cl.ptr, s = f, static = true })
+  end
+  local name = live and pm.pname or (pm.tr and 'Parameter missing' or 'No parameter')
+  local nw = ig.CalcTextSize(ctx, fit_text(name, w - 8))
+  ig.DrawList_AddText(dl, x + (w - nw) / 2, y + h - lh - 4, live and inkc or ((ink & 0xFFFFFF00) | 0x90), fit_text(name, w - 8))
+  if live then
+    local vt = fit_text(vtxt, w - 8)
+    ig.DrawList_AddText(dl, x + (w - ig.CalcTextSize(ctx, vt)) / 2, y + h - 2 * lh - 6, (inkc & 0xFFFFFF00) | 0xC0, vt)
+  end
+end
+
+-- Linking the control c to a parameter: t = { tr, guid, idx, name } (param_pick_targets)
+function perf_assign(c, t)
+  local pm = c.params
+  pm.tr, pm.fx, pm.idx, pm.pname = reaper.GetTrackGUID(t.tr), t.guid, t.idx, t.name
+  perf_save()
+end
+
 ---------------------------------------------------------------- the panel
 
 -- The panel at the bottom of the window. It never scrolls (only the row of racks above it does); its content
@@ -487,6 +563,10 @@ function draw_perf_panel(w, h, M)
             if PERF_MV.moving then perf_save() end
             PERF_MV = nil
           end
+        elseif over and ig.IsMouseDoubleClicked(ctx, 0) and perf_find(perf_hit(g, mx, my)) then
+          PERF_SEL = perf_hit(g, mx, my)                           -- double-click a control: its inspector
+          PERF_MV = nil
+          perf_open_cinsp()
         elseif over and ig.IsMouseClicked(ctx, 0) then
           local hh = sel and perf_handle_at(sel, g, mx, my)
           if hh then
@@ -513,7 +593,7 @@ function draw_perf_panel(w, h, M)
           elseif c then
             ig.SetMouseCursor(ctx, ig.MouseCursor_ResizeAll())      -- it can be dragged
           end
-          hint_hovered(c and ('%s %s  \194\183  click: select  \194\183  drag: move  \194\183  right-click: remove it'):format(c.params.label, c.id)
+          hint_hovered(c and ('%s %s  \194\183  click: select  \194\183  drag: move  \194\183  double-click: its inspector  \194\183  right-click: more'):format(c.params.label, c.id)
                          or 'Click empty space: nothing selected  \194\183  right-click: the panel menu')
         end
       else
@@ -551,11 +631,17 @@ function draw_perf_panel(w, h, M)
           else
             local cx, cy = gx + c.col * cs, gy + c.row * cs
             local cw, chh = c.cw * cs, c.ch * cs
-            ig.DrawList_AddRectFilled(pdl, cx + 2, cy + 2, cx + cw - 2, cy + chh - 2, (ink & 0xFFFFFF00) | 0x18, 4)
-            ig.DrawList_AddRect(pdl, cx + 2, cy + 2, cx + cw - 2, cy + chh - 2, col, 4, 0, selected and 2 or 1)
-            local ts = math.min(cw, chh, cs * 1.2) - 8
-            ctl_thumb(pdl, c.type, cx + (cw - ts) / 2, cy + (chh - ts) / 2, ts, ink)
-            ig.DrawList_AddText(pdl, cx + 6, cy + 4, (ink & 0xFFFFFF00) | 0xB0, fit_text(c.params.label .. '  ' .. c.id, cw - 12))
+            if c.type ~= 'encoder' then
+              ig.DrawList_AddRectFilled(pdl, cx + 2, cy + 2, cx + cw - 2, cy + chh - 2, (ink & 0xFFFFFF00) | 0x18, 4)
+              ig.DrawList_AddRect(pdl, cx + 2, cy + 2, cx + cw - 2, cy + chh - 2, col, 4, 0, selected and 2 or 1)
+            end
+            if c.type == 'encoder' then
+              perf_encoder(c, pdl, cx + 2, cy + 2, cw - 4, chh - 4, ink, S.design, col, selected)
+            else
+              local ts = math.min(cw, chh, cs * 1.2) - 8
+              ctl_thumb(pdl, c.type, cx + (cw - ts) / 2, cy + (chh - ts) / 2, ts, ink)
+              ig.DrawList_AddText(pdl, cx + 6, cy + 4, (ink & 0xFFFFFF00) | 0xB0, fit_text(c.params.label .. '  ' .. c.id, cw - 12))
+            end
           end
         end
       end
@@ -569,6 +655,7 @@ function draw_perf_panel(w, h, M)
       end
       if ig.BeginPopup(ctx, 'perf_ctl_menu') then
         local c = perf_find(PERF_MENU_ID)
+        if c and ig.MenuItem(ctx, 'Control inspector...') then perf_open_cinsp() end
         if c and ig.MenuItem(ctx, 'Remove ' .. c.id) then
           local id = c.id
           later[#later + 1] = function()

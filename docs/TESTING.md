@@ -2,10 +2,14 @@
 
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are kept at the bottom, with what was found.
-New items get the next free number (next: 261).
+New items get the next free number (next: 265).
 
 ## Open
 
+- [ ] 264. (0.15.36) Saved and safe: the link is saved with the project (close and reopen it: the encoder is still linked and shows the parameter); Unlink clears it (the encoder goes back to "No parameter"); if the FX (or the rack) is deleted the encoder reads "Parameter missing" and is dimmed, and the inspector says it is not there any more (no error); Ctrl+Z follows the project.
+- [ ] 263. (0.15.36) The Quick access Parameters window is as before: tick boxes on racks, FX, groups and parameters, "Add to / Remove from the quick access panel", selection of several, right-click menus, Inspector. (The picker uses the same tree code with a "single" option: check nothing changed there.)
+- [ ] 262. (0.15.36) Playing the linked encoder (design mode off, Edit mode, and Show mode too): drag it, turn the wheel (Shift: finer), double-click: as a quick access encoder, the parameter in the FX moves, the value under it follows; moving the parameter in the FX's own window moves the encoder too. A toggle or a list parameter is drawn as a toggle / drop-down. In design mode the encoder only shows (it is selected, moved and resized like the others). Colors: the rack's (and the FX's color).
+- [ ] 261. (0.15.36) The first real control. (a) In design mode drop an Encoder from the library: a box with a resting encoder and "No parameter". (b) Select it: double-click it, or right-click > Control inspector...: the Control inspector window opens (it follows the selected control; "Select a control..." when none); it says Encoder cN, its page, "No parameter linked yet", buttons Choose parameter... and Unlink (dim). Other kinds of control say they can't be linked yet. (c) Choose parameter...: the picker window "Choose a parameter" shows every rack, unfold a rack, its FX, groups, parameters: no tick boxes, only a parameter line can be selected (a click replaces the selection; Shift/Cmd+click do not add), racks, FX and groups only fold and unfold; Search, Refresh and Show hidden work. (d) Use this parameter (dim until one is selected): the picker closes, the inspector shows Rack > FX > Parameter and its value, the encoder on the panel shows the parameter's name and value. (e) Choose parameter... again: it opens on the linked parameter, unfolded. (f) Both windows close when design mode ends; they reopen where they were left.
 
 ## Done
 
