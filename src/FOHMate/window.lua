@@ -1314,7 +1314,7 @@ function draw_perf_area(infos, M, dt, now)
   ig.Dummy(ctx, total_w, 1)
 end
 
-PERF_BAR_GAP = 4      -- Performance view: the gap above and below the racks' sideways bar
+PERF_BAR_GAP = 3      -- Performance view: how far the racks' window starts above the racks (room for the selection glow)
 
 -- Performance view: the sideways bar of the row of racks, in a strip above them (the built-in one
 -- would sit under the racks, over the panel). Click or drag to move the racks.
@@ -1322,7 +1322,7 @@ function draw_perf_scrollbar(dl, x, y, w, h)
   local smx, sx = PERF_SMX or 0, PERF_SX or 0
   if smx <= 1 then return end
   local th = 6
-  local ty = y + h - th                                 -- the strip is the gap above it, then the bar
+  local ty = y + (h - th) / 2                           -- centered in the strip
   local thumb = math.max(24, w * w / (w + smx))
   local tx = x + (w - thumb) * (sx / smx)
   ig.SetCursorScreenPos(ctx, x, y)
@@ -1624,8 +1624,8 @@ function draw(dt, now)
   -- panel, in a window only as tall as they are, so the rest of the panel stays clickable.
   local area_h = child_h
   local perf_view = S.view == 'perf'
-  local strip_h = perf_view and (PERF_BAR_GAP + 6) or 0   -- the sideways bar of the racks, above them: a small gap under the top bar, then the bar (the racks start the same small gap below it)
-  local racks_top = top + strip_h
+  local strip_h = perf_view and rack_gap() or 0   -- the sideways bar of the racks, centered in a strip above them as tall as the gap between the racks and the panel
+  local racks_top = top + strip_h - (perf_view and PERF_BAR_GAP or 0)   -- Performance view: the window starts a little early, so the glow of a selected rack isn't cut
   if perf_view then
     local base_h = 0
     if perf_compact() then
@@ -1634,9 +1634,9 @@ function draw(dt, now)
       for _, inf in ipairs(infos) do base_h = math.max(base_h, inf.nat) end
     end
     local gap = rack_gap()
-    local panel_top = strip_h + PERF_BAR_GAP + base_h + gap
-    local ext = strip_h + (PERF_EXT or 0) + gap         -- what the racks need right now (last frame)
-    child_h = math.min(area_h, math.max(panel_top, ext)) - strip_h
+    local panel_top = strip_h + base_h + gap
+    local ext = strip_h - PERF_BAR_GAP + (PERF_EXT or 0) + gap   -- what the racks need right now (last frame)
+    child_h = math.min(area_h, math.max(panel_top, ext)) - (strip_h - PERF_BAR_GAP)
     ig.SetCursorScreenPos(ctx, wx, top + math.min(panel_top, area_h - 40))
     draw_perf_panel(bar_w, math.max(40, area_h - panel_top), M)
   end

@@ -2,10 +2,11 @@
 
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are kept at the bottom, with what was found.
-New items get the next free number (next: 234).
+New items get the next free number (next: 235).
 
 ## Open
 
+- [ ] 234. (0.15.22) Performance view: the strip with the sideways bar is as tall as the gap between the racks and the panel, and the bar is vertically centered in it; the racks start right under the strip. A selected rack's glow is not cut at the top.
 - [ ] 233. (0.15.21) Performance view, the racks' sideways bar: the gap between the bar and the racks is now as small as the gap between the top bar and the bar (4 px each), not the other way round. The selected rack's glow still shows under the bar.
 - [ ] 232. (0.15.20) The racks' sideways bar (Performance view): the gap between the top bar and the bar equals the gap between the bar and the racks.
 - [ ] 231. (0.15.19) Performance view, the racks' sideways bar: no built-in scrollbar under the racks any more and no vertical scrollbar; with more racks than fit, a slim bar sits in a thin strip above the racks (thumb brighter when pointed at); click or drag it: the racks move sideways (a trackpad's sideways swipe still works). Open an FX section: the bar stays where it is, above the racks, not over the panel. Few racks: no bar. Quick access and Rack views keep their own scrollbars (unchanged).
