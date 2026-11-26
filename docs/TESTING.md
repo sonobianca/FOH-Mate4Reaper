@@ -6,10 +6,10 @@ New items get the next free number (next: 261).
 
 ## Open
 
-- [ ] 260. (0.15.35) Show mode, Performance view: the pencil button is gone and the title box ("Performance") takes the full width of the panel, with the same margins as the tabs row; back in Edit mode the pencil is there again and the title box is shorter, as before.
 
 ## Done
 
+- [x] 260. (0.15.35) Show mode, Performance view: the pencil button is gone and the title box ("Performance") takes the full width of the panel, with the same margins as the tabs row; back in Edit mode the pencil is there again and the title box is shorter, as before. Found (Bianca): ok (C127).
 - [x] 259. (0.15.34) New page: the + at the very right of the panel, on the tabs row, only in design mode (hidden otherwise, Show mode included) opens a small box "Name of the new page:" with "Page N" filled in and selected (N = the number the page will have, e.g. "Page 4"); type a name, Enter or Add: the page is added after the last one and shown; Cancel or Escape adds nothing; an empty name falls back to "Page N". Saved with the project. Found (Bianca): the + was first drawn right after the last tab and in every mode; moved to the right end, design mode only (0.15.34): good (C126).
 - [x] 258. (0.15.33) Rename a page: double-click its tab (Edit mode): a field opens on it with the name selected; type, Enter or a click elsewhere keeps it; Escape leaves it; an empty name changes nothing. Show mode: double-click does nothing. Saved with the project. Found (Bianca): ok (C125).
 - [x] 257. (0.15.32) Right-click an FX in a rack: "Inspect FX..." is greyed out in the Rack and Performance views and works in Quick access (as the other Display options, 253). Found (Bianca): ok (C121).
