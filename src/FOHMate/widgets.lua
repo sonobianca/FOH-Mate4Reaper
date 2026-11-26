@@ -228,7 +228,7 @@ function draw_bar(dl, x, y1, y2, w, level, hold, clipped)
   end
 end
 
--- a thin horizontal meter (Performance mode, Show mode): one bar for a mono rack, two for a
+-- a thin horizontal meter (Quick access mode, Show mode): one bar for a mono rack, two for a
 -- stereo one, with the clip marker at one end. Normal: fills left to right, marker at the right
 -- end. flip: mirrored (fills right to left, marker at the left end). a = 0..1 fades it out.
 function draw_hbar(dl, x1, x2, yc, lv, hold, clip, mono, a, flip)
@@ -320,7 +320,7 @@ end
 
 ---------------------------------------------------------------- vertical text
 
--- ReaImGui can't rotate text, so the values of Performance mode rows are drawn with a small
+-- ReaImGui can't rotate text, so the values of Quick access mode rows are drawn with a small
 -- stroke font (cell 5 x 8 units, y down): only the characters a value needs.
 VFONT = {
   -- digits

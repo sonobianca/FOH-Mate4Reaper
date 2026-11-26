@@ -4,6 +4,7 @@ Changes since the last public release, grouped by minor version (revisions are f
 
 ## 0.15
 
+- **Three views** with a switch next to the Edit/Show light: **Rack** (full racks), **Quick access** (what used to be called Performance mode: the row of racks with a quick access panel under each) and **Performance** (the same row of racks, the quick access panels hidden, and a Performance panel at the bottom of the window that does not scroll; in Show mode the FX sections open above it). The Performance panel is an empty frame for now.
 - A parameter's **nickname** keeps its group in front of it on the quick access rows and in the Inspector ("Band 2" + "Low Boost" reads "Band 2 Low Boost"); the Parameters tree shows the nickname in parentheses after the name.
 - Fixed: on a mono-to-stereo rack, an FX with a sidechain input placed after the stereo point could get only the left side after the stereo point was removed and set again; its right input is connected again.
 - Fixed: Settings sliders with a unit (the whole Layout group, colors, meters, fold time...) went back to their old value when FOH-Mate restarted; they are saved again.

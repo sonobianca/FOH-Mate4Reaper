@@ -389,7 +389,7 @@ function draw_rack_area(infos, M, dt, now, avail)
   ig.Dummy(ctx, 1, GLOW_M + 2)
 end
 
--- Performance mode: a column under a rack, scrolling on its own. The rows will be the
+-- Quick access mode: a column under a rack, scrolling on its own. The rows will be the
 -- rack's parameters; for now it holds the "+" row and, for testing, placeholder rows.
 -- Where you are in the column shows twice: the rows fade out at an edge while there is
 -- more beyond it, and a slim bar marks the position.
@@ -472,7 +472,7 @@ function draw_perf_column(inf, x, y, w, h, M, ps, e)
   if CFG.perf_fold_auto == 0 then
     auto = 'they do not fold back by themselves: Display > Fold automatically is off'
   elseif not is_locked() and CFG.perf_fold_edit == 0 then
-    auto = 'in Edit mode they do not fold back by themselves (Settings > Performance mode > Also fold them by themselves in Edit mode)'
+    auto = 'in Edit mode they do not fold back by themselves (Settings > Quick access mode > Also fold them by themselves in Edit mode)'
   else
     auto = ('they fold back by themselves after %d s without activity'):format(CFG.perf_fold_after)
   end
@@ -1027,7 +1027,7 @@ end
 function draw_param_menu(tr)
   local n = #params_read(tr)
 
-  -- where its controls sit: Default follows Settings > Performance mode > Control position
+  -- where its controls sit: Default follows Settings > Quick access mode > Control position
   if ig.BeginMenu(ctx, 'Control position') then
     local own = panel_ctl_side_own(tr)
     for _, o in ipairs(PANEL_SIDES) do
@@ -1059,7 +1059,7 @@ end
 
 ROW_EDIT = nil   -- the row whose value is being typed: { key, text, live (the field had the keyboard), seen (the frame it was drawn) }
 
--- A row of a quick access panel with the emphasis on the value (Settings > Performance mode > Emphasis):
+-- A row of a quick access panel with the emphasis on the value (Settings > Quick access mode > Emphasis):
 -- in the name box, the name small and bold on one line at the top, with the lock at the end away from the
 -- control; under it the value, horizontal and centered, as big
 -- as fits, its unit a little smaller after it (always shown). The size is kept per row and only gets
@@ -1149,7 +1149,7 @@ function draw_param_ctl(id, tr, fxi, r, kind, ekind, mm, norm, kcx, kcy, kr, f, 
     ctrl_hint = ranged and PARAM_CTRL_HINT or nil })
 end
 
--- Performance mode, Show mode: each rack folds its FX section under the name. The state per
+-- Quick access mode, Show mode: each rack folds its FX section under the name. The state per
 -- rack: open (what was asked) and t (0 folded .. 1 open, moving toward it so it animates).
 PERF_FOLD, PERF_ACT, PERF_MX, PERF_MY, PERF_FRAME, PERF_FOLD_SECS = {}, 0, 0, 0, 0, 0.2
 
@@ -1206,7 +1206,7 @@ function perf_activity(now, any_open)
   end
 end
 
--- Performance mode: every rack in one row (it scrolls sideways), a column under each.
+-- Quick access mode: every rack in one row (it scrolls sideways), a column under each.
 -- In Show mode a rack is just its name until its handle is clicked; its column moves with it.
 function draw_perf_area(infos, M, dt, now)
   local x_left, y_top = ig.GetCursorScreenPos(ctx)
@@ -1233,7 +1233,7 @@ function draw_perf_area(infos, M, dt, now)
   perf_activity(now, any_open)
   -- no activity for a while: the FX sections and parameter sections fold back, except the ones pinned
   -- open (right-click the handle). Show mode, as set in Display > Fold automatically (Settings >
-  -- Performance mode); Edit mode only when Settings says so.
+  -- Quick access mode); Edit mode only when Settings says so.
   local after = CFG.perf_fold_after
   if any_open and CFG.perf_fold_auto ~= 0 and (is_locked() or CFG.perf_fold_edit ~= 0)
      and after > 0 and now - PERF_ACT >= after then
@@ -1274,7 +1274,10 @@ function draw_perf_area(infos, M, dt, now)
     rects[#rects + 1] = { x, y, x + RACK_W, y + vh }
     local col_y = y + vh + gap                     -- the same gap as between racks
     local ps = perf_param_state(reaper.GetTrackGUID(inf.tr))
-    if ps.open and not fx_folded then
+    if S.view ~= 'quick' then
+      -- Performance mode: no quick access panels (they are hidden and off)
+      ps.open, ps.t = false, 0
+    elseif ps.open and not fx_folded then
       -- wait for the FX sections to finish folding
     elseif ps.open then
       ps.t = math.min(1, ps.t + math.min(dt, 0.05) / PERF_FOLD_SECS)
@@ -1284,12 +1287,16 @@ function draw_perf_area(infos, M, dt, now)
     end
     local pe = ps.t * ps.t * (3 - 2 * ps.t)
     local col_h = math.max(60, bottom - col_y)
-    if pe > 0 then
+    if S.view ~= 'quick' then
+      deepest = math.max(deepest, y + vh)
+      goto next_rack
+    elseif pe > 0 then
       wide[#wide + 1] = { inf, x, col_y, col_h, ps, pe }
     else
       draw_perf_column(inf, x, col_y, RACK_W, col_h, M, ps, 0)
     end
     deepest = math.max(deepest, col_y + col_h)
+    ::next_rack::
   end
   for _, wd in ipairs(wide) do
     local inf, x, col_y, col_h, ps, pe = table.unpack(wd)
@@ -1302,6 +1309,15 @@ function draw_perf_area(infos, M, dt, now)
   -- make the area as wide as the racks (the sideways scrollbar follows), as tall as the columns
   ig.SetCursorScreenPos(ctx, x_left, deepest)
   ig.Dummy(ctx, total_w, 1)
+end
+
+-- Performance mode: the panel at the bottom of the window. It never scrolls (only the row of racks
+-- above it does); its content may scroll later. For now it is an empty frame.
+function draw_perf_panel(w, h, M)
+  if begin_child('perf_panel', w, h, ig.WindowFlags_NoScrollbar() | ig.WindowFlags_NoScrollWithMouse()) then
+    ig.TextDisabled(ctx, 'Performance panel')
+    ig.EndChild(ctx)
+  end
 end
 
 -- the grey help line: what the mouse can do with what is under it, or with what is being dragged
@@ -1384,7 +1400,7 @@ function draw(dt, now)
       info.box = latbox_on(S.lat_box == 'auto' and rack_latency(tr, reaper.GetTrackGUID(tr), info.list, now).total or 0)
       info.nat = natural_height(#info.list, M, info.box, perf_compact())
       nfx = nfx + #info.list
-      if S.perf and rack_selected(tr) then nsel = nsel + 1; nparams = (nparams or 0) + params_count(tr) end
+      if S.view == 'quick' and rack_selected(tr) then nsel = nsel + 1; nparams = (nparams or 0) + params_count(tr) end
       infos[#infos + 1] = info
     end
   end
@@ -1398,6 +1414,15 @@ function draw(dt, now)
   -- onto as many rows as needed below it, right-aligned.
   local cue_w = ig.CalcTextSize(ctx, 'SHOW') + 36
   local cue_x = wx + 6
+  -- the view switch next to it: Rack | Quick access | Performance
+  local VIEWS = {
+    { 'rack', 'Rack', 'Full racks, one under the other.' },
+    { 'quick', 'Quick access', 'One row of racks that scrolls sideways, with a quick access panel of parameters under each rack.\nShow mode: each rack is just its name until you open its FX section with the handle.' },
+    { 'perf', 'Performance', 'The row of racks with the Performance panel at the bottom of the window (the quick access panels are hidden).\nShow mode: the FX sections open above the Performance panel.' },
+  }
+  local sw_x = cue_x + cue_w + 10
+  local sw_w = 0
+  for _, v in ipairs(VIEWS) do v.w = ig.CalcTextSize(ctx, v[2]) + 2 * M.fpx + 6; sw_w = sw_w + v.w end
   local function menu_button(label, id, pop)
     return { w = ig.CalcTextSize(ctx, label) + 2 * M.fpx + 10, label = label .. '##' .. id, pop = pop, text = label }
   end
@@ -1417,7 +1442,7 @@ function draw(dt, now)
   local vw = ig.CalcTextSize(ctx, vtxt)
   local title_w = ttw + 6 + vw
 
-  local left, right = cue_x + cue_w + 12, wx + bar_w - 4
+  local left, right = sw_x + sw_w + 12, wx + bar_w - 4
   local menus_w = -M.spx
   for _, bt in ipairs(buttons) do menus_w = menus_w + bt.w + M.spx end
 
@@ -1479,9 +1504,30 @@ function draw(dt, now)
       or  'Show mode: racks and FX are locked.\nLevel, mute, bypass and FX on/off still work.\nClick to switch to Edit mode.')
   end
 
+  -- the view switch: three segments, the current one lit
+  do
+    local sy = cue_y
+    local x = sw_x
+    ig.DrawList_AddRectFilled(dl, sw_x, sy, sw_x + sw_w, sy + M.fh, ig.GetStyleColor(ctx, ig.Col_Button()), ROUNDING)
+    for _, v in ipairs(VIEWS) do
+      local on = S.view == v[1]
+      if on then
+        ig.DrawList_AddRectFilled(dl, x, sy, x + v.w, sy + M.fh, ig.GetStyleColor(ctx, ig.Col_ButtonActive()), ROUNDING)
+      end
+      local tw = ig.CalcTextSize(ctx, v[2])
+      ig.DrawList_AddText(dl, x + (v.w - tw) / 2, sy + (M.fh - M.tlh) / 2,
+                          ig.GetStyleColor(ctx, on and ig.Col_Text() or ig.Col_TextDisabled()), v[2])
+      ig.SetCursorScreenPos(ctx, x, sy)
+      if ig.InvisibleButton(ctx, 'view_' .. v[1], v.w, M.fh) and not on then set_view(v[1]) end
+      hint_hovered(v[3]:gsub('\n.*', ''))
+      if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, v[3]) end
+      x = x + v.w
+    end
+  end
+
   -- a JSFX problem, if any, shows next to it
   if meter_error then
-    local ex = cue_x + cue_w + 12
+    local ex = sw_x + sw_w + 12
     ig.SetCursorScreenPos(ctx, ex, wy + (tb_h - M.tlh) / 2)
     ig.TextColored(ctx, 0xFF6060FF, fit_text(meter_error, math.max(40, title_x - ex - 8)))
   end
@@ -1526,6 +1572,13 @@ function draw(dt, now)
   local sb_y = win_y + wh - pady - tb_h               -- status bar top
   local hint_h = M.tlh + 4                            -- the help line, right above the status bar
   local child_h = math.max(40, sb_y - RACK_SPACE - hint_h - top)
+  -- Performance mode: the panel takes the bottom of the area, the racks (and their unrolled FX
+  -- sections) stay above it
+  local panel_h = 0
+  if S.view == 'perf' then
+    panel_h = math.min(math.max(120, math.floor(child_h * 0.4)), math.max(0, child_h - 80))
+    child_h = child_h - panel_h - RACK_SPACE
+  end
 
   ig.SetCursorScreenPos(ctx, wx, top)
   if S.perf then
@@ -1538,11 +1591,17 @@ function draw(dt, now)
     ig.EndChild(ctx)
   end
 
+  if panel_h > 0 then
+    ig.SetCursorScreenPos(ctx, wx, top + child_h + RACK_SPACE)
+    draw_perf_panel(bar_w, panel_h, M)
+    child_h = child_h + RACK_SPACE + panel_h      -- the help line goes under the panel
+  end
+
   ------------------------------------------------ help line: what the mouse can do right now
   draw_hint(dl, wx + 6, top + child_h + (sb_y - top - child_h - M.tlh) / 2, bar_w - 12)
 
   ------------------------------------------------ status bar (stays put)
-  local ptxt = S.perf and (nsel > 0 and ('%d parameter(s) in the selected rack'):format(nparams) or 'no rack selected') or nil
+  local ptxt = S.view == 'quick' and (nsel > 0 and ('%d parameter(s) in the selected rack'):format(nparams) or 'no rack selected') or nil
   draw_status_bar(dl, wx, sb_y, bar_w, tb_h, M, #infos, nfx, ptxt)
 
   apply_pending()

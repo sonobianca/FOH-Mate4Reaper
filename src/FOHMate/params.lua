@@ -1,4 +1,4 @@
--- FOHMate/params.lua: Performance mode parameter rows.
+-- FOHMate/params.lua: Quick access mode parameter rows.
 -- Part of FOH-Mate, loaded by FOHMate.lua (see the note there).
 --
 -- Copyright (C) 2026 Bianca and the FOH-Mate contributors
@@ -131,7 +131,7 @@ function fx_guid_map(tr)
 end
 
 -- Where the controls of a rack's quick access panel sit: 'left', 'right' or 'alt' (alternating), saved on the
--- rack (a duplicated rack or a template keeps it); none: the general option (Settings > Performance mode >
+-- rack (a duplicated rack or a template keeps it); none: the general option (Settings > Quick access mode >
 -- Control position). Read again every 20 frames, like the rows.
 CTLSIDE_CACHE = {}
 PANEL_SIDES = { { nil, 'Default' }, { 'left', 'Left' }, { 'right', 'Right' }, { 'alt', 'Alternating' } }
@@ -155,7 +155,7 @@ function panel_set_ctl_side(tr, v)
   CTLSIDE_CACHE[reaper.GetTrackGUID(tr)] = nil
 end
 
--- The colors given to the FX of a rack (Performance mode: the parameters of an FX take its color): FX guid
+-- The colors given to the FX of a rack (Quick access mode: the parameters of an FX take its color): FX guid
 -- -> 0xRRGGBB, saved with the rack. An FX without one has the rack's color. Read again every 20 frames.
 FXCOL_CACHE = {}
 function fxcol_read(tr)
@@ -1959,7 +1959,7 @@ end
 PARAM_TREE_QA = {
   in_label = 'in the quick access panel',
   add_label = 'Add to the quick access panel',
-  add_tip = 'The selected parameters go to the quick access panel of their rack\n(the column of controls under it, in Performance mode).',
+  add_tip = 'The selected parameters go to the quick access panel of their rack\n(the column of controls under it, in Quick access mode).',
   remove_label = 'Remove from the quick access panel',
   remove_tip = 'The selected parameters leave the quick access panel of their rack\n(their limits, curve and other settings go with them; Ctrl+Z brings them back).',
   have = function(racks, P)
@@ -2011,7 +2011,7 @@ function draw_param_inspector(P, D)
 end
 
 -- Which of the two windows are open is kept ('t' tree, 'i' inspector) when you open or close them (not when
--- Show mode closes them), so they come back when FOH-Mate starts again (Settings > Performance mode).
+-- Show mode closes them), so they come back when FOH-Mate starts again (Settings > Quick access mode).
 function param_win_save()
   local P = PARAM_PICK
   reaper.SetExtState(EXT_SECTION, 'param_windows', (P and P.tree_open and 't' or '') .. (P and P.insp_open and 'i' or ''), true)

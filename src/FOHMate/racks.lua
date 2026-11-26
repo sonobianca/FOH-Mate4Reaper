@@ -24,7 +24,7 @@ function metrics()
   }
 end
 
--- Performance mode in Show mode ("compact"): the rack is its name with a small M and B and a
+-- Quick access mode in Show mode ("compact"): the rack is its name with a small M and B and a
 -- handle; the FX section (and the meters beside it) folds under it. No In/Out, routing, level.
 function perf_compact()
   return S.perf and is_locked()
@@ -937,7 +937,7 @@ function draw_rack(info, x0, y0, H, M, dt, now, vis_h)
       ig.DrawList_AddLine(dl, hx - 12, handle.y - dir * 0.5, hx, handle.y + dir * 0.5, hcol, 2.5)
       ig.DrawList_AddLine(dl, hx, handle.y + dir * 0.5, hx + 12, handle.y - dir * 0.5, hcol, 2.5)
     end
-    -- Performance mode, Show mode: thin horizontal meters either side of the chevron (input on the
+    -- Quick access mode, Show mode: thin horizontal meters either side of the chevron (input on the
     -- left, output on the right) are the only meters; the FX section has the full width.
     if metering then
       draw_hbar(dl, x0 + PAD + SI, hx - 20, handle.y, m.lv_in, m.hold_in, m.clip_in, io_in == W_MONO, 1)

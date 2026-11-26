@@ -44,7 +44,7 @@ function open_settings_at(group)
   raise_window('settings')
 end
 
--- three groups between lines: the look (Daylight, Colors), Performance mode, the layout (latency
+-- three groups between lines: the look (Daylight, Colors), Quick access mode, the layout (latency
 -- box, Dock); more than three items of a kind go in a submenu
 function draw_display_menu()
   toggle_setting('Daylight mode', 'daylight', 'daylight')
@@ -61,17 +61,15 @@ function draw_display_menu()
     ig.EndMenu(ctx)
   end
   ig.Separator(ctx)
-  toggle_setting('Performance mode', 'perf', 'perfmode',
-    'One row of racks that scrolls sideways, with a column of parameters under each rack.\nShow mode: each rack is just its name until you open its FX section with the handle.\nEdit mode: full racks.')
   if ig.MenuItem(ctx, 'Fold automatically', nil, CFG.perf_fold_auto ~= 0) then
     CFG.perf_fold_auto = CFG.perf_fold_auto ~= 0 and 0 or 1
     save_cfg_value({ key = 'perf_fold_auto' })
   end
   if ig.IsItemHovered(ctx) then
-    ig.SetTooltip(ctx, 'Performance mode, Show mode: an open FX section and a widened quick access panel fold back by\n'
-                    .. 'themselves after a while without activity (the time is in Settings > Performance mode).\n'
+    ig.SetTooltip(ctx, 'Quick access mode, Show mode: an open FX section and a widened quick access panel fold back by\n'
+                    .. 'themselves after a while without activity (the time is in Settings > Quick access mode).\n'
                     .. 'Right-click its handle to pin a section open with a push pin. Edit mode: not by default\n'
-                    .. '(Settings > Performance mode).')
+                    .. '(Settings > Quick access mode).')
   end
   if ig.BeginMenu(ctx, 'Emphasis') then                -- what stands out in a quick access row (Settings too)
     for _, o in ipairs({ { 'name', 'Name' }, { 'value', 'Value' } }) do
@@ -83,7 +81,7 @@ function draw_display_menu()
     ig.EndMenu(ctx)
   end
   toggle_setting('Hide disabled parameters', 'hide_dead', 'hidedead',
-    'Performance mode: the parameters whose FX was deleted (or changed) are left out of the quick access panels.\nThey are kept: a matching FX on the rack takes them back.')
+    'Quick access mode: the parameters whose FX was deleted (or changed) are left out of the quick access panels.\nThey are kept: a matching FX on the rack takes them back.')
   ig.Separator(ctx)
   if ig.BeginMenu(ctx, 'Rack latency box') then
     for _, o in ipairs({ { 'off', 'Off' }, { 'always', 'Always' }, { 'auto', 'Only when a rack has latency' } }) do
