@@ -653,19 +653,23 @@ function draw_perf_panel(w, h, M)
         hint_hovered(is_locked() and 'Click: show this page  \194\183  drag: change the order of the pages'
                      or 'Click: show this page  \194\183  drag: change the order  \194\183  double-click: rename')
       end
-      ig.SetCursorScreenPos(ctx, tx, ty)
-      ig.InvisibleButton(ctx, 'perf_tab_add', tab_h, tab_h)
-      local hov = ig.IsItemHovered(ctx)
-      local can_add = not is_locked()
-      if can_add and ig.IsItemClicked(ctx, 0) then
-        PERF_NP = { text = 'Page ' .. (#PERF_PAGES + 1), fresh = true }      -- suggests the number it would have
-        ig.OpenPopup(ctx, 'New page')
+      -- the + (a new page): design mode only, at the very right of the panel
+      if S.design then
+        local ax = x + w - pad - tab_h
+        ig.SetCursorScreenPos(ctx, ax, ty)
+        ig.InvisibleButton(ctx, 'perf_tab_add', tab_h, tab_h)
+        local hov = ig.IsItemHovered(ctx)
+        if ig.IsItemClicked(ctx, 0) then
+          PERF_NP = { text = 'Page ' .. (#PERF_PAGES + 1), fresh = true }      -- suggests the number it would have
+          ig.OpenPopup(ctx, 'New page')
+        end
+        ig.DrawList_AddRect(pdl, ax, ty, ax + tab_h, ty + tab_h, (ink & 0xFFFFFF00) | (hov and 0xA0 or 0x50), ROUNDING, 0, hov and 1.5 or 1)
+        local cx, cy = ax + tab_h / 2, ty + tab_h / 2
+        ig.DrawList_AddLine(pdl, cx - 5, cy, cx + 5, cy, (ink & 0xFFFFFF00) | (hov and 0xD0 or 0x80), 2)
+        ig.DrawList_AddLine(pdl, cx, cy - 5, cx, cy + 5, (ink & 0xFFFFFF00) | (hov and 0xD0 or 0x80), 2)
+        if hov then ig.SetTooltip(ctx, 'New page') end
+        hint_hovered('Add a page')
       end
-      ig.DrawList_AddRect(pdl, tx, ty, tx + tab_h, ty + tab_h, (ink & 0xFFFFFF00) | ((hov and can_add) and 0xA0 or 0x50), ROUNDING, 0, 1)
-      local cx, cy = tx + tab_h / 2, ty + tab_h / 2
-      ig.DrawList_AddLine(pdl, cx - 5, cy, cx + 5, cy, (ink & 0xFFFFFF00) | 0x80, 2)
-      ig.DrawList_AddLine(pdl, cx, cy - 5, cx, cy + 5, (ink & 0xFFFFFF00) | 0x80, 2)
-      if hov then ig.SetTooltip(ctx, can_add and 'New page' or 'New page: switch to Edit mode first') end
 
       -- a tab being dragged
       if PERF_TD then

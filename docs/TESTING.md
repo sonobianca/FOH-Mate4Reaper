@@ -6,7 +6,7 @@ New items get the next free number (next: 260).
 
 ## Open
 
-- [ ] 259. (0.15.33) New page: the + after the tabs (Edit mode) opens a small box "Name of the new page:" with "Page N" filled in and selected (N = the number the page will have, e.g. "Page 4"); type a name, Enter or Add: the page is added after the last one and shown; Cancel or Escape adds nothing; an empty name falls back to "Page N". The + is dim and does nothing in Show mode (tooltip says Edit mode). Saved with the project.
+- [ ] 259. (0.15.34) New page: the + at the very right of the panel, on the tabs row, only in design mode (hidden otherwise, Show mode included) opens a small box "Name of the new page:" with "Page N" filled in and selected (N = the number the page will have, e.g. "Page 4"); type a name, Enter or Add: the page is added after the last one and shown; Cancel or Escape adds nothing; an empty name falls back to "Page N". Saved with the project.
 
 ## Done
 
