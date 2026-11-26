@@ -429,8 +429,9 @@ function draw_perf_panel(w, h, M)
     local pad = math.max(PAD, 4)
     local fs = NAME_FONT_SIZE * 0.85
     local th = (name_font and (fs + 8) or (M.fh + 4))
+    local can = not is_locked()                              -- Show mode: no pencil, the title box takes the whole width
     local bgap = pad                                         -- the pencil button sits beside the title box, as tall as it
-    local tbw = w - 2 * pad - th - bgap
+    local tbw = can and (w - 2 * pad - th - bgap) or (w - 2 * pad)
     ig.DrawList_AddRect(pdl, x + pad, y + pad, x + pad + tbw, y + pad + th, border, ROUNDING, 0, 1)
     local pushed = push_bold(name_font, fs)
     local title = 'Performance'
@@ -438,18 +439,16 @@ function draw_perf_panel(w, h, M)
     ig.DrawList_AddText(pdl, x + pad + (tbw - tw) / 2, y + pad + (th - lh) / 2, ink, title)
     if pushed then ig.PopFont(ctx) end
 
-    -- the pencil button beside the title box: design mode (Edit mode only)
-    local can = not is_locked()
-    local ps = th
-    local px, py = x + pad + tbw + bgap, y + pad
-    ig.SetCursorScreenPos(ctx, px, py)
-    ig.InvisibleButton(ctx, 'perf_pencil', ps, ps)
-    draw_pencil(pdl, px, py, ps, S.design, can, ig.IsItemHovered(ctx))
-    if can and ig.IsItemClicked(ctx, 0) then perf_set_design(not S.design) end
-    hint_hovered(can and (S.design and 'Leave design mode' or 'Design mode: place and edit the controls of the panel')
-                     or 'Design mode is for Edit mode')
-    if ig.IsItemHovered(ctx) then
-      ig.SetTooltip(ctx, can and (S.design and 'Leave design mode' or 'Design mode') or 'Design mode: switch to Edit mode first')
+    -- the pencil button beside the title box: design mode (Edit mode only; hidden in Show mode)
+    if can then
+      local ps = th
+      local px, py = x + pad + tbw + bgap, y + pad
+      ig.SetCursorScreenPos(ctx, px, py)
+      ig.InvisibleButton(ctx, 'perf_pencil', ps, ps)
+      draw_pencil(pdl, px, py, ps, S.design, true, ig.IsItemHovered(ctx))
+      if ig.IsItemClicked(ctx, 0) then perf_set_design(not S.design) end
+      hint_hovered(S.design and 'Leave design mode' or 'Design mode: place and edit the controls of the panel')
+      if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, S.design and 'Leave design mode' or 'Design mode') end
     end
 
     -- the grid area: square cells, starting under the title box
