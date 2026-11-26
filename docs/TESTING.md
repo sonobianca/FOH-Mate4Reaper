@@ -2,10 +2,12 @@
 
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are kept at the bottom, with what was found.
-New items get the next free number (next: 258).
+New items get the next free number (next: 260).
 
 ## Open
 
+- [ ] 259. (0.15.33) New page: the + after the tabs (Edit mode) opens a small box "Name of the new page:" with "Page N" filled in and selected (N = the number the page will have, e.g. "Page 4"); type a name, Enter or Add: the page is added after the last one and shown; Cancel or Escape adds nothing; an empty name falls back to "Page N". The + is dim and does nothing in Show mode (tooltip says Edit mode). Saved with the project.
+- [ ] 258. (0.15.33) Rename a page: double-click its tab (Edit mode): a field opens on it with the name selected; type, Enter or a click elsewhere keeps it; Escape leaves it; an empty name changes nothing. Show mode: double-click does nothing. Saved with the project.
 - [ ] 257. (0.15.32) Right-click an FX in a rack: "Inspect FX..." is greyed out in the Rack and Performance views and works in Quick access (as the other Display options, 253).
 - [ ] 256. (0.15.32) Reordering the tabs: press on a tab and drag: its outline (white frame) follows the pointer, the tab stays dim where it was, a bar between tabs shows where it will land; let go: the pages are in the new order (the controls stay with their page). A simple click only shows that page. The order is saved with the project.
 - [ ] 255. (0.15.32) Pages (Page 1-3): each control belongs to one page; a control added (dropped from the library) goes on the page being shown; switching pages shows only that page's controls (and its selection is dropped); controls that already existed are on Page 1; the page of each control, and the pages, are saved with the project (close and reopen it). Lines, frames and the rest all follow.

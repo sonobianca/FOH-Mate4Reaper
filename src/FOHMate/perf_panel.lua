@@ -42,6 +42,8 @@ PERF_MV   = nil     -- a move in progress: { id, fx, fy (where it was grabbed, i
 PERF_MENU_ID = nil  -- the control the right-click menu is for
 PERF_PAGES = {}     -- the pages (tabs) of the panel, in order: { id = 'p1', name = 'Page 1' }; every control is on one
 PERF_PAGE_ID = nil  -- the page shown
+PERF_TE   = nil     -- a tab being renamed: { i, text, fresh, was }
+PERF_NP   = nil     -- the new page being named: { text, fresh }
 PERF_TD   = nil     -- a tab being dragged: { from, sx (where it was grabbed), moving }
 PERF_GRID = nil     -- the grid of the panel this frame: { x, y, w, h, cs, cols, rows }
 
@@ -623,23 +625,47 @@ function draw_perf_panel(w, h, M)
           if pg.id ~= PERF_PAGE_ID then PERF_PAGE_ID, PERF_SEL, PERF_RS, PERF_MV = pg.id, nil, nil, nil end
           PERF_TD = { from = i, sx = mx, moving = false }
         end
+        if hov and ig.IsMouseDoubleClicked(ctx, 0) and not is_locked() then      -- double-click: rename (Edit mode)
+          PERF_TE, PERF_TD = { i = i, text = pg.name, fresh = true }, nil
+        end
         local a = (dragged == i) and 0.35 or 1          -- the tab being dragged is left dim where it was
         if on or hov then
           ig.DrawList_AddRectFilled(pdl, t.x, ty, t.x + t.w, ty + tab_h, (ink & 0xFFFFFF00) | math.floor((on and 0x30 or 0x18) * a), ROUNDING)
         end
         ig.DrawList_AddRect(pdl, t.x, ty, t.x + t.w, ty + tab_h, on and ((border & 0xFFFFFF00) | math.floor(0xFF * a)) or ((ink & 0xFFFFFF00) | math.floor(0x70 * a)), ROUNDING, 0, on and 1.5 or 1)
-        ig.DrawList_AddText(pdl, t.x + (t.w - ig.CalcTextSize(ctx, pg.name)) / 2, ty + (tab_h - tlh) / 2,
-                            (ink & 0xFFFFFF00) | math.floor((on and 0xFF or 0xA0) * a), pg.name)
-        hint_hovered('Click: show this page  \194\183  drag: change the order of the pages')
+        if PERF_TE and PERF_TE.i == i then
+          ig.SetCursorScreenPos(ctx, t.x, ty)
+          if PERF_TE.fresh then ig.SetKeyboardFocusHere(ctx); PERF_TE.fresh = false end
+          ig.SetNextItemWidth(ctx, t.w)
+          local rv, new = ig.InputText(ctx, '##tabname', PERF_TE.text, ig.InputTextFlags_AutoSelectAll())
+          if rv then PERF_TE.text = new end
+          local act = ig.IsItemActive(ctx)
+          if act then PERF_TE.was = true end
+          if ig.IsItemDeactivatedAfterEdit(ctx) then
+            local nm = PERF_TE.text:gsub('[\r\n]', ' '):match('^%s*(.-)%s*$')
+            if nm ~= '' then pg.name = nm; perf_save() end
+          end
+          if PERF_TE.was and not act then PERF_TE = nil end
+        else
+          ig.DrawList_AddText(pdl, t.x + (t.w - ig.CalcTextSize(ctx, pg.name)) / 2, ty + (tab_h - tlh) / 2,
+                              (ink & 0xFFFFFF00) | math.floor((on and 0xFF or 0xA0) * a), pg.name)
+        end
+        hint_hovered(is_locked() and 'Click: show this page  \194\183  drag: change the order of the pages'
+                     or 'Click: show this page  \194\183  drag: change the order  \194\183  double-click: rename')
       end
       ig.SetCursorScreenPos(ctx, tx, ty)
       ig.InvisibleButton(ctx, 'perf_tab_add', tab_h, tab_h)
       local hov = ig.IsItemHovered(ctx)
-      ig.DrawList_AddRect(pdl, tx, ty, tx + tab_h, ty + tab_h, (ink & 0xFFFFFF00) | (hov and 0xA0 or 0x50), ROUNDING, 0, 1)
+      local can_add = not is_locked()
+      if can_add and ig.IsItemClicked(ctx, 0) then
+        PERF_NP = { text = 'Page ' .. (#PERF_PAGES + 1), fresh = true }      -- suggests the number it would have
+        ig.OpenPopup(ctx, 'New page')
+      end
+      ig.DrawList_AddRect(pdl, tx, ty, tx + tab_h, ty + tab_h, (ink & 0xFFFFFF00) | ((hov and can_add) and 0xA0 or 0x50), ROUNDING, 0, 1)
       local cx, cy = tx + tab_h / 2, ty + tab_h / 2
       ig.DrawList_AddLine(pdl, cx - 5, cy, cx + 5, cy, (ink & 0xFFFFFF00) | 0x80, 2)
       ig.DrawList_AddLine(pdl, cx, cy - 5, cx, cy + 5, (ink & 0xFFFFFF00) | 0x80, 2)
-      if hov then ig.SetTooltip(ctx, 'New pages come later') end
+      if hov then ig.SetTooltip(ctx, can_add and 'New page' or 'New page: switch to Edit mode first') end
 
       -- a tab being dragged
       if PERF_TD then
@@ -672,6 +698,31 @@ function draw_perf_panel(w, h, M)
         end
       end
       if pushed then ig.PopFont(ctx) end
+    end
+
+    -- naming a new page
+    if PERF_NP and ig.BeginPopupModal(ctx, 'New page', nil, ig.WindowFlags_AlwaysAutoResize()) then
+      ig.Text(ctx, 'Name of the new page:')
+      if PERF_NP.fresh then ig.SetKeyboardFocusHere(ctx); PERF_NP.fresh = false end
+      ig.SetNextItemWidth(ctx, 240)
+      local rv, new = ig.InputText(ctx, '##newpage', PERF_NP.text, ig.InputTextFlags_AutoSelectAll())
+      if rv then PERF_NP.text = new end
+      local ok = ig.IsKeyPressed(ctx, ig.Key_Enter()) or ig.IsKeyPressed(ctx, ig.Key_KeypadEnter())
+      if ig.Button(ctx, 'Add', 80, 0) then ok = true end
+      ig.SameLine(ctx)
+      local cancel = ig.Button(ctx, 'Cancel', 80, 0) or ig.IsKeyPressed(ctx, ig.Key_Escape())
+      if ok then
+        local nm = PERF_NP.text:gsub('[\r\n]', ' '):match('^%s*(.-)%s*$')
+        if nm == '' then nm = 'Page ' .. (#PERF_PAGES + 1) end
+        local n = 0
+        for _, pg in ipairs(PERF_PAGES) do n = math.max(n, tonumber(pg.id:match('%d+')) or 0) end
+        local pg = { id = 'p' .. (n + 1), name = nm }
+        PERF_PAGES[#PERF_PAGES + 1] = pg
+        PERF_PAGE_ID, PERF_SEL, PERF_RS, PERF_MV = pg.id, nil, nil, nil
+        perf_save()
+      end
+      if ok or cancel then PERF_NP = nil; ig.CloseCurrentPopup(ctx) end
+      ig.EndPopup(ctx)
     end
 
     if ig.BeginPopup(ctx, 'perf_menu') then
