@@ -1209,6 +1209,7 @@ end
 -- Quick access mode: every rack in one row (it scrolls sideways), a column under each.
 -- In Show mode a rack is just its name until its handle is clicked; its column moves with it.
 function draw_perf_area(infos, M, dt, now)
+  if PERF_SET_X then ig.SetScrollX(ctx, PERF_SET_X); PERF_SET_X = nil end   -- the bar above was dragged
   local x_left, y_top = ig.GetCursorScreenPos(ctx)
   local gap = rack_gap()
   local wx = x_left + GLOW_M
@@ -1308,8 +1309,31 @@ function draw_perf_area(infos, M, dt, now)
 
   -- make the area as wide as the racks (the sideways scrollbar follows), as tall as the columns
   PERF_EXT = deepest - y_top
+  PERF_SX, PERF_SMX = ig.GetScrollX(ctx), ig.GetScrollMaxX(ctx)
   ig.SetCursorScreenPos(ctx, x_left, deepest)
   ig.Dummy(ctx, total_w, 1)
+end
+
+-- Performance view: the sideways bar of the row of racks, in a strip above them (the built-in one
+-- would sit under the racks, over the panel). Click or drag to move the racks.
+function draw_perf_scrollbar(dl, x, y, w, h)
+  local smx, sx = PERF_SMX or 0, PERF_SX or 0
+  if smx <= 1 then return end
+  local th = 6
+  local ty = y + (h - th) / 2
+  local thumb = math.max(24, w * w / (w + smx))
+  local tx = x + (w - thumb) * (sx / smx)
+  ig.SetCursorScreenPos(ctx, x, y)
+  ig.InvisibleButton(ctx, 'perf_sbar', w, h)
+  local act, hov = ig.IsItemActive(ctx), ig.IsItemHovered(ctx)
+  if act then
+    local mx = ig.GetMousePos(ctx)
+    PERF_SET_X = clamp((mx - x - thumb / 2) / math.max(1, w - thumb), 0, 1) * smx
+  end
+  local ink = S.daylight and 0x000000FF or 0xFFFFFFFF
+  ig.DrawList_AddRectFilled(dl, x, ty, x + w, ty + th, (ink & 0xFFFFFF00) | 0x28, th / 2)
+  ig.DrawList_AddRectFilled(dl, tx, ty, tx + thumb, ty + th, (ink & 0xFFFFFF00) | ((act or hov) and 0xE0 or 0x90), th / 2)
+  hint_hovered('Drag: move the racks sideways')
 end
 
 -- Performance mode: the panel at the bottom of the window. It never scrolls (only the row of racks
@@ -1326,16 +1350,15 @@ function draw_perf_panel(w, h, M)
   if vis then
     local pdl = ig.GetWindowDrawList(ctx)
     ig.DrawList_AddRect(pdl, x + 1, y + 1, x + w - 1, y + h - 1, border, ROUNDING + 2, 0, 2)
-    -- the title box: like a rack's name box, a little smaller, in a neutral grey
-    local tc = rack_colors(0x909090, false)
+    -- the title box: like a rack's name box, a little smaller, a white frame and no fill
     local pad = math.max(PAD, 4)
     local fs = NAME_FONT_SIZE * 0.85
     local th = (name_font and (fs + 8) or (M.fh + 4))
-    ig.DrawList_AddRectFilled(pdl, x + pad, y + pad, x + w - pad, y + pad + th, tc.name_bg, ROUNDING)
+    ig.DrawList_AddRect(pdl, x + pad, y + pad, x + w - pad, y + pad + th, border, ROUNDING, 0, 1)
     local pushed = push_bold(name_font, fs)
     local title = 'Performance'
     local tw, lh = ig.CalcTextSize(ctx, title), ig.GetTextLineHeight(ctx)
-    ig.DrawList_AddText(pdl, x + (w - tw) / 2, y + pad + (th - lh) / 2, tc.name_txt, title)
+    ig.DrawList_AddText(pdl, x + (w - tw) / 2, y + pad + (th - lh) / 2, border == 0xFFFFFFFF and WHITE or 0x202020FF, title)
     if pushed then ig.PopFont(ctx) end
     ig.EndChild(ctx)
   end
@@ -1599,6 +1622,8 @@ function draw(dt, now)
   -- panel, in a window only as tall as they are, so the rest of the panel stays clickable.
   local area_h = child_h
   local perf_view = S.view == 'perf'
+  local strip_h = perf_view and 12 or 0                  -- the sideways bar of the racks, above them
+  local racks_top = top + strip_h
   if perf_view then
     local base_h = 0
     if perf_compact() then
@@ -1607,21 +1632,26 @@ function draw(dt, now)
       for _, inf in ipairs(infos) do base_h = math.max(base_h, inf.nat) end
     end
     local gap = rack_gap()
-    local panel_top = gap + base_h + gap + sbw          -- the sideways scrollbar's room included
-    local ext = (PERF_EXT or 0) + sbw + gap             -- what the racks need right now (last frame)
-    child_h = math.min(area_h, math.max(panel_top, ext))
+    local panel_top = strip_h + gap + base_h + gap
+    local ext = strip_h + (PERF_EXT or 0) + gap         -- what the racks need right now (last frame)
+    child_h = math.min(area_h, math.max(panel_top, ext)) - strip_h
     ig.SetCursorScreenPos(ctx, wx, top + math.min(panel_top, area_h - 40))
     draw_perf_panel(bar_w, math.max(40, area_h - panel_top), M)
   end
 
-  ig.SetCursorScreenPos(ctx, wx, top)
+  ig.SetCursorScreenPos(ctx, wx, racks_top)
   if S.perf then
     if perf_view then ig.PushStyleColor(ctx, ig.Col_ChildBg(), 0) end
-    if begin_child('racks_perf', bar_w, child_h, ig.WindowFlags_HorizontalScrollbar()) then
+    local wf = perf_view and (ig.WindowFlags_HorizontalScrollbar() | ig.WindowFlags_NoScrollbar())
+               or ig.WindowFlags_HorizontalScrollbar()
+    if begin_child('racks_perf', bar_w, child_h, wf) then
       draw_perf_area(infos, M, dt, now)
       ig.EndChild(ctx)
     end
-    if perf_view then ig.PopStyleColor(ctx) end
+    if perf_view then
+      ig.PopStyleColor(ctx)
+      draw_perf_scrollbar(dl, wx, top, bar_w, strip_h)
+    end
   elseif begin_child('racks', bar_w, child_h) then
     draw_rack_area(infos, M, dt, now, bar_w - sbw)
     ig.EndChild(ctx)

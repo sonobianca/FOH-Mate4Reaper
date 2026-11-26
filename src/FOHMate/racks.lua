@@ -906,7 +906,7 @@ function draw_rack(info, x0, y0, H, M, dt, now, vis_h)
     local tw = ig.CalcTextSize(ctx, txt)
     ig.DrawList_AddText(dl, bx1 + (bx2 - bx1 - tw) / 2, by1 + (M.fh - M.tlh) / 2,
                         over and ALERT_RED or T.gauge_text, txt)
-    if mouse_in(bx1, by1, bx2, by2) then
+    if by1 < y0 + vh and mouse_in(bx1, by1, bx2, by2) then      -- not while folded away under the rack
       HINT = 'Hover: the latency of each FX of this rack'
       local lines = { ('Rack latency: %s'):format(samples_text(lat.total)) }
       lines[#lines + 1] = ('Counted by the watchdog: %d smp (rack limit %d, FX limit %d)'):format(lat.counted, LAT_RACK_LIMIT, LAT_LIMIT)
