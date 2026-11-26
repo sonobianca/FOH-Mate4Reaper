@@ -4,7 +4,62 @@ Accepted ideas. Nothing here is started unless noted. New ideas get added as the
 
 Shipped in 0.13 and no longer listed here: the latency mismatch option. Translations: dropped for now.
 
-## Performance mode
+## Performance mode (0.16): the Performance panel
+Being built on the `performance-panel` branch, one small step at a time, each chosen by Bianca. This is
+the design frame to follow, not a list to work through. Inspired by Lemur, TouchOSC and MainStage.
+
+**Three views**, picked with a 3-way switch right of the EDIT button: **Racks | Quick access |
+Performance**, the active one lit. Today's Performance mode is renamed **Quick Access mode**; the new
+Performance panel is the new **Performance mode**.
+- The Display menu loses its "Performance mode" entry (the switch replaces it). Options that only serve
+  Quick Access (Emphasis, Hide disabled parameters, Windows) are greyed out in the other two views.
+- Settings: the "Performance mode" group becomes **Quick access mode**; the three folding settings move
+  to their own group, **Rack row**, used by both modes.
+- On-screen texts are renamed now; the README and the docs at the end of 0.16, with new screenshots.
+
+**The panel**
+- The rack row is the same as in Quick Access mode (one row, sideways scroll; in Show mode each rack
+  folds to its name with M and B and the unfold handle). The panel fills the whole area below it, does
+  not scroll sideways with the racks, and can scroll vertically inside. An unfolded FX section opens
+  over the top of the panel, so the panel doesn't jump.
+- In Performance mode the quick access is disabled, including its limits and curves; the Parameters and
+  Inspector windows close and are greyed out. (Still open for later: whether the quick access comes
+  back when the panel floats.)
+- Later: the panel can float in its own window (full screen, or docked elsewhere).
+- Saved per project, with its pages/tabs. Later: export and reuse in other projects.
+
+**Controls**
+- Placed on a grid of square cells (size in Settings); a control covers several cells (a 1x4 vertical
+  slider, a 3x3 XY pad), snaps to the grid and is resized from a corner.
+- Not only knobs: horizontal and vertical sliders, buttons, several kinds of XY pads, maybe an
+  orbiter-style control (see the `experimental/orbiter` branch). Modular and reusable.
+- A control acts on one or several parameters, from one or several FX and racks. Its limits and curves
+  belong to the control (or to its macro lanes), not to the parameter.
+- The look, to start: color, label (or the parameter's name), size, show or hide the value and the
+  name. Later: font size, style variants, images.
+- **Design mode** (Edit mode only): right-click an empty area of the panel (or, floating, its title
+  bar menu); place controls and edit what they do. Adding a control asks: link it to a parameter (or a
+  set of parameters for an XY pad...) or make a macro, which opens the macro editor.
+- Show mode: play only. Edit mode: design mode, and playing while holding a key (e.g. Cmd).
+
+**Macros**
+- A macro is a control acting on several parameters at once. Every kind of control can have one; a
+  multi-axis control (XY pad, orbiter) gets one per axis.
+- Each parameter gets a **lane**. Along the control's travel, a lane has regions (like regions on a
+  timeline), each with its own value range, direction and a curve drawn freely with bezier points, as
+  in the Inspector's curve editor; a curve can span one region, several or the whole travel. It can
+  zigzag between 0 and 100 or stay on one value. Lanes can be reordered.
+- Where no region covers the control's position: an option per macro, leave the parameter alone or
+  hold the value at the nearest edge.
+
+**MIDI**: FOH-Mate's own learn on the panel's controls, both ways (the controller shows the value).
+7-bit and 14-bit CC first.
+
+**Order of the steps** (a guideline): the empty panel in place, design mode and the grid, a knob linked
+to one parameter; sliders and buttons, the look options; the "parameter or macro?" question and the
+macro editor; XY pads with a macro per axis; MIDI learn and feedback; maybe the orbiter-style control.
+
+## Quick Access mode (called Performance mode up to 0.15)
 Being built in the 0.14 versions (a work in progress): every rack in one row, each with its **quick
 access panel** of critical parameters (encoders, bands, pans, drop-downs, toggles, with limits and
 value curves), a Parameters window to pick them and an Inspector to set them. How it is built:
