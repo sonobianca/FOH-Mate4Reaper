@@ -2,10 +2,13 @@
 
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are kept at the bottom, with what was found.
-New items get the next free number (next: 243).
+New items get the next free number (next: 246).
 
 ## Open
 
+- [ ] 245. (0.15.26) The controls always belong to the open project: close the project (File > Close project, or open another one in the same tab, or New project): the panel shows that project's controls (none for a new one); switching project tabs does the same; Ctrl+Z after placing or removing a control undoes it with the project.
+- [ ] 244. (0.15.26) The Controls library window reopens where it was when it was closed (in the same session).
+- [ ] 243. (0.15.26) The pencil button now sits beside the title box (outside its frame, as tall as it): a pencil drawn from corner to corner with a clear sharpened tip (lead point) at the lower left and a pink eraser at the upper right; the button lights up when pointed at (thicker frame) and stays lit while design mode is on; dimmed in Show mode. The title box is a bit shorter and its text stays centered in it.
 - [ ] 242. (0.15.25) Controls are saved with the project: place a few, save the project, close and reopen it (or switch project tabs): the same controls are in the same cells, and a new control never reuses an identifier of a removed one (c1, c2... keep counting).
 - [ ] 241. (0.15.25) Right-click a placed control in design mode > Remove cN: it goes. Outside design mode there is no such menu.
 - [ ] 240. (0.15.25) Drag from the library to the panel: a white silhouette of the control's size sticks to the grid under the pointer and follows it cell by cell; it can't go past the panel's edge; outside the panel the pointer shows just the control's name; letting go on the panel places the control there (a placeholder: frame, thumbnail, name and its id, e.g. "Encoder  c1"). Letting go outside the panel places nothing. Try every kind in the library.

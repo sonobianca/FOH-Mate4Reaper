@@ -261,6 +261,8 @@ WIN_RAISE = {}
 RAISE_GAP = 3
 function raise_window(id, later) WIN_RAISE[id] = FRAME + (later and RAISE_GAP + 1 or 0) end
 
+KEEP_POS = { perf_lib = true }   -- windows that come back where they were (the others open next to the Racks window)
+
 function begin_window(id, title, def_w, def_h, p_open, flags, dock)
   local st = WINSZ[id]
   if not st then
@@ -292,6 +294,8 @@ function begin_window(id, title, def_w, def_h, p_open, flags, dock)
       if MAIN_X then ig.SetNextWindowPos(ctx, MAIN_X + 40, MAIN_Y + 70, ig.Cond_FirstUseEver()) end
       st.dock = tonumber(reaper.GetExtState(EXT_SECTION, 'dock_' .. id)) or 0
       if st.dock ~= 0 and ig.SetNextWindowDockID then ig.SetNextWindowDockID(ctx, st.dock, ig.Cond_Always()) end
+    elseif KEEP_POS[id] and st.x then                  -- a window that reopens where it was closed
+      ig.SetNextWindowPos(ctx, st.x, st.y, ig.Cond_Always())
     elseif MAIN_X then
       -- opens next to the Racks window, so it can't come up off the screen (a remembered position can)
       ig.SetNextWindowPos(ctx, MAIN_X + 40, MAIN_Y + 70, ig.Cond_Always())

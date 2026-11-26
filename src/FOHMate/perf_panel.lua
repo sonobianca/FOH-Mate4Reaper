@@ -32,7 +32,8 @@ for _, g in ipairs(CTL_LIB) do for _, it in ipairs(g.items) do CTL_TYPES[it.type
 
 PERF_CTLS = {}      -- the controls placed on the panel (saved with the project)
 PERF_SEQ  = 0       -- the last identifier given: every control gets its own, never reused
-PERF_PROJ = nil     -- the project they were read from
+PERF_PROJ = nil     -- the project they were read from (and PERF_CNT: its state count then)
+PERF_CNT, PERF_RAW = nil, nil
 PERF_DRAG = nil     -- the kind being dragged from the library (nil: none)
 PERF_DRAG_SEEN = -10
 PERF_GRID = nil     -- the grid of the panel this frame: { x, y, w, h, cs, cols, rows }
@@ -91,15 +92,22 @@ function perf_save()
   end
   reaper.SetProjExtState(0, EXT_SECTION, 'perf_controls', table.concat(lines, '\n'))
   reaper.SetProjExtState(0, EXT_SECTION, 'perf_seq', tostring(PERF_SEQ))
+  PERF_RAW = table.concat(lines, '\n') .. '|' .. tostring(PERF_SEQ)
 end
 
--- read again when the project changes (a project tab, a new or opened project)
+-- read again when the project changes (a project tab, a new, closed or opened project, an undo): it is the
+-- project's own saved text that counts, so the controls are always the open project's
 function perf_load_if_needed()
   local proj = reaper.EnumProjects(-1)
-  if proj == PERF_PROJ then return end
-  PERF_PROJ = proj
-  PERF_CTLS = {}
+  local cnt = reaper.GetProjectStateChangeCount(0)
+  if proj == PERF_PROJ and cnt == PERF_CNT then return end
+  PERF_PROJ, PERF_CNT = proj, cnt
   local _, str = reaper.GetProjExtState(0, EXT_SECTION, 'perf_controls')
+  local _, seq = reaper.GetProjExtState(0, EXT_SECTION, 'perf_seq')
+  local raw = (str or '') .. '|' .. (seq or '')
+  if raw == PERF_RAW then return end
+  PERF_RAW = raw
+  PERF_CTLS = {}
   for line in (str or ''):gmatch('[^\n]+') do
     local id, kind, col, row, cw, ch = line:match('^([^,]+),([^,]+),(-?%d+),(-?%d+),(%d+),(%d+)$')
     if id and CTL_TYPES[kind] then
@@ -107,7 +115,6 @@ function perf_load_if_needed()
                                     cw = tonumber(cw), ch = tonumber(ch), params = { label = CTL_TYPES[kind].name } }
     end
   end
-  local _, seq = reaper.GetProjExtState(0, EXT_SECTION, 'perf_seq')
   PERF_SEQ = tonumber(seq) or 0
   for _, c in ipairs(PERF_CTLS) do PERF_SEQ = math.max(PERF_SEQ, tonumber(c.id:match('%d+')) or 0) end
 end
@@ -129,15 +136,51 @@ function perf_set_design(on)
   S.lib_open = on
 end
 
--- the pencil: a small button in the panel's title box
-function draw_pencil(dl, x, y, s, on, enabled)
+-- the pencil button, next to the title box and as tall as it: a frame, and a pencil drawn from corner to corner
+-- (tip at the lower left, eraser at the upper right); lit while design mode is on, brighter when pointed at
+function draw_pencil(dl, x, y, s, on, enabled, hov)
   local ink = perf_ink()
-  local col = (ink & 0xFFFFFF00) | (enabled and 0xFF or 0x50)
-  if on then ig.DrawList_AddRectFilled(dl, x, y, x + s, y + s, (ink & 0xFFFFFF00) | 0x30, 4) end
-  ig.DrawList_AddRect(dl, x, y, x + s, y + s, col, 4, 0, 1)
-  local x1, y1, x2, y2 = x + s * 0.28, y + s * 0.74, x + s * 0.72, y + s * 0.28
-  ig.DrawList_AddLine(dl, x1, y1, x2, y2, col, 3)                                    -- the body
-  ig.DrawList_AddTriangleFilled(dl, x1 - s * 0.06, y1 + s * 0.06, x1 - s * 0.02, y1 - s * 0.14, x1 + s * 0.14, y1 + s * 0.02, col)  -- the tip
+  local a = enabled and 0xFF or 0x50
+  local col = (ink & 0xFFFFFF00) | a
+  if on or (hov and enabled) then
+    ig.DrawList_AddRectFilled(dl, x, y, x + s, y + s, (ink & 0xFFFFFF00) | (on and 0x40 or 0x28), ROUNDING)
+  end
+  ig.DrawList_AddRect(dl, x, y, x + s, y + s, (hov and enabled) and col or ((ink & 0xFFFFFF00) | math.floor(a * 0.7)), ROUNDING, 0, hov and 2 or 1)
+
+  -- the pencil is a rod along (ux, uy), from the tip to the eraser; nx, ny is across it
+  local cx, cy = x + s / 2, y + s / 2
+  local len, half = s * 0.78, s * 0.095
+  local ux, uy = 0.7071, -0.7071
+  local nx, ny = 0.7071, 0.7071
+  local function pt(along, across) return cx + ux * (along - len / 2) + nx * across, cy + uy * (along - len / 2) + ny * across end
+  local tipx, tipy = pt(0, 0)
+  local c1x, c1y = pt(len * 0.22, -half)
+  local c2x, c2y = pt(len * 0.22, half)
+  local b1x, b1y = pt(len * 0.80, -half)
+  local b2x, b2y = pt(len * 0.80, half)
+  local e1x, e1y = pt(len, -half)
+  local e2x, e2y = pt(len, half)
+  local fx, fy = pt(len * 0.86, -half)       -- the metal band between the body and the eraser
+  local gx, gy = pt(len * 0.86, half)
+  local wood = (0xE8C890 << 8) | a
+  local rubber = (0xE88A8A << 8) | a
+  local lead = (0x303030 << 8) | a
+  local body = (0xF0C040 << 8) | a
+  -- the eraser (end), the band, the body, the sharpened wood and the lead tip
+  ig.DrawList_AddQuadFilled(dl, b2x, b2y, b1x, b1y, e1x, e1y, e2x, e2y, rubber)
+  ig.DrawList_AddQuadFilled(dl, c1x, c1y, c2x, c2y, b2x, b2y, b1x, b1y, body)
+  ig.DrawList_AddTriangleFilled(dl, tipx, tipy, c1x, c1y, c2x, c2y, wood)
+  local lx1, ly1 = pt(len * 0.07, -half * 0.33)
+  local lx2, ly2 = pt(len * 0.07, half * 0.33)
+  ig.DrawList_AddTriangleFilled(dl, tipx, tipy, lx1, ly1, lx2, ly2, lead)
+  ig.DrawList_AddLine(dl, fx, fy, gx, gy, (0x707070 << 8) | a, 2)
+  -- an outline all around, so it reads on any background
+  local o = (0x101010 << 8) | a
+  ig.DrawList_AddLine(dl, tipx, tipy, c1x, c1y, o, 1)
+  ig.DrawList_AddLine(dl, tipx, tipy, c2x, c2y, o, 1)
+  ig.DrawList_AddLine(dl, c1x, c1y, e1x, e1y, o, 1)
+  ig.DrawList_AddLine(dl, c2x, c2y, e2x, e2y, o, 1)
+  ig.DrawList_AddLine(dl, e1x, e1y, e2x, e2y, o, 1)
 end
 
 -- the cell under a dragged control of w x h cells, kept inside the grid; nil when the pointer is outside
@@ -175,20 +218,22 @@ function draw_perf_panel(w, h, M)
     local pad = math.max(PAD, 4)
     local fs = NAME_FONT_SIZE * 0.85
     local th = (name_font and (fs + 8) or (M.fh + 4))
-    ig.DrawList_AddRect(pdl, x + pad, y + pad, x + w - pad, y + pad + th, border, ROUNDING, 0, 1)
+    local bgap = pad                                         -- the pencil button sits beside the title box, as tall as it
+    local tbw = w - 2 * pad - th - bgap
+    ig.DrawList_AddRect(pdl, x + pad, y + pad, x + pad + tbw, y + pad + th, border, ROUNDING, 0, 1)
     local pushed = push_bold(name_font, fs)
     local title = 'Performance'
     local tw, lh = ig.CalcTextSize(ctx, title), ig.GetTextLineHeight(ctx)
-    ig.DrawList_AddText(pdl, x + (w - tw) / 2, y + pad + (th - lh) / 2, ink, title)
+    ig.DrawList_AddText(pdl, x + pad + (tbw - tw) / 2, y + pad + (th - lh) / 2, ink, title)
     if pushed then ig.PopFont(ctx) end
 
-    -- the pencil, at the right end of the title box: design mode (Edit mode only)
+    -- the pencil button beside the title box: design mode (Edit mode only)
     local can = not is_locked()
-    local ps = th - 6
-    local px, py = x + w - pad - 3 - ps, y + pad + 3
-    draw_pencil(pdl, px, py, ps, S.design, can)
+    local ps = th
+    local px, py = x + pad + tbw + bgap, y + pad
     ig.SetCursorScreenPos(ctx, px, py)
     ig.InvisibleButton(ctx, 'perf_pencil', ps, ps)
+    draw_pencil(pdl, px, py, ps, S.design, can, ig.IsItemHovered(ctx))
     if can and ig.IsItemClicked(ctx, 0) then perf_set_design(not S.design) end
     hint_hovered(can and (S.design and 'Leave design mode' or 'Design mode: place and edit the controls of the panel')
                      or 'Design mode is for Edit mode')
