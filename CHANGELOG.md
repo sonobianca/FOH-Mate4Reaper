@@ -4,7 +4,7 @@ Changes since the last public release, grouped by minor version (revisions are f
 
 ## 0.15
 
-- **Three views** with a switch next to the Edit/Show light: **Rack** (full racks), **Quick access** (what used to be called Performance mode: the row of racks with a quick access panel under each) and **Performance** (the same row of racks, the quick access panels hidden, and a Performance panel at the bottom of the window that does not scroll; in Show mode the FX sections open above it). The Performance panel is an empty framed area for now; its color is in Settings > Performance mode.
+- **Three views** with a switch next to the Edit/Show light: **Rack** (full racks), **Quick access** (what used to be called Performance mode: the row of racks with a quick access panel under each) and **Performance** (the same row of racks, the quick access panels hidden, and a Performance panel that fills the window under the racks and does not scroll; in Show mode the FX sections open above it). The Performance panel is an empty framed area for now; its color is in Settings > Performance mode.
 - A parameter's **nickname** keeps its group in front of it on the quick access rows and in the Inspector ("Band 2" + "Low Boost" reads "Band 2 Low Boost"); the Parameters tree shows the nickname in parentheses after the name.
 - Fixed: on a mono-to-stereo rack, an FX with a sidechain input placed after the stereo point could get only the left side after the stereo point was removed and set again; its right input is connected again.
 - Fixed: Settings sliders with a unit (the whole Layout group, colors, meters, fold time...) went back to their old value when FOH-Mate restarted; they are saved again.
@@ -23,7 +23,7 @@ Changes since the last public release, grouped by minor version (revisions are f
   fade at the edges, a slim bar shows where you are). A band at its top widens it over its neighbours.
 - **Show mode** shrinks a rack to its name with **M** (mute) and **B** (bypass); the handle under it opens
   its FX section with thin meters. Open sections and widened panels fold back by themselves after a while
-  (Settings > Performance mode).
+  (Settings > Rack row).
 - **Controls** drawn for each kind of parameter: encoder (a fader's marks for a dB parameter), stepped
   encoder, width band, Q band, pan, drop-down and toggle, with a default mark (double-click goes back to
   it) and the value written beside it. FOH-Mate picks the control; right-click a parameter > Control to

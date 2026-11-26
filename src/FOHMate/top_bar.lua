@@ -66,10 +66,10 @@ function draw_display_menu()
     save_cfg_value({ key = 'perf_fold_auto' })
   end
   if ig.IsItemHovered(ctx) then
-    ig.SetTooltip(ctx, 'Quick access mode, Show mode: an open FX section and a widened quick access panel fold back by\n'
-                    .. 'themselves after a while without activity (the time is in Settings > Quick access mode).\n'
+    ig.SetTooltip(ctx, 'Quick access and Performance modes, Show mode: an open FX section and a widened quick access panel fold back by\n'
+                    .. 'themselves after a while without activity (the time is in Settings > Rack row).\n'
                     .. 'Right-click its handle to pin a section open with a push pin. Edit mode: not by default\n'
-                    .. '(Settings > Quick access mode).')
+                    .. '(Settings > Rack row).')
   end
   if ig.BeginMenu(ctx, 'Emphasis') then                -- what stands out in a quick access row (Settings too)
     for _, o in ipairs({ { 'name', 'Name' }, { 'value', 'Value' } }) do

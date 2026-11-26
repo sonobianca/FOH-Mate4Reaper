@@ -472,7 +472,7 @@ function draw_perf_column(inf, x, y, w, h, M, ps, e)
   if CFG.perf_fold_auto == 0 then
     auto = 'they do not fold back by themselves: Display > Fold automatically is off'
   elseif not is_locked() and CFG.perf_fold_edit == 0 then
-    auto = 'in Edit mode they do not fold back by themselves (Settings > Quick access mode > Also fold them by themselves in Edit mode)'
+    auto = 'in Edit mode they do not fold back by themselves (Settings > Rack row > Also fold them by themselves in Edit mode)'
   else
     auto = ('they fold back by themselves after %d s without activity'):format(CFG.perf_fold_after)
   end
@@ -1307,6 +1307,7 @@ function draw_perf_area(infos, M, dt, now)
   empty_space_click(rects, math.huge)
 
   -- make the area as wide as the racks (the sideways scrollbar follows), as tall as the columns
+  PERF_EXT = deepest - y_top
   ig.SetCursorScreenPos(ctx, x_left, deepest)
   ig.Dummy(ctx, total_w, 1)
 end
@@ -1583,30 +1584,40 @@ function draw(dt, now)
   local sb_y = win_y + wh - pady - tb_h               -- status bar top
   local hint_h = M.tlh + 4                            -- the help line, right above the status bar
   local child_h = math.max(40, sb_y - RACK_SPACE - hint_h - top)
-  -- Performance mode: the panel takes the bottom of the area, the racks (and their unrolled FX
-  -- sections) stay above it
-  local panel_h = 0
-  if S.view == 'perf' then
-    panel_h = math.min(math.max(120, math.floor(child_h * 0.4)), math.max(0, child_h - 80))
-    child_h = child_h - panel_h - RACK_SPACE
+  -- Performance mode: the panel fills the whole area from the bottom of the row of racks down to the
+  -- help line. Its top stays where the folded racks end (Show mode) or the full racks end (Edit
+  -- mode), so it never jumps; an unfolded FX section opens over it. The racks are drawn after the
+  -- panel, in a window only as tall as they are, so the rest of the panel stays clickable.
+  local area_h = child_h
+  local perf_view = S.view == 'perf'
+  if perf_view then
+    local base_h = 0
+    if perf_compact() then
+      base_h = folded_height(M)
+    else
+      for _, inf in ipairs(infos) do base_h = math.max(base_h, inf.nat) end
+    end
+    local gap = rack_gap()
+    local panel_top = gap + base_h + gap + sbw          -- the sideways scrollbar's room included
+    local ext = (PERF_EXT or 0) + sbw + gap             -- what the racks need right now (last frame)
+    child_h = math.min(area_h, math.max(panel_top, ext))
+    ig.SetCursorScreenPos(ctx, wx, top + math.min(panel_top, area_h - 40))
+    draw_perf_panel(bar_w, math.max(40, area_h - panel_top), M)
   end
 
   ig.SetCursorScreenPos(ctx, wx, top)
   if S.perf then
+    if perf_view then ig.PushStyleColor(ctx, ig.Col_ChildBg(), 0) end
     if begin_child('racks_perf', bar_w, child_h, ig.WindowFlags_HorizontalScrollbar()) then
       draw_perf_area(infos, M, dt, now)
       ig.EndChild(ctx)
     end
+    if perf_view then ig.PopStyleColor(ctx) end
   elseif begin_child('racks', bar_w, child_h) then
     draw_rack_area(infos, M, dt, now, bar_w - sbw)
     ig.EndChild(ctx)
   end
-
-  if panel_h > 0 then
-    ig.SetCursorScreenPos(ctx, wx, top + child_h + RACK_SPACE)
-    draw_perf_panel(bar_w, panel_h, M)
-    child_h = child_h + RACK_SPACE + panel_h      -- the help line goes under the panel
-  end
+  child_h = area_h                                      -- the help line goes under the panel
 
   ------------------------------------------------ help line: what the mouse can do right now
   draw_hint(dl, wx + 6, top + child_h + (sb_y - top - child_h - M.tlh) / 2, bar_w - 12)
