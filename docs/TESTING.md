@@ -2,10 +2,12 @@
 
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are kept at the bottom, with what was found.
-New items get the next free number (next: 253).
+New items get the next free number (next: 255).
 
 ## Open
 
+- [ ] 254. (0.15.31) Placeholder tabs along the bottom of the Performance panel: "Page 1", "Page 2", "Page 3" in rounded boxes like the title box, a small "+" after them. The current tab is lit (frame and light fill), the others dimmer, a light fill when pointed at; clicking one lights it (nothing else changes, they are only to see how tabs look); the + has a tooltip "New pages come later". The grid area ends above the tabs; Daylight looks right; a narrow panel is not a problem (tabs run off the right edge for now).
+- [ ] 253. (0.15.31) Display menu: Emphasis, Hide disabled parameters and Windows are greyed out in the Rack and Performance views and usable in Quick access (Windows also needs Edit mode, as before). Fold automatically and Rack latency box stay usable in every view.
 
 ## Done
 

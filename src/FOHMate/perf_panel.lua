@@ -40,6 +40,8 @@ PERF_SEL  = nil     -- the identifier of the selected control (design mode)
 PERF_RS   = nil     -- a resize in progress: { h = the handle held }
 PERF_MV   = nil     -- a move in progress: { id, fx, fy (where it was grabbed, in cells), c0 (where it was) }
 PERF_MENU_ID = nil  -- the control the right-click menu is for
+PERF_TABS = { 'Page 1', 'Page 2', 'Page 3' }   -- placeholders, to see how tabs look (no effect yet)
+PERF_PAGE = 1
 PERF_GRID = nil     -- the grid of the panel this frame: { x, y, w, h, cs, cols, rows }
 
 -- a simple picture of a kind of control, in a square of side s at (x, y)
@@ -430,7 +432,8 @@ function draw_perf_panel(w, h, M)
     -- the grid area: square cells, starting under the title box
     local cs = CFG.perf_cell
     local gx, gy = x + pad, y + pad + th + pad
-    local gw, gh = w - 2 * pad, h - (gy - y) - pad
+    local tab_h = th                                     -- the row of tabs along the bottom of the panel
+    local gw, gh = w - 2 * pad, h - (gy - y) - pad - tab_h - pad
     local cols, rows = math.floor(gw / cs), math.floor(gh / cs)
     if cols >= 1 and rows >= 1 then
       PERF_GRID = { x = gx, y = gy, w = cols * cs, h = rows * cs, cs = cs, cols = cols, rows = rows }
@@ -574,6 +577,37 @@ function draw_perf_panel(w, h, M)
         end
         if ig.IsMouseReleased(ctx, 0) then PERF_DRAG = nil end
       end
+    end
+
+    -- the tabs (placeholders): rounded boxes like the title box; the current one is lit, the + is for later
+    do
+      local tx, ty = x + pad, y + h - pad - tab_h
+      local pushed = push_bold(name_font, fs * 0.9)
+      local tlh = ig.GetTextLineHeight(ctx)
+      for i, name in ipairs(PERF_TABS) do
+        local tw = math.max(80, ig.CalcTextSize(ctx, name) + 28)
+        ig.SetCursorScreenPos(ctx, tx, ty)
+        ig.InvisibleButton(ctx, 'perf_tab' .. i, tw, tab_h)
+        local on, hov = i == PERF_PAGE, ig.IsItemHovered(ctx)
+        if ig.IsItemClicked(ctx, 0) then PERF_PAGE = i end
+        if on or hov then
+          ig.DrawList_AddRectFilled(pdl, tx, ty, tx + tw, ty + tab_h, (ink & 0xFFFFFF00) | (on and 0x30 or 0x18), ROUNDING)
+        end
+        ig.DrawList_AddRect(pdl, tx, ty, tx + tw, ty + tab_h, on and border or ((ink & 0xFFFFFF00) | 0x70), ROUNDING, 0, on and 1.5 or 1)
+        ig.DrawList_AddText(pdl, tx + (tw - ig.CalcTextSize(ctx, name)) / 2, ty + (tab_h - tlh) / 2,
+                            (ink & 0xFFFFFF00) | (on and 0xFF or 0xA0), name)
+        hint_hovered('Pages of the panel (placeholders for now)')
+        tx = tx + tw + pad
+      end
+      ig.SetCursorScreenPos(ctx, tx, ty)
+      ig.InvisibleButton(ctx, 'perf_tab_add', tab_h, tab_h)
+      local hov = ig.IsItemHovered(ctx)
+      ig.DrawList_AddRect(pdl, tx, ty, tx + tab_h, ty + tab_h, (ink & 0xFFFFFF00) | (hov and 0xA0 or 0x50), ROUNDING, 0, 1)
+      local cx, cy = tx + tab_h / 2, ty + tab_h / 2
+      ig.DrawList_AddLine(pdl, cx - 5, cy, cx + 5, cy, (ink & 0xFFFFFF00) | 0x80, 2)
+      ig.DrawList_AddLine(pdl, cx, cy - 5, cx, cy + 5, (ink & 0xFFFFFF00) | 0x80, 2)
+      if hov then ig.SetTooltip(ctx, 'New pages come later') end
+      if pushed then ig.PopFont(ctx) end
     end
 
     if ig.BeginPopup(ctx, 'perf_menu') then

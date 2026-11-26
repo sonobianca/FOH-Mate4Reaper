@@ -71,7 +71,8 @@ function draw_display_menu()
                     .. 'Right-click its handle to pin a section open with a push pin. Edit mode: not by default\n'
                     .. '(Settings > Rack row).')
   end
-  if ig.BeginMenu(ctx, 'Emphasis') then                -- what stands out in a quick access row (Settings too)
+  local qa = S.view == 'quick'                         -- the next three only serve the Quick access view
+  if ig.BeginMenu(ctx, 'Emphasis', qa) then            -- what stands out in a quick access row (Settings too)
     for _, o in ipairs({ { 'name', 'Name' }, { 'value', 'Value' } }) do
       if ig.MenuItem(ctx, o[2] .. '##emph', nil, (CFG.emphasis or 'name') == o[1]) then
         CFG.emphasis = o[1]
@@ -81,7 +82,8 @@ function draw_display_menu()
     ig.EndMenu(ctx)
   end
   toggle_setting('Hide disabled parameters', 'hide_dead', 'hidedead',
-    'Quick access mode: the parameters whose FX was deleted (or changed) are left out of the quick access panels.\nThey are kept: a matching FX on the rack takes them back.')
+    'Quick access mode: the parameters whose FX was deleted (or changed) are left out of the quick access panels.\nThey are kept: a matching FX on the rack takes them back.',
+    qa)
   ig.Separator(ctx)
   if ig.BeginMenu(ctx, 'Rack latency box') then
     for _, o in ipairs({ { 'off', 'Off' }, { 'always', 'Always' }, { 'auto', 'Only when a rack has latency' } }) do
@@ -92,7 +94,7 @@ function draw_display_menu()
     end
     ig.EndMenu(ctx)
   end
-  if ig.BeginMenu(ctx, 'Windows') then
+  if ig.BeginMenu(ctx, 'Windows', qa) then
     local P = PARAM_PICK
     local can = not param_windows_blocked()              -- (the parameter windows are for Edit mode, not for Performance mode)
     if ig.MenuItem(ctx, 'Show parameter treeview', nil, P ~= nil and P.tree_open == true, can) then param_pick_toggle('tree') end
