@@ -2,10 +2,15 @@
 
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are kept at the bottom, with what was found.
-New items get the next free number (next: 238).
+New items get the next free number (next: 243).
 
 ## Open
 
+- [ ] 242. (0.15.25) Controls are saved with the project: place a few, save the project, close and reopen it (or switch project tabs): the same controls are in the same cells, and a new control never reuses an identifier of a removed one (c1, c2... keep counting).
+- [ ] 241. (0.15.25) Right-click a placed control in design mode > Remove cN: it goes. Outside design mode there is no such menu.
+- [ ] 240. (0.15.25) Drag from the library to the panel: a white silhouette of the control's size sticks to the grid under the pointer and follows it cell by cell; it can't go past the panel's edge; outside the panel the pointer shows just the control's name; letting go on the panel places the control there (a placeholder: frame, thumbnail, name and its id, e.g. "Encoder  c1"). Letting go outside the panel places nothing. Try every kind in the library.
+- [ ] 239. (0.15.25) The Controls library window: opens when design mode starts (in front), three sections (Controls, Passive controls, Display controls), every row with a thumbnail, its name and its size in cells. Closing it with the X leaves design mode. The window is the same in Daylight.
+- [ ] 238. (0.15.25) Design mode, Performance view, Edit mode: (a) a pencil button sits at the right end of the panel's title box; clicking it starts design mode (the pencil lit, a dot grid over the panel under the title, the library opens); clicking again leaves it. (b) Right-click an empty area of the panel > Design mode (ticked while on) does the same. (c) Show mode: the pencil is dimmed, does nothing (tooltip says Edit mode), the menu's Design mode is greyed out; switching to Show mode while in design mode leaves it. (d) Leaving the Performance view leaves design mode too. (e) Settings > Performance mode > Grid cell size changes the cells at once.
 
 ## Done
 

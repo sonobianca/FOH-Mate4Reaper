@@ -54,6 +54,8 @@ SCHEMA = {
   { group = 'FX type colors', key = 'col_DX', label = 'DX', kind = 'color', def = 0xB0B0B0 },
   { group = 'FX type colors', key = 'col_Other', label = 'Other', kind = 'color', def = 0x9A9A9A },
 
+  { group = 'Performance mode', key = 'perf_cell', label = 'Grid cell size', kind = 'i', min = 24, max = 120, def = 48, fmt = '%d px',
+    tip = 'The Performance panel grid: controls snap to square cells of this size.' },
   { group = 'Performance mode', key = 'perf_panel_col', label = 'Panel color', kind = 'color', def = 0x2A2A2A,
     tip = 'The background of the Performance panel (not in Daylight mode).' },
   { group = 'Performance mode', key = 'perf_panel_col_day', label = 'Panel color, Daylight', kind = 'color', def = 0xD6D6D6,

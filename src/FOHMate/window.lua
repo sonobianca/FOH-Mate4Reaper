@@ -1339,34 +1339,6 @@ function draw_perf_scrollbar(dl, x, y, w, h)
   hint_hovered('Drag: move the racks sideways')
 end
 
--- Performance mode: the panel at the bottom of the window. It never scrolls (only the row of racks
--- above it does); its content may scroll later. For now it is an empty frame.
-function draw_perf_panel(w, h, M)
-  local x, y = ig.GetCursorScreenPos(ctx)
-  local bg = ((S.daylight and CFG.perf_panel_col_day or CFG.perf_panel_col) << 8) | 0xFF
-  local border = S.daylight and 0x707070FF or 0xFFFFFFFF
-  ig.PushStyleColor(ctx, ig.Col_ChildBg(), bg)
-  ig.PushStyleVar(ctx, ig.StyleVar_ChildRounding(), ROUNDING + 2)
-  local vis = begin_child('perf_panel', w, h, ig.WindowFlags_NoScrollbar() | ig.WindowFlags_NoScrollWithMouse())
-  ig.PopStyleVar(ctx)
-  ig.PopStyleColor(ctx)
-  if vis then
-    local pdl = ig.GetWindowDrawList(ctx)
-    ig.DrawList_AddRect(pdl, x + 1, y + 1, x + w - 1, y + h - 1, border, ROUNDING + 2, 0, 2)
-    -- the title box: like a rack's name box, a little smaller, a white frame and no fill
-    local pad = math.max(PAD, 4)
-    local fs = NAME_FONT_SIZE * 0.85
-    local th = (name_font and (fs + 8) or (M.fh + 4))
-    ig.DrawList_AddRect(pdl, x + pad, y + pad, x + w - pad, y + pad + th, border, ROUNDING, 0, 1)
-    local pushed = push_bold(name_font, fs)
-    local title = 'Performance'
-    local tw, lh = ig.CalcTextSize(ctx, title), ig.GetTextLineHeight(ctx)
-    ig.DrawList_AddText(pdl, x + (w - tw) / 2, y + pad + (th - lh) / 2, border == 0xFFFFFFFF and WHITE or 0x202020FF, title)
-    if pushed then ig.PopFont(ctx) end
-    ig.EndChild(ctx)
-  end
-end
-
 -- the grey help line: what the mouse can do with what is under it, or with what is being dragged
 function draw_hint(dl, x, y, w)
   local copy, move = mod_label(COPY_MOD), mod_label(MOVE_MOD)
