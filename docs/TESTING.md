@@ -2,10 +2,11 @@
 
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are kept at the bottom, with what was found.
-New items get the next free number (next: 226).
+New items get the next free number (next: 227).
 
 ## Open
 
+- [ ] 226. (0.15.16) The Performance panel is framed (white line in dark mode, grey in Daylight) on a dark grey background (light grey in Daylight), rounded like the racks, so it stands out from the window. Settings > Performance mode: Panel color and Panel color, Daylight change it at once and are kept after a restart. In Show mode, a rack's FX section opens above the panel and you can see it does.
 - [ ] 225. (0.15.15) Settings: the group that was "Performance mode" is now "Quick access mode" (and the same in tooltips and the Display menu text). Display > Performance mode is gone from the menu.
 - [ ] 224. (0.15.15) Switch to Performance, Show mode: the racks are just names with their handle; click a handle: the FX section opens above the Performance panel (the panel doesn't move). The racks scroll sideways, the panel doesn't scroll at all. Edit mode: full racks in the row above the panel.
 - [ ] 223. (0.15.15) The view switch (Rack | Quick access | Performance) next to the Edit/Show light: (a) clicking each segment changes the view and the lit segment follows; it is remembered after restarting FOH-Mate; (b) Quick access looks exactly as the old Performance mode (a quick access panel under every rack); (c) Performance: no quick access panels, and a framed "Performance panel" fills the bottom ~40% of the window above the help line; (d) Rack: full racks as before; (e) hover tips on the segments; (f) a narrow window: the title and buttons still wrap sensibly; (g) someone who had the old Performance mode on starts in Quick access.

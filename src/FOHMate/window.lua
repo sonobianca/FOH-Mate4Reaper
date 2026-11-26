@@ -1314,7 +1314,18 @@ end
 -- Performance mode: the panel at the bottom of the window. It never scrolls (only the row of racks
 -- above it does); its content may scroll later. For now it is an empty frame.
 function draw_perf_panel(w, h, M)
-  if begin_child('perf_panel', w, h, ig.WindowFlags_NoScrollbar() | ig.WindowFlags_NoScrollWithMouse()) then
+  local x, y = ig.GetCursorScreenPos(ctx)
+  local bg = ((S.daylight and CFG.perf_panel_col_day or CFG.perf_panel_col) << 8) | 0xFF
+  local border = S.daylight and 0x707070FF or 0xFFFFFFFF
+  ig.PushStyleColor(ctx, ig.Col_ChildBg(), bg)
+  ig.PushStyleVar(ctx, ig.StyleVar_ChildRounding(), ROUNDING + 2)
+  local vis = begin_child('perf_panel', w, h, ig.WindowFlags_NoScrollbar() | ig.WindowFlags_NoScrollWithMouse())
+  ig.PopStyleVar(ctx)
+  ig.PopStyleColor(ctx)
+  if vis then
+    local pdl = ig.GetWindowDrawList(ctx)
+    ig.DrawList_AddRect(pdl, x + 1, y + 1, x + w - 1, y + h - 1, border, ROUNDING + 2, 0, 2)
+    ig.SetCursorScreenPos(ctx, x + 10, y + 8)
     ig.TextDisabled(ctx, 'Performance panel')
     ig.EndChild(ctx)
   end
