@@ -6,11 +6,11 @@ New items get the next free number (next: 238).
 
 ## Open
 
-- [ ] 237. (0.15.24) Show mode, Performance view: the Rack and Quick access segments of the view switch are dimmed and do nothing (tooltip: switch to Edit mode first); the Performance segment is the lit one. Edit mode: all three work again. From Quick access or Rack, Show mode can still switch to Performance.
-- [ ] 236. (0.15.24) Parameters and Inspector windows and the Performance view. (a) With Parameters and/or Inspector open in Quick access (Edit mode), switch to Performance: they close, and Display > Windows > Show parameter treeview / inspector are greyed out. (b) Back to Quick access (or Rack): the ones that were open come back, in front, where they were, also when Settings > Reopen the Parameters and Inspector windows is off. (c) With them open, Show mode, then Performance, Edit mode (still Performance), then Quick access: they come back. (d) Open only one of them: only that one comes back.
 
 ## Done
 
+- [x] 237. (0.15.24) Show mode, Performance view: the Rack and Quick access segments of the view switch are dimmed and do nothing (tooltip: switch to Edit mode first); the Performance segment is the lit one. Edit mode: all three work again. From Quick access or Rack, Show mode can still switch to Performance. Found (Bianca): ok (C109).
+- [x] 236. (0.15.24) Parameters and Inspector windows and the Performance view. (a) With Parameters and/or Inspector open in Quick access (Edit mode), switch to Performance: they close, and Display > Windows > Show parameter treeview / inspector are greyed out. (b) Back to Quick access (or Rack): the ones that were open come back, in front, where they were, also when Settings > Reopen the Parameters and Inspector windows is off. (c) With them open, Show mode, then Performance, Edit mode (still Performance), then Quick access: they come back. (d) Open only one of them: only that one comes back. Found (Bianca): ok (C108).
 - [x] 235. (0.15.23) The sideways bar above the racks (Performance view) has the same colors as REAPER's/ImGui's other scrollbars (track and thumb; lighter when pointed at or dragged), in dark and Daylight. Found (Bianca): ok (C107).
 - [x] 234. (0.15.22) Performance view: the strip with the sideways bar is as tall as the gap between the racks and the panel, and the bar is vertically centered in it; the racks start right under the strip. A selected rack's glow is not cut at the top. Found (Bianca): ok (C106).
 - [x] 233. (0.15.21) Performance view, the racks' sideways bar: the gap between the bar and the racks is now as small as the gap between the top bar and the bar (4 px each), not the other way round. The selected rack's glow still shows under the bar. Found (Bianca): ok (C105).
