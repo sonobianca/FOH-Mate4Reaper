@@ -110,6 +110,24 @@ function perf_proj_cfg()
   return table.concat(t, ';')
 end
 
+-- The settings of a control (direction, default, limits, curve): a row like the quick access panel's, kept in the
+-- control (pm.row) and saved with it. Limits and curves belong to the control, not to the parameter. The row also
+-- says which parameter it is for (as those rows do) and which control to be.
+function perf_row(c)
+  local pm = c.params
+  if not pm.row then pm.row = {} end
+  local r = pm.row
+  r.guid, r.idx, r.pname, r.force = pm.fx, pm.idx, pm.pname, pm.kind
+  if not pm.upd then      -- how the settings are changed (a field set to false is cleared), and saved
+    pm.upd = function(ch)
+      for k, v in pairs(ch) do pm.row[k] = (v ~= false) and v or nil end
+      perf_save('Change a control')
+    end
+  end
+  r.upd_ = pm.upd
+  return r
+end
+
 -- Everything done in design mode can be undone: a change notes its undo point (label), written once the mouse
 -- button is up (a drag or a run of changes is one point), at the end of the frame (draw_perf_lib)
 PERF_UNDO = nil
@@ -148,6 +166,8 @@ function perf_save(label)
     -- then: the control it is forced to be ('' automatic), the caption, the options (n name, v value, F frame) and the color
     link = link .. (',%s,%s,%s%s%s,%s'):format(pm.kind or '', perf_esc(pm.caption), pm.show_name and 'n' or '',
                     pm.show_value and 'v' or '', pm.frame and 'F' or '', pm.color and ('%06X'):format(pm.color) or '')
+    -- and its settings row (limits, curve, default...)
+    link = link .. ',' .. ((pm.tr and pm.row) and perf_esc(param_row_encode(perf_row(c))) or '')
     if c.type == 'line' then          -- a line: its two ends (grid points) take the place of the size
       lines[#lines + 1] = ('%s,%s,%d,%d,%d,%d,%s%s'):format(c.id, c.type, c.col, c.row, c.x2, c.y2, c.page, link)
     else
@@ -218,6 +238,7 @@ function perf_load_if_needed()
         pm.show_name, pm.show_value, pm.frame = f[14]:find('n') ~= nil, f[14]:find('v') ~= nil, f[14]:find('F') ~= nil
       end
       if f[15] and f[15] ~= '' then pm.color = tonumber(f[15], 16) end
+      if pm.tr and f[16] and f[16] ~= '' then pm.row = param_row_decode(perf_unesc(f[16])) end
       PERF_CTLS[#PERF_CTLS + 1] = c
     end
   end
@@ -457,6 +478,7 @@ end
 ---------------------------------------------------------------- the encoder (linked to one parameter)
 
 PERF_TRMAP, PERF_TRMAP_F = {}, -1
+PERF_MM = {}        -- per control: what draw_control keeps between frames
 
 -- the rack's track from its guid (the racks of the project, worked out once a frame)
 function perf_track(guid)
@@ -477,9 +499,11 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local pm = c.params
   local tr = pm.tr and perf_track(pm.tr)
   local fxi = tr and fx_guid_map(tr)[pm.fx]
-  local r = tr and fxi and { guid = pm.fx, idx = pm.idx, pname = pm.pname, force = pm.kind }
-  local mm = r and param_row_memo(tr, r, fxi)
+  local r = tr and fxi and perf_row(c)
+  local mm = r and param_row_memo(tr, r, fxi)          -- (what the FX last said: missing?, its text)
   local live = mm and not mm.missing
+  local cm = PERF_MM[c.id]                             -- the control's own memo (where it is turned to, the wheel...)
+  if not cm then cm = {}; PERF_MM[c.id] = cm end
   local base = pm.color and (((pm.color << 8) | 0xFF)) or (live and param_row_color(fx_color(tr, pm.fx, track_color(tr)), r)) or 0x808080FF
   local rc = rack_colors(base, false)
   local grey = (ink & 0xFFFFFF00)
@@ -513,7 +537,7 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local on = live or pm.color
   local cl = { body = on and rc.sec_bg or (grey | 0x20), col = on and rc.border or (grey | 0x80), ptr = live and T.dots or T.dim }
   if live then
-    local newv = draw_param_ctl('pc' .. c.id, tr, fxi, r, kind, kind.kind, mm, norm, kcx, kcy, kr, f, cl, 'perfpanel', design)
+    local newv = draw_param_ctl('pc' .. c.id, tr, fxi, r, kind, kind.kind, cm, norm, kcx, kcy, kr, f, cl, 'perfpanel', design)
     if newv then reaper.TrackFX_SetParamNormalized(tr, fxi, pm.idx, newv) end
   else
     draw_encoder('pc' .. c.id, kcx, kcy, kr, 0, { body = cl.body, col = cl.col, ptr = cl.ptr, s = f, static = true })
@@ -533,7 +557,9 @@ end
 -- Linking the control c to a parameter: t = { tr, guid, idx, name } (param_pick_targets)
 function perf_assign(c, t)
   local pm = c.params
-  pm.tr, pm.fx, pm.idx, pm.pname = reaper.GetTrackGUID(t.tr), t.guid, t.idx, t.name
+  local newtr = reaper.GetTrackGUID(t.tr)
+  if pm.tr ~= newtr or pm.fx ~= t.guid or pm.idx ~= t.idx then pm.row = nil end   -- (limits and curve of another parameter mean nothing here)
+  pm.tr, pm.fx, pm.idx, pm.pname = newtr, t.guid, t.idx, t.name
   perf_save('Link a control to a parameter')
 end
 

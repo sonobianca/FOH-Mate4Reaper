@@ -55,6 +55,8 @@ end
 
 ---------------------------------------------------------------- the control inspector
 
+CINSP_P = {}      -- scratch for the settings section (typed values...)
+
 function perf_open_cinsp()
   S.cinsp_open = true
   raise_window('perf_cinsp')
@@ -72,8 +74,9 @@ end
 function draw_perf_cinsp()
   if not S.cinsp_open then return end
   if not S.design then S.cinsp_open = false; return end
-  local vis, open = begin_window('perf_cinsp', 'Control inspector', 340, 470, true)
+  local vis, open = begin_window('perf_cinsp', 'Control inspector', 360, 560, true)
   if vis then
+    CONFIRM_HOST = 'cinsp'                    -- a question asked here opens here
     local c = perf_find(PERF_SEL)
     if not c then
       ig.TextDisabled(ctx, 'Select a control on the Performance panel.')
@@ -162,9 +165,20 @@ function draw_perf_cinsp()
           if rvk then pm.color = col; perf_save('Change a control') end
         end
         ig.TextDisabled(ctx, 'A 1 x 1 control shows no text.')
+        -- direction, default, limits and curve: the control's own (not the parameter's)
+        if txt then
+          ig.Separator(ctx)
+          local row = perf_row(c)
+          local k = param_kind(tr, fxi, row)
+          draw_param_row_settings(CINSP_P, tr, fxi, { guid = pm.fx, idx = pm.idx, name = pm.pname }, row, k,
+                                  { update = pm.upd, find = function() return pm.row end, control = true })
+        end
       end
     end
+    draw_confirm('cinsp')
+    CONFIRM_HOST = nil
     ig.End(ctx)
   end
+  if confirm and confirm.host == 'cinsp' and not (vis and open) then confirm = nil end   -- closed while asking: Cancel
   if not open then S.cinsp_open = false end
 end

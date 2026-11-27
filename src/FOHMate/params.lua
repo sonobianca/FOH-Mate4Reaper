@@ -25,17 +25,9 @@ function param_unesc(s)
   return (s:gsub('%%(%x%x)', function(h) return string.char(tonumber(h, 16)) end))
 end
 
--- The rows of a rack. The saved text is only read again every 20 frames (a third of a second), so
--- an undo still shows up; our own writes drop the copy at once.
-function params_read(tr)
-  local guid = reaper.GetTrackGUID(tr)
-  local c = PARAM_CACHE[guid]
-  if c and FRAME - c.frame < 20 then return c.rows end
-  local ok, s = reaper.GetSetMediaTrackInfo_String(tr, EXT_PARAMS, '', false)
-  if not ok then s = '' end
-  if c and c.raw == s then c.frame = FRAME; return c.rows end
-  local rows = {}
-  for rec in s:gmatch('[^;]+') do
+-- One saved row ("guid|idx|name|..."): the row it describes (nil when it is not one). Also used by the
+-- Performance panel's controls, which keep their limits, curve and default in a row of their own.
+function param_row_decode(rec)
     local g, i, pn, nm, df, iv, cl, lo, hi, ft, vl, lm, vs, cu, rg, nt, vo, sk, sn, so =
       rec:match('^([^|]*)|(%d+)|([^|]*)|([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)$')
     if g then
@@ -73,6 +65,23 @@ function params_read(tr)
       r.noskip = (sk == 'n') or (sk == '' and r.lim == 'ranges' and not r.fit)
       r.snapnear = (sn == 'e')                      -- Snap to nearest limit (off: the value waits)
       r.snapout = (so == 'o')                       -- brought back inside the limits when moved from outside
+      return r
+    end
+end
+
+-- The rows of a rack. The saved text is only read again every 20 frames (a third of a second), so
+-- an undo still shows up; our own writes drop the copy at once.
+function params_read(tr)
+  local guid = reaper.GetTrackGUID(tr)
+  local c = PARAM_CACHE[guid]
+  if c and FRAME - c.frame < 20 then return c.rows end
+  local ok, s = reaper.GetSetMediaTrackInfo_String(tr, EXT_PARAMS, '', false)
+  if not ok then s = '' end
+  if c and c.raw == s then c.frame = FRAME; return c.rows end
+  local rows = {}
+  for rec in s:gmatch('[^;]+') do
+    local r = param_row_decode(rec)
+    if r then
       rows[#rows + 1] = r
     end
   end
@@ -80,23 +89,26 @@ function params_read(tr)
   return rows
 end
 
+-- One row as saved ("guid|idx|name|...": param_row_decode reads it back)
+function param_row_encode(r)
+  local lim = r.lo and r.hi
+  local vl, rl = {}, {}
+  for j, v in ipairs(r.vals or {}) do vl[j] = ('%.6f'):format(v) end
+  for j, v in ipairs(r.rngs or {}) do rl[j] = ('%.6f:%.6f'):format(v[1], v[2]) end
+  return ('%s|%d|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s'):format(r.guid, r.idx, param_esc(r.pname or ''), param_esc(r.name or ''),
+                                              r.def and ('%.6f'):format(r.def) or '', r.inv and '1' or '',
+                                              r.col and ('%06X'):format(r.col) or '',
+                                              lim and ('%.6f'):format(r.lo) or '', lim and ('%.6f'):format(r.hi) or '',
+                                              r.fit and '1' or '', table.concat(vl, ','),
+                                              (r.lim == 'mm' and 'm') or (r.lim == 'list' and 'l') or (r.lim == 'ranges' and 'r') or 'o',
+                                              (r.vshow == 'steps' and 's') or (r.vshow == 'list' and 'd') or '',
+                                              param_esc(r.curve or ''), table.concat(rl, ','), r.rinv and 'i' or '',
+                                              r.vonly and 'v' or '', r.noskip and 'n' or 's', r.snapnear and 'e' or '', r.snapout and 'o' or '')
+end
+
 function params_write(tr, rows)
   local t = {}
-  for _, r in ipairs(rows) do
-    local lim = r.lo and r.hi
-    local vl, rl = {}, {}
-    for j, v in ipairs(r.vals or {}) do vl[j] = ('%.6f'):format(v) end
-    for j, v in ipairs(r.rngs or {}) do rl[j] = ('%.6f:%.6f'):format(v[1], v[2]) end
-    t[#t + 1] = ('%s|%d|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s'):format(r.guid, r.idx, param_esc(r.pname or ''), param_esc(r.name or ''),
-                                                r.def and ('%.6f'):format(r.def) or '', r.inv and '1' or '',
-                                                r.col and ('%06X'):format(r.col) or '',
-                                                lim and ('%.6f'):format(r.lo) or '', lim and ('%.6f'):format(r.hi) or '',
-                                                r.fit and '1' or '', table.concat(vl, ','),
-                                                (r.lim == 'mm' and 'm') or (r.lim == 'list' and 'l') or (r.lim == 'ranges' and 'r') or 'o',
-                                                (r.vshow == 'steps' and 's') or (r.vshow == 'list' and 'd') or '',
-                                                param_esc(r.curve or ''), table.concat(rl, ','), r.rinv and 'i' or '',
-                                                r.vonly and 'v' or '', r.noskip and 'n' or 's', r.snapnear and 'e' or '', r.snapout and 'o' or '')
-  end
+  for _, r in ipairs(rows) do t[#t + 1] = param_row_encode(r) end
   reaper.GetSetMediaTrackInfo_String(tr, EXT_PARAMS, table.concat(t, ';'), true)
   PARAM_CACHE[reaper.GetTrackGUID(tr)] = nil
 end
@@ -372,7 +384,9 @@ function param_limits_to_steps(tr, r, n)
     end
     if not same then ch = { rngs = out } end
   end
-  if ch then params_update(tr, r.guid, r.idx, ch) end
+  if ch then
+    if r.upd_ then r.upd_(ch) else params_update(tr, r.guid, r.idx, ch) end   -- (r.upd_: a Performance panel control keeps its own row)
+  end
 end
 
 -- "Bring it back inside the limits when moved from outside" (r.snapout) is on: a small lock by the name
@@ -1458,6 +1472,423 @@ function fx_name_type(name)
   return name, nil
 end
 
+-- The settings of one control of a parameter: its direction and default, its limits (a range, a list of values,
+-- a list of ranges) and its curve. Used for a row of the quick access panel (the Inspector) and for a control of the
+-- Performance panel (the control inspector); each keeps the settings in a row of its own.
+--   P: a table to keep a few things in between frames; tr, fxi: the track and FX; first: { guid, idx, name };
+--   row: the row the settings are in; k: param_kind of it;
+--   o.update(changes): changes the row ({ lim = 'mm' }; a field set to false is cleared); o.find(): the row now;
+--   o.control: for a Performance panel control: a default value typed with its unit, "Make current value default",
+--   and the parameter is never moved when its limits change (it moves only when the control does)
+function draw_param_row_settings(P, tr, fxi, first, row, k, o)
+  local update, find = o.update, o.find
+  if o.control then
+    -- (a control moves the parameter only when it is turned: limits and curves never move it by themselves)
+    row.upd_ = update
+  end
+  local function snap_list(vals) if not o.control then param_list_snap(tr, fxi, first.idx, vals) end end
+  if o.control and section_header('Direction and default', false) then
+    local rvi, vi = ig.Checkbox(ctx, 'Invert (turns the other way)', row.inv == true)
+    if rvi then update({ inv = vi }) end
+    -- the default value: where double-click puts the control, a mark on it. A box with the plug-in's number and,
+    -- after it, its unit; or the value it has now
+    local ix = first.idx
+    local cur = reaper.TrackFX_GetParamNormalized(tr, fxi, ix)
+    local has_def = row.def ~= nil
+    local num, unit, isnum = '', '', true
+    if has_def then num, unit, isnum = param_text_split(param_text_at(tr, fxi, ix, row.def))
+    else unit = select(2, param_text_split(param_text_at(tr, fxi, ix, cur))) end
+    ig.AlignTextToFramePadding(ctx)
+    ig.Text(ctx, 'Default value')
+    ig.SameLine(ctx)
+    ig.SetNextItemWidth(ctx, 110)
+    if P.cdef_key ~= ('%s:%d:%s'):format(first.guid, ix, tostring(row.def)) and not P.cdef_edit then
+      P.cdef_key, P.cdef = ('%s:%d:%s'):format(first.guid, ix, tostring(row.def)), num
+    end
+    local rvd, typed = ig.InputTextWithHint(ctx, '##cdef', 'none', P.cdef or '',
+                                            isnum and ig.InputTextFlags_AutoSelectAll() or ig.InputTextFlags_ReadOnly())
+    if rvd then P.cdef = typed end
+    P.cdef_edit = ig.IsItemActive(ctx)
+    field_unit(unit)
+    if isnum and ig.IsItemDeactivatedAfterEdit(ctx) then
+      local t = (P.cdef or ''):gsub(',', '.')
+      if t:match('^%s*$') then
+        update({ def = false })
+      else
+        local tn, tu, tis = param_text_split(t)
+        local nv = tis and param_find_value(tr, fxi, ix, tonumber(tn), tu ~= '' and tu or unit)
+        if nv then update({ def = nv }) end
+      end
+    end
+    if ig.Button(ctx, 'Make current value default') then update({ def = cur }) end
+    if has_def then
+      ig.SameLine(ctx)
+      if ig.Button(ctx, 'No default') then update({ def = false }) end
+    end
+    ig.Spacing(ctx)
+  end
+  if not o.control and section_header('Direction and default', false) then
+    local inv = row.inv == true
+    local rv, v = ig.Checkbox(ctx, 'Invert (turns the other way)', inv)
+    if rv then update( { inv = v }) end
+    local has_def = row.def ~= nil
+    local rv2, v2 = ig.Checkbox(ctx, 'Default mark', has_def)
+    if rv2 then
+      update( { def = v2 and reaper.TrackFX_GetParamNormalized(tr, fxi, first.idx) or false })
+    end
+    if has_def then
+      ig.AlignTextToFramePadding(ctx)
+      ig.TextDisabled(ctx, 'Put it at:')
+      local at = { { 'Now', nil }, { 'Minimum', 0 }, { 'Middle', 0.5 }, { 'Maximum', 1 } }
+      for i, a_ in ipairs(at) do
+        ig.SameLine(ctx)
+        if ig.SmallButton(ctx, a_[1] .. '##defat' .. i) then
+          update(
+                        { def = a_[2] or reaper.TrackFX_GetParamNormalized(tr, fxi, first.idx) })
+        end
+      end
+    end
+    ig.Spacing(ctx)
+  end
+  -- Limit values: Min / Max (the controls that turn, param_limit_ok) or a list (param_list_ok)
+  local can_mm, can_list = param_limit_ok(k.kind), param_list_ok(k.kind)
+  if (can_mm or can_list) and section_header('Limit values', false) then
+    local g, ix = first.guid, first.idx
+    -- a stepped encoder: the limits sit on its steps, and the range controls move a step at a time
+    local stp = k.kind == 'steps' and k.steps and k.steps > 1 and k.steps or nil
+    if stp then param_limits_to_steps(tr, row, stp) end
+    -- after a change: the parameter moves into what is allowed now
+    local function snap()
+      if o.control then return end
+      local fresh = find()
+      if fresh then param_limits_snap(tr, fxi, ix, fresh, k.kind) end
+    end
+    local function mm_on() update( { lim = 'mm', lo = row.lo or 0, hi = row.hi or 1 }); snap() end
+    local function ranges_on()
+      local first_r = { math.min(row.lo or 0, row.hi or 1), math.max(row.lo or 0, row.hi or 1) }
+      update( { lim = 'ranges', rngs = row.rngs or { first_r } })
+      snap()
+    end
+    -- choosing the list: when the value it has now isn't in it, ask whether to add it (once the list is
+    -- on, the parameter only takes the values of the list, so this is the moment to keep it)
+    local function list_on()
+      local cur = reaper.TrackFX_GetParamNormalized(tr, fxi, ix)
+      for _, x in ipairs(row.vals or {}) do
+        if math.abs(x - cur) < 1e-5 then
+          update( { lim = 'list' })
+          snap_list(row.vals)
+          return
+        end
+      end
+      -- the list is only turned on by an answer: Cancel leaves the limits as they were
+      local function finish(add)
+        if not valid(tr) then return end
+        local r = find()
+        if not r then return end
+        local nv = {}
+        for _, x in ipairs(r.vals or {}) do nv[#nv + 1] = x end
+        if add then nv[#nv + 1] = cur end
+        update( { lim = 'list', vals = #nv > 0 and nv or false })
+        snap_list(nv)
+      end
+      request_confirm(('Add the value it has now (%s) to the list?'):format(param_text_at(tr, fxi, ix, cur)),
+        function() finish(true) end, 'Add it', nil, { label = "Don't add", fn = function() finish(false) end })
+    end
+    local rv3, v3 = ig.Checkbox(ctx, 'Use limits', row.lim ~= nil)
+    if ig.IsItemHovered(ctx) then
+      ig.SetTooltip(ctx, 'When it is moved from the quick access panel, the parameter only takes the values of a\nrange, of a list of values, or of a list of ranges.')
+    end
+    if rv3 then
+      if not v3 then update( { lim = false })
+      elseif can_list and (row.vals or not can_mm) then list_on()
+      else mm_on() end
+    end
+    -- the kind of limits: a menu right of the check box (choosing one also turns the limits on)
+    local modes = {}
+    if can_mm then modes[#modes + 1] = { 'mm', 'Range', mm_on } end
+    if can_list then modes[#modes + 1] = { 'list', 'List of values', list_on } end
+    if can_mm then modes[#modes + 1] = { 'ranges', 'List of ranges', ranges_on } end
+    if #modes > 1 then
+      local shown = row.lim or ((can_list and (row.vals or not can_mm)) and 'list' or 'mm')
+      local label = modes[1][2]
+      for _, m in ipairs(modes) do if m[1] == shown then label = m[2] end end
+      ig.SameLine(ctx)
+      ig.SetNextItemWidth(ctx, -1)
+      if ig.BeginCombo(ctx, '##limmode', label) then
+        for _, m in ipairs(modes) do
+          if ig.Selectable(ctx, m[2], row.lim == m[1]) and row.lim ~= m[1] then m[3]() end
+        end
+        ig.EndCombo(ctx)
+      end
+    end
+    if row.lim and not o.control then
+      local rv8, v8 = ig.Checkbox(ctx, 'Bring it back inside the limits when moved from outside', row.snapout == true)
+      if ig.IsItemHovered(ctx) then
+        ig.SetTooltip(ctx, 'On: when the parameter is moved from outside FOH-Mate (the FX\'s own window, MIDI learn)\n'
+                        .. 'and stays outside the limits for half a second, it goes back to the nearest allowed value.\n'
+                        .. 'Not when the parameter has an automation envelope. Its name is highlighted while this is on.')
+      end
+      if rv8 then update( { snapout = v8 }) end
+      ig.Spacing(ctx)
+    end
+    -- the plug-in's number and unit for a position, and the position of a typed number (range controls)
+    local function rtext(v) return param_text_split(param_text_at(tr, fxi, ix, v)) end
+    local function rfind(typed, unit)
+      local tn, tu, tis = param_text_split((typed:gsub(',', '.')))
+      if not tis then return nil end
+      return param_find_value(tr, fxi, ix, tonumber(tn), tu ~= '' and tu or unit)
+    end
+    -- how the control turns with the limits (param_map): the full range, and Limit only values (one
+    -- range) or Skip the gaps (several)
+    local function fit_box()
+      local sg = param_segs(row, k.kind)
+      local multi = sg and #sg > 1
+      local fit = param_fit_ok(k.kind)
+      if fit then
+        local rv4, v4 = ig.Checkbox(ctx, 'Use the full range of the control', row.fit == true)
+        if ig.IsItemHovered(ctx) then
+          ig.SetTooltip(ctx, 'On: the whole travel of the control covers the allowed values, for finer moves.\n'
+                          .. 'Off: the control turns between the lowest and the highest limit (an arc shows the allowed values).')
+        end
+        if rv4 then update( { fit = v4 }) end
+      end
+      if multi then
+        local rv5, v5 = ig.Checkbox(ctx, 'Skip the gaps', not row.noskip)
+        if ig.IsItemHovered(ctx) then
+          ig.SetTooltip(ctx, 'On: the control jumps over the gaps between the allowed values (with the full range: the\n'
+                          .. 'allowed values follow one another over the whole travel, a mark where they meet).\n'
+                          .. 'Off: the control turns through a gap (see Snap to nearest limit).')
+        end
+        if rv5 then update( { noskip = not v5 }) end
+        local skip_on = not row.noskip
+        if skip_on then ig.BeginDisabled(ctx) end
+        local rv7, v7 = ig.Checkbox(ctx, 'Snap to nearest limit', row.snapnear == true)
+        if skip_on then ig.EndDisabled(ctx) end
+        if ig.IsItemHovered(ctx, ig.HoveredFlags_AllowWhenDisabled()) then
+          ig.SetTooltip(ctx, 'While the control turns through a gap:\n'
+                          .. 'On: the value takes the nearest allowed value (it jumps half way across).\n'
+                          .. 'Off: the value waits at the last allowed value until the control reaches the next one.'
+                          .. (skip_on and '\n(Only when the gaps are not skipped.)' or ''))
+        end
+        if rv7 then update( { snapnear = v7 }) end
+      else
+        local off = fit and row.fit
+        if off then ig.BeginDisabled(ctx) end
+        local rv5, v5 = ig.Checkbox(ctx, 'Limit only values', row.vonly == true)
+        if off then ig.EndDisabled(ctx) end
+        if ig.IsItemHovered(ctx, ig.HoveredFlags_AllowWhenDisabled()) then
+          ig.SetTooltip(ctx, 'On: the control turns all the way, the value stays between Min and Max (it waits there).\n'
+                          .. 'Off: the control itself stops at Min and Max.' .. (off and '\n(Not with the full range of the control.)' or ''))
+        end
+        if rv5 then update( { vonly = v5 }) end
+      end
+    end
+    if row.lim == 'mm' and can_mm then
+      -- Min and Max on one range control; Max below Min is an inverted range (two ranges)
+      local nlo, nhi = draw_range_bar('rng', row.lo, row.hi, { text = rtext, find = rfind, inv = true, steps = stp })
+      ig.AlignTextToFramePadding(ctx)
+      ig.TextDisabled(ctx, 'Set to the value now:')
+      ig.SameLine(ctx)
+      local cur = reaper.TrackFX_GetParamNormalized(tr, fxi, ix)
+      if ig.SmallButton(ctx, 'Min##limnow') then nlo, nhi = cur, nhi or row.hi end
+      ig.SameLine(ctx)
+      if ig.SmallButton(ctx, 'Max##limnow') then nlo, nhi = nlo or row.lo, cur end
+      if nlo and math.abs(nlo - nhi) > 1e-4 and (nlo ~= row.lo or nhi ~= row.hi) then
+        update( { lo = nlo, hi = nhi })
+        snap()
+      end
+      if row.lo > row.hi then
+        ig.TextDisabled(ctx, 'Max below Min: up to Max, and from Min up.')
+      end
+      fit_box()
+    elseif row.lim == 'ranges' and can_mm then
+      -- each range on its range control, from low to high (the order they take on the control), with
+      -- a remove button on the right
+      local rngs = row.rngs or {}
+      local function put(nr)
+        update( { rngs = #nr > 0 and nr or false })
+        snap()
+      end
+      local function copy()
+        local nr = {}
+        for i, v in ipairs(rngs) do nr[i] = { v[1], v[2] } end
+        return nr
+      end
+      if #rngs == 0 then ig.TextDisabled(ctx, 'No ranges yet: add one below.') end
+      local bw = ig.GetFrameHeight(ctx)
+      local sp = select(1, ig.GetStyleVar(ctx, ig.StyleVar_ItemSpacing()))
+      local btns = bw
+      local bx = ig.GetCursorPosX(ctx) + math.max(0, select(1, ig.GetContentRegionAvail(ctx)) - btns)
+      -- the ranges never overlap: each stays the gap (Settings) away from the others
+      -- (stepped: at least two steps, so a step between them stays out)
+      local gap = param_range_gap()
+      if stp then gap = math.max(gap, 2 / (stp - 1)) end
+      local order = {}
+      for i = 1, #rngs do order[i] = i end
+      table.sort(order, function(a, b) return rngs[a][1] < rngs[b][1] end)
+      for _, i in ipairs(order) do
+        local v = rngs[i]
+        ig.PushID(ctx, 'rg' .. i)
+        local nlo, nhi, act = draw_range_bar('rg' .. i, v[1], v[2], { text = rtext, find = rfind, width = bx - ig.GetCursorPosX(ctx) - sp,
+          steps = stp, right = { x = bx, fn = function() return draw_list_buttons(i, #rngs, bw, 'range', true) end } })
+        if act == 'x' then local nr = copy(); table.remove(nr, i); put(nr)
+        elseif nlo then
+          local L, R = param_range_room(rngs, i, gap)
+          local w = v[2] - v[1]
+          if math.abs((nhi - nlo) - w) < 1e-6 then          -- moved as a whole: it keeps its size, and goes
+            nlo = param_range_place(rngs, i, gap, nlo, w) or v[1]   -- to the nearest place it fits (past others too)
+            nhi = nlo + w
+          else
+            nlo = math.max(L, math.min(nlo, nhi - 0.001))
+            nhi = math.min(R, math.max(nhi, nlo + 0.001))
+          end
+          if nlo < nhi and (nlo ~= v[1] or nhi ~= v[2]) then local nr = copy(); nr[i] = { nlo, nhi }; put(nr) end
+        end
+        ig.PopID(ctx)
+      end
+      -- a new one: small, as close to the value it has now as it can be (no button when there is no room)
+      local cur = reaper.TrackFX_GetParamNormalized(tr, fxi, ix)
+      local new = param_range_new(rngs, gap, cur)
+      if new and ig.Button(ctx, 'Add a range') then local nr = copy(); nr[#nr + 1] = new; put(nr) end
+      if not new then ig.TextDisabled(ctx, 'No room for another range (Settings: gap between ranges).') end
+      -- the gaps become the ranges; the value moves only when a control is turned
+      local rv6, v6 = ig.Checkbox(ctx, 'Invert: the gaps between the ranges are the ranges', row.rinv == true)
+      if ig.IsItemHovered(ctx) then
+        ig.SetTooltip(ctx, 'On: the parameter takes the values outside the ranges of the list instead.\n'
+                        .. 'Its value moves to the nearest allowed one when a control is next turned.')
+      end
+      if rv6 then update( { rinv = v6 }) end
+      fit_box()
+    elseif row.lim == 'list' and can_list then
+      -- the values, in the list's order (any order), with on the right: move up, move down, remove (red)
+      local vals = row.vals or {}
+      local function put(nv)
+        update( { vals = #nv > 0 and nv or false })
+        snap_list(nv)
+      end
+      local function copy() local nv = {}; for i, v in ipairs(vals) do nv[i] = v end; return nv end
+      if #vals == 0 then ig.TextDisabled(ctx, 'No values yet: add some below.') end
+      local bw = ig.GetFrameHeight(ctx)
+      local sp = select(1, ig.GetStyleVar(ctx, ig.StyleVar_ItemSpacing()))
+      local bx = ig.GetCursorPosX(ctx) + math.max(0, select(1, ig.GetContentRegionAvail(ctx)) - 3 * bw - 2 * sp)
+      -- the boxes are in the parameter's color (as readable as its name in the tree), the unit outside
+      local rcol = param_row_color(fx_color(tr, g, track_color(tr)), row)
+      local bgc = ig.GetStyleColor(ctx, ig.Col_WindowBg())
+      local dk = ((bgc >> 24) & 255) * 0.3 + ((bgc >> 16) & 255) * 0.59 + ((bgc >> 8) & 255) * 0.11 < 128
+      for i, v in ipairs(vals) do
+        ig.PushID(ctx, 'lv' .. i)
+        local num, unit, isnum = param_text_split(param_text_at(tr, fxi, ix, v))
+        ig.PushStyleColor(ctx, ig.Col_FrameBg(), (rcol & 0xFFFFFF00) | 0x40)
+        ig.PushStyleColor(ctx, ig.Col_Border(), (rcol & 0xFFFFFF00) | 0xB0)
+        ig.PushStyleColor(ctx, ig.Col_Text(), param_name_color(rcol, dk))
+        ig.PushStyleVar(ctx, ig.StyleVar_FrameBorderSize(), 1)
+        ig.SetNextItemWidth(ctx, isnum and 84 or math.max(84, ig.CalcTextSize(ctx, num) + 16))
+        -- a number can be typed: the parameter is asked for the position that prints it
+        local rv, typed = ig.InputText(ctx, '##val', num, isnum and ig.InputTextFlags_AutoSelectAll() or ig.InputTextFlags_ReadOnly())
+        ig.PopStyleVar(ctx)
+        ig.PopStyleColor(ctx, 3)
+        if rv then P.ve, P.ve_i = typed, i end
+        if isnum and ig.IsItemDeactivatedAfterEdit(ctx) and P.ve_i == i then
+          local tn, tu, tis = param_text_split((P.ve:gsub(',', '.')))
+          local nv = tis and param_find_value(tr, fxi, ix, tonumber(tn), tu ~= '' and tu or unit)
+          if nv then local nvals = copy(); nvals[i] = nv; put(nvals) end
+        end
+        if unit ~= '' then
+          ig.SameLine(ctx, 0, 4)
+          ig.AlignTextToFramePadding(ctx)
+          ig.TextDisabled(ctx, unit)
+        end
+        ig.SameLine(ctx, bx)
+        local act = draw_list_buttons(i, #vals, bw, 'value')
+        if act == 'up' then local nv = copy(); nv[i], nv[i - 1] = nv[i - 1], nv[i]; put(nv)
+        elseif act == 'dn' then local nv = copy(); nv[i], nv[i + 1] = nv[i + 1], nv[i]; put(nv)
+        elseif act == 'x' then local nv = copy(); table.remove(nv, i); put(nv) end
+        ig.PopID(ctx)
+      end
+      -- adding, at the end: one of the FX's own values, or one picked. The field and the Add button
+      -- together are as wide as the list.
+      local function add(v)
+        for _, x in ipairs(vals) do if math.abs(x - v) < 1e-5 then return end end
+        local nv = copy(); nv[#nv + 1] = v; put(nv)
+      end
+      local W = select(1, ig.GetContentRegionAvail(ctx))
+      if k.items then
+        ig.SetNextItemWidth(ctx, W)
+        if ig.BeginCombo(ctx, '##ladd', 'Add one of its values...') then
+          for _, it in ipairs(k.items) do
+            if ig.Selectable(ctx, it.label .. '##' .. it.norm, false) then add(it.norm) end
+          end
+          ig.EndCombo(ctx)
+        end
+      else
+        if P.lpick_key ~= g .. ':' .. ix then
+          P.lpick_key, P.lpick = g .. ':' .. ix, reaper.TrackFX_GetParamNormalized(tr, fxi, ix)
+        end
+        -- the value (the plug-in's number), its unit, then Add
+        local addw = ig.CalcTextSize(ctx, 'Add') + 2 * select(1, ig.GetStyleVar(ctx, ig.StyleVar_FramePadding()))
+        local num, unit = param_text_split(param_text_at(tr, fxi, ix, P.lpick))
+        local unitw = unit ~= '' and ig.CalcTextSize(ctx, unit) + 4 or 0
+        ig.SetNextItemWidth(ctx, W - addw - sp - unitw)
+        local rv, v = ig.SliderDouble(ctx, '##lpick', P.lpick, 0, 1, (num:gsub('%%', '%%%%')))
+        if rv then P.lpick = v end
+        field_unit(unit)
+        ig.SameLine(ctx)
+        if ig.Button(ctx, 'Add', addw, 0) then add(P.lpick) end
+      end
+      -- what the control becomes: its caption right above the menu
+      ig.Spacing(ctx)
+      ig.Text(ctx, 'Show as')
+      local auto = param_list_show({}, k.kind, #vals)
+      local opts = { { false, ('Automatic (%s)'):format(PARAM_KIND_LABEL[auto == 'list' and 'list' or 'steps']) },
+                     { 'steps', 'Stepped encoder' }, { 'list', 'Drop-down' } }
+      local cur_l = opts[1][2]
+      for _, o in ipairs(opts) do if o[1] and o[1] == row.vshow then cur_l = o[2] end end
+      local two = #vals == 2                               -- two values: always a toggle (draw_param_ctl)
+      if two then cur_l = PARAM_KIND_LABEL.toggle; ig.BeginDisabled(ctx) end
+      ig.SetNextItemWidth(ctx, W)
+      if ig.BeginCombo(ctx, '##lshow', cur_l) then
+        for _, o in ipairs(opts) do
+          if ig.Selectable(ctx, o[2], (o[1] or nil) == row.vshow) then update( { vshow = o[1] }) end
+        end
+        ig.EndCombo(ctx)
+      end
+      if two then ig.EndDisabled(ctx); ig.TextDisabled(ctx, 'Two values are always a toggle, the lower one off.') end
+      if #vals == 1 then ig.TextDisabled(ctx, 'A single value is always a drop-down.') end
+    end
+    ig.Spacing(ctx)
+  end
+  -- the value curve (curves.lua), for encoders and width / Q bands
+  if param_curve_ok(k.kind) and section_header('Curve', false) then
+    if row.lim == 'list' then
+      ig.TextDisabled(ctx, 'Not with a list of values.')
+    else
+      -- the graph's dot: where the control is turned to, along the stretch the curve covers
+      local cvp = param_curve_of(row, k.kind)
+      local M = param_map(row, k.kind, cvp)
+      local v = reaper.TrackFX_GetParamNormalized(tr, fxi, first.idx)
+      local x = param_map_flip(M, param_ctl_pos(M, v, param_row_memo(tr, row, fxi), k.steps))
+      local L = M.B - M.A
+      local nspec = draw_curve_graph('crv', row.curve, L > 0 and (x - M.A) / L or 0,
+                         k.kind == 'steps' and k.steps and k.steps > 1 and { n = k.steps, A = M.A, B = M.B } or nil)
+      if nspec ~= nil then update( { curve = nspec }) end
+      local note
+      if cvp and M.mode == 'clamp' then
+        note = 'Limit only values: the curve covers the whole travel of the control; the value waits at '
+            .. 'Min or Max while the control turns on.'
+      elseif cvp and M.jumps and not curve_is_linear(cvp) then
+        note = 'Skip the gaps with a curve: the control jumps over every part of its turn where the curve '
+            .. 'gives a value in a gap, so it may jump several times.'
+      end
+      if note then
+        ig.PushTextWrapPos(ctx, 0)
+        ig.TextColored(ctx, T.byp, note)              -- (orange, like a warning)
+        ig.PopTextWrapPos(ctx)
+      end
+    end
+    ig.Spacing(ctx)
+  end
+end
+
 -- the right-hand section: pick and set up the control of the selected parameter(s)
 function draw_param_control_panel(P, fxs, gm, targets)
   local tr = targets[1] and targets[1].tr or P.tr
@@ -1543,365 +1974,9 @@ function draw_param_control_panel(P, fxs, gm, targets)
     if not row then
       ig.TextDisabled(ctx, 'Add the parameter to the quick access\npanel to set the rest.')
     else
-      if section_header('Direction and default', false) then
-        local inv = row.inv == true
-        local rv, v = ig.Checkbox(ctx, 'Invert (turns the other way)', inv)
-        if rv then params_update(tr, first.guid, first.idx, { inv = v }) end
-        local has_def = row.def ~= nil
-        local rv2, v2 = ig.Checkbox(ctx, 'Default mark', has_def)
-        if rv2 then
-          params_update(tr, first.guid, first.idx, { def = v2 and reaper.TrackFX_GetParamNormalized(tr, fxi, first.idx) or false })
-        end
-        if has_def then
-          ig.AlignTextToFramePadding(ctx)
-          ig.TextDisabled(ctx, 'Put it at:')
-          local at = { { 'Now', nil }, { 'Minimum', 0 }, { 'Middle', 0.5 }, { 'Maximum', 1 } }
-          for i, a_ in ipairs(at) do
-            ig.SameLine(ctx)
-            if ig.SmallButton(ctx, a_[1] .. '##defat' .. i) then
-              params_update(tr, first.guid, first.idx,
-                            { def = a_[2] or reaper.TrackFX_GetParamNormalized(tr, fxi, first.idx) })
-            end
-          end
-        end
-        ig.Spacing(ctx)
-      end
-      -- Limit values: Min / Max (the controls that turn, param_limit_ok) or a list (param_list_ok)
-      local can_mm, can_list = param_limit_ok(k.kind), param_list_ok(k.kind)
-      if (can_mm or can_list) and section_header('Limit values', false) then
-        local g, ix = first.guid, first.idx
-        -- a stepped encoder: the limits sit on its steps, and the range controls move a step at a time
-        local stp = k.kind == 'steps' and k.steps and k.steps > 1 and k.steps or nil
-        if stp then param_limits_to_steps(tr, row, stp) end
-        -- after a change: the parameter moves into what is allowed now
-        local function snap()
-          local fresh = params_find(tr, g, ix)
-          if fresh then param_limits_snap(tr, fxi, ix, fresh, k.kind) end
-        end
-        local function mm_on() params_update(tr, g, ix, { lim = 'mm', lo = row.lo or 0, hi = row.hi or 1 }); snap() end
-        local function ranges_on()
-          local first_r = { math.min(row.lo or 0, row.hi or 1), math.max(row.lo or 0, row.hi or 1) }
-          params_update(tr, g, ix, { lim = 'ranges', rngs = row.rngs or { first_r } })
-          snap()
-        end
-        -- choosing the list: when the value it has now isn't in it, ask whether to add it (once the list is
-        -- on, the parameter only takes the values of the list, so this is the moment to keep it)
-        local function list_on()
-          local cur = reaper.TrackFX_GetParamNormalized(tr, fxi, ix)
-          for _, x in ipairs(row.vals or {}) do
-            if math.abs(x - cur) < 1e-5 then
-              params_update(tr, g, ix, { lim = 'list' })
-              param_list_snap(tr, fxi, ix, row.vals)
-              return
-            end
-          end
-          -- the list is only turned on by an answer: Cancel leaves the limits as they were
-          local function finish(add)
-            if not valid(tr) then return end
-            local r = params_find(tr, g, ix)
-            if not r then return end
-            local nv = {}
-            for _, x in ipairs(r.vals or {}) do nv[#nv + 1] = x end
-            if add then nv[#nv + 1] = cur end
-            params_update(tr, g, ix, { lim = 'list', vals = #nv > 0 and nv or false })
-            param_list_snap(tr, fxi, ix, nv)
-          end
-          request_confirm(('Add the value it has now (%s) to the list?'):format(param_text_at(tr, fxi, ix, cur)),
-            function() finish(true) end, 'Add it', nil, { label = "Don't add", fn = function() finish(false) end })
-        end
-        local rv3, v3 = ig.Checkbox(ctx, 'Use limits', row.lim ~= nil)
-        if ig.IsItemHovered(ctx) then
-          ig.SetTooltip(ctx, 'When it is moved from the quick access panel, the parameter only takes the values of a\nrange, of a list of values, or of a list of ranges.')
-        end
-        if rv3 then
-          if not v3 then params_update(tr, g, ix, { lim = false })
-          elseif can_list and (row.vals or not can_mm) then list_on()
-          else mm_on() end
-        end
-        -- the kind of limits: a menu right of the check box (choosing one also turns the limits on)
-        local modes = {}
-        if can_mm then modes[#modes + 1] = { 'mm', 'Range', mm_on } end
-        if can_list then modes[#modes + 1] = { 'list', 'List of values', list_on } end
-        if can_mm then modes[#modes + 1] = { 'ranges', 'List of ranges', ranges_on } end
-        if #modes > 1 then
-          local shown = row.lim or ((can_list and (row.vals or not can_mm)) and 'list' or 'mm')
-          local label = modes[1][2]
-          for _, m in ipairs(modes) do if m[1] == shown then label = m[2] end end
-          ig.SameLine(ctx)
-          ig.SetNextItemWidth(ctx, -1)
-          if ig.BeginCombo(ctx, '##limmode', label) then
-            for _, m in ipairs(modes) do
-              if ig.Selectable(ctx, m[2], row.lim == m[1]) and row.lim ~= m[1] then m[3]() end
-            end
-            ig.EndCombo(ctx)
-          end
-        end
-        if row.lim then
-          local rv8, v8 = ig.Checkbox(ctx, 'Bring it back inside the limits when moved from outside', row.snapout == true)
-          if ig.IsItemHovered(ctx) then
-            ig.SetTooltip(ctx, 'On: when the parameter is moved from outside FOH-Mate (the FX\'s own window, MIDI learn)\n'
-                            .. 'and stays outside the limits for half a second, it goes back to the nearest allowed value.\n'
-                            .. 'Not when the parameter has an automation envelope. Its name is highlighted while this is on.')
-          end
-          if rv8 then params_update(tr, g, ix, { snapout = v8 }) end
-          ig.Spacing(ctx)
-        end
-        -- the plug-in's number and unit for a position, and the position of a typed number (range controls)
-        local function rtext(v) return param_text_split(param_text_at(tr, fxi, ix, v)) end
-        local function rfind(typed, unit)
-          local tn, tu, tis = param_text_split((typed:gsub(',', '.')))
-          if not tis then return nil end
-          return param_find_value(tr, fxi, ix, tonumber(tn), tu ~= '' and tu or unit)
-        end
-        -- how the control turns with the limits (param_map): the full range, and Limit only values (one
-        -- range) or Skip the gaps (several)
-        local function fit_box()
-          local sg = param_segs(row, k.kind)
-          local multi = sg and #sg > 1
-          local fit = param_fit_ok(k.kind)
-          if fit then
-            local rv4, v4 = ig.Checkbox(ctx, 'Use the full range of the control', row.fit == true)
-            if ig.IsItemHovered(ctx) then
-              ig.SetTooltip(ctx, 'On: the whole travel of the control covers the allowed values, for finer moves.\n'
-                              .. 'Off: the control turns between the lowest and the highest limit (an arc shows the allowed values).')
-            end
-            if rv4 then params_update(tr, g, ix, { fit = v4 }) end
-          end
-          if multi then
-            local rv5, v5 = ig.Checkbox(ctx, 'Skip the gaps', not row.noskip)
-            if ig.IsItemHovered(ctx) then
-              ig.SetTooltip(ctx, 'On: the control jumps over the gaps between the allowed values (with the full range: the\n'
-                              .. 'allowed values follow one another over the whole travel, a mark where they meet).\n'
-                              .. 'Off: the control turns through a gap (see Snap to nearest limit).')
-            end
-            if rv5 then params_update(tr, g, ix, { noskip = not v5 }) end
-            local skip_on = not row.noskip
-            if skip_on then ig.BeginDisabled(ctx) end
-            local rv7, v7 = ig.Checkbox(ctx, 'Snap to nearest limit', row.snapnear == true)
-            if skip_on then ig.EndDisabled(ctx) end
-            if ig.IsItemHovered(ctx, ig.HoveredFlags_AllowWhenDisabled()) then
-              ig.SetTooltip(ctx, 'While the control turns through a gap:\n'
-                              .. 'On: the value takes the nearest allowed value (it jumps half way across).\n'
-                              .. 'Off: the value waits at the last allowed value until the control reaches the next one.'
-                              .. (skip_on and '\n(Only when the gaps are not skipped.)' or ''))
-            end
-            if rv7 then params_update(tr, g, ix, { snapnear = v7 }) end
-          else
-            local off = fit and row.fit
-            if off then ig.BeginDisabled(ctx) end
-            local rv5, v5 = ig.Checkbox(ctx, 'Limit only values', row.vonly == true)
-            if off then ig.EndDisabled(ctx) end
-            if ig.IsItemHovered(ctx, ig.HoveredFlags_AllowWhenDisabled()) then
-              ig.SetTooltip(ctx, 'On: the control turns all the way, the value stays between Min and Max (it waits there).\n'
-                              .. 'Off: the control itself stops at Min and Max.' .. (off and '\n(Not with the full range of the control.)' or ''))
-            end
-            if rv5 then params_update(tr, g, ix, { vonly = v5 }) end
-          end
-        end
-        if row.lim == 'mm' and can_mm then
-          -- Min and Max on one range control; Max below Min is an inverted range (two ranges)
-          local nlo, nhi = draw_range_bar('rng', row.lo, row.hi, { text = rtext, find = rfind, inv = true, steps = stp })
-          ig.AlignTextToFramePadding(ctx)
-          ig.TextDisabled(ctx, 'Set to the value now:')
-          ig.SameLine(ctx)
-          local cur = reaper.TrackFX_GetParamNormalized(tr, fxi, ix)
-          if ig.SmallButton(ctx, 'Min##limnow') then nlo, nhi = cur, nhi or row.hi end
-          ig.SameLine(ctx)
-          if ig.SmallButton(ctx, 'Max##limnow') then nlo, nhi = nlo or row.lo, cur end
-          if nlo and math.abs(nlo - nhi) > 1e-4 and (nlo ~= row.lo or nhi ~= row.hi) then
-            params_update(tr, g, ix, { lo = nlo, hi = nhi })
-            snap()
-          end
-          if row.lo > row.hi then
-            ig.TextDisabled(ctx, 'Max below Min: up to Max, and from Min up.')
-          end
-          fit_box()
-        elseif row.lim == 'ranges' and can_mm then
-          -- each range on its range control, from low to high (the order they take on the control), with
-          -- a remove button on the right
-          local rngs = row.rngs or {}
-          local function put(nr)
-            params_update(tr, g, ix, { rngs = #nr > 0 and nr or false })
-            snap()
-          end
-          local function copy()
-            local nr = {}
-            for i, v in ipairs(rngs) do nr[i] = { v[1], v[2] } end
-            return nr
-          end
-          if #rngs == 0 then ig.TextDisabled(ctx, 'No ranges yet: add one below.') end
-          local bw = ig.GetFrameHeight(ctx)
-          local sp = select(1, ig.GetStyleVar(ctx, ig.StyleVar_ItemSpacing()))
-          local btns = bw
-          local bx = ig.GetCursorPosX(ctx) + math.max(0, select(1, ig.GetContentRegionAvail(ctx)) - btns)
-          -- the ranges never overlap: each stays the gap (Settings) away from the others
-          -- (stepped: at least two steps, so a step between them stays out)
-          local gap = param_range_gap()
-          if stp then gap = math.max(gap, 2 / (stp - 1)) end
-          local order = {}
-          for i = 1, #rngs do order[i] = i end
-          table.sort(order, function(a, b) return rngs[a][1] < rngs[b][1] end)
-          for _, i in ipairs(order) do
-            local v = rngs[i]
-            ig.PushID(ctx, 'rg' .. i)
-            local nlo, nhi, act = draw_range_bar('rg' .. i, v[1], v[2], { text = rtext, find = rfind, width = bx - ig.GetCursorPosX(ctx) - sp,
-              steps = stp, right = { x = bx, fn = function() return draw_list_buttons(i, #rngs, bw, 'range', true) end } })
-            if act == 'x' then local nr = copy(); table.remove(nr, i); put(nr)
-            elseif nlo then
-              local L, R = param_range_room(rngs, i, gap)
-              local w = v[2] - v[1]
-              if math.abs((nhi - nlo) - w) < 1e-6 then          -- moved as a whole: it keeps its size, and goes
-                nlo = param_range_place(rngs, i, gap, nlo, w) or v[1]   -- to the nearest place it fits (past others too)
-                nhi = nlo + w
-              else
-                nlo = math.max(L, math.min(nlo, nhi - 0.001))
-                nhi = math.min(R, math.max(nhi, nlo + 0.001))
-              end
-              if nlo < nhi and (nlo ~= v[1] or nhi ~= v[2]) then local nr = copy(); nr[i] = { nlo, nhi }; put(nr) end
-            end
-            ig.PopID(ctx)
-          end
-          -- a new one: small, as close to the value it has now as it can be (no button when there is no room)
-          local cur = reaper.TrackFX_GetParamNormalized(tr, fxi, ix)
-          local new = param_range_new(rngs, gap, cur)
-          if new and ig.Button(ctx, 'Add a range') then local nr = copy(); nr[#nr + 1] = new; put(nr) end
-          if not new then ig.TextDisabled(ctx, 'No room for another range (Settings: gap between ranges).') end
-          -- the gaps become the ranges; the value moves only when a control is turned
-          local rv6, v6 = ig.Checkbox(ctx, 'Invert: the gaps between the ranges are the ranges', row.rinv == true)
-          if ig.IsItemHovered(ctx) then
-            ig.SetTooltip(ctx, 'On: the parameter takes the values outside the ranges of the list instead.\n'
-                            .. 'Its value moves to the nearest allowed one when a control is next turned.')
-          end
-          if rv6 then params_update(tr, g, ix, { rinv = v6 }) end
-          fit_box()
-        elseif row.lim == 'list' and can_list then
-          -- the values, in the list's order (any order), with on the right: move up, move down, remove (red)
-          local vals = row.vals or {}
-          local function put(nv)
-            params_update(tr, g, ix, { vals = #nv > 0 and nv or false })
-            param_list_snap(tr, fxi, ix, nv)
-          end
-          local function copy() local nv = {}; for i, v in ipairs(vals) do nv[i] = v end; return nv end
-          if #vals == 0 then ig.TextDisabled(ctx, 'No values yet: add some below.') end
-          local bw = ig.GetFrameHeight(ctx)
-          local sp = select(1, ig.GetStyleVar(ctx, ig.StyleVar_ItemSpacing()))
-          local bx = ig.GetCursorPosX(ctx) + math.max(0, select(1, ig.GetContentRegionAvail(ctx)) - 3 * bw - 2 * sp)
-          -- the boxes are in the parameter's color (as readable as its name in the tree), the unit outside
-          local rcol = param_row_color(fx_color(tr, g, track_color(tr)), row)
-          local bgc = ig.GetStyleColor(ctx, ig.Col_WindowBg())
-          local dk = ((bgc >> 24) & 255) * 0.3 + ((bgc >> 16) & 255) * 0.59 + ((bgc >> 8) & 255) * 0.11 < 128
-          for i, v in ipairs(vals) do
-            ig.PushID(ctx, 'lv' .. i)
-            local num, unit, isnum = param_text_split(param_text_at(tr, fxi, ix, v))
-            ig.PushStyleColor(ctx, ig.Col_FrameBg(), (rcol & 0xFFFFFF00) | 0x40)
-            ig.PushStyleColor(ctx, ig.Col_Border(), (rcol & 0xFFFFFF00) | 0xB0)
-            ig.PushStyleColor(ctx, ig.Col_Text(), param_name_color(rcol, dk))
-            ig.PushStyleVar(ctx, ig.StyleVar_FrameBorderSize(), 1)
-            ig.SetNextItemWidth(ctx, isnum and 84 or math.max(84, ig.CalcTextSize(ctx, num) + 16))
-            -- a number can be typed: the parameter is asked for the position that prints it
-            local rv, typed = ig.InputText(ctx, '##val', num, isnum and ig.InputTextFlags_AutoSelectAll() or ig.InputTextFlags_ReadOnly())
-            ig.PopStyleVar(ctx)
-            ig.PopStyleColor(ctx, 3)
-            if rv then P.ve, P.ve_i = typed, i end
-            if isnum and ig.IsItemDeactivatedAfterEdit(ctx) and P.ve_i == i then
-              local tn, tu, tis = param_text_split((P.ve:gsub(',', '.')))
-              local nv = tis and param_find_value(tr, fxi, ix, tonumber(tn), tu ~= '' and tu or unit)
-              if nv then local nvals = copy(); nvals[i] = nv; put(nvals) end
-            end
-            if unit ~= '' then
-              ig.SameLine(ctx, 0, 4)
-              ig.AlignTextToFramePadding(ctx)
-              ig.TextDisabled(ctx, unit)
-            end
-            ig.SameLine(ctx, bx)
-            local act = draw_list_buttons(i, #vals, bw, 'value')
-            if act == 'up' then local nv = copy(); nv[i], nv[i - 1] = nv[i - 1], nv[i]; put(nv)
-            elseif act == 'dn' then local nv = copy(); nv[i], nv[i + 1] = nv[i + 1], nv[i]; put(nv)
-            elseif act == 'x' then local nv = copy(); table.remove(nv, i); put(nv) end
-            ig.PopID(ctx)
-          end
-          -- adding, at the end: one of the FX's own values, or one picked. The field and the Add button
-          -- together are as wide as the list.
-          local function add(v)
-            for _, x in ipairs(vals) do if math.abs(x - v) < 1e-5 then return end end
-            local nv = copy(); nv[#nv + 1] = v; put(nv)
-          end
-          local W = select(1, ig.GetContentRegionAvail(ctx))
-          if k.items then
-            ig.SetNextItemWidth(ctx, W)
-            if ig.BeginCombo(ctx, '##ladd', 'Add one of its values...') then
-              for _, it in ipairs(k.items) do
-                if ig.Selectable(ctx, it.label .. '##' .. it.norm, false) then add(it.norm) end
-              end
-              ig.EndCombo(ctx)
-            end
-          else
-            if P.lpick_key ~= g .. ':' .. ix then
-              P.lpick_key, P.lpick = g .. ':' .. ix, reaper.TrackFX_GetParamNormalized(tr, fxi, ix)
-            end
-            -- the value (the plug-in's number), its unit, then Add
-            local addw = ig.CalcTextSize(ctx, 'Add') + 2 * select(1, ig.GetStyleVar(ctx, ig.StyleVar_FramePadding()))
-            local num, unit = param_text_split(param_text_at(tr, fxi, ix, P.lpick))
-            local unitw = unit ~= '' and ig.CalcTextSize(ctx, unit) + 4 or 0
-            ig.SetNextItemWidth(ctx, W - addw - sp - unitw)
-            local rv, v = ig.SliderDouble(ctx, '##lpick', P.lpick, 0, 1, (num:gsub('%%', '%%%%')))
-            if rv then P.lpick = v end
-            field_unit(unit)
-            ig.SameLine(ctx)
-            if ig.Button(ctx, 'Add', addw, 0) then add(P.lpick) end
-          end
-          -- what the control becomes: its caption right above the menu
-          ig.Spacing(ctx)
-          ig.Text(ctx, 'Show as')
-          local auto = param_list_show({}, k.kind, #vals)
-          local opts = { { false, ('Automatic (%s)'):format(PARAM_KIND_LABEL[auto == 'list' and 'list' or 'steps']) },
-                         { 'steps', 'Stepped encoder' }, { 'list', 'Drop-down' } }
-          local cur_l = opts[1][2]
-          for _, o in ipairs(opts) do if o[1] and o[1] == row.vshow then cur_l = o[2] end end
-          local two = #vals == 2                               -- two values: always a toggle (draw_param_ctl)
-          if two then cur_l = PARAM_KIND_LABEL.toggle; ig.BeginDisabled(ctx) end
-          ig.SetNextItemWidth(ctx, W)
-          if ig.BeginCombo(ctx, '##lshow', cur_l) then
-            for _, o in ipairs(opts) do
-              if ig.Selectable(ctx, o[2], (o[1] or nil) == row.vshow) then params_update(tr, g, ix, { vshow = o[1] }) end
-            end
-            ig.EndCombo(ctx)
-          end
-          if two then ig.EndDisabled(ctx); ig.TextDisabled(ctx, 'Two values are always a toggle, the lower one off.') end
-          if #vals == 1 then ig.TextDisabled(ctx, 'A single value is always a drop-down.') end
-        end
-        ig.Spacing(ctx)
-      end
-      -- the value curve (curves.lua), for encoders and width / Q bands
-      if param_curve_ok(k.kind) and section_header('Curve', false) then
-        if row.lim == 'list' then
-          ig.TextDisabled(ctx, 'Not with a list of values.')
-        else
-          -- the graph's dot: where the control is turned to, along the stretch the curve covers
-          local cvp = param_curve_of(row, k.kind)
-          local M = param_map(row, k.kind, cvp)
-          local v = reaper.TrackFX_GetParamNormalized(tr, fxi, first.idx)
-          local x = param_map_flip(M, param_ctl_pos(M, v, param_row_memo(tr, row, fxi), k.steps))
-          local L = M.B - M.A
-          local nspec = draw_curve_graph('crv', row.curve, L > 0 and (x - M.A) / L or 0,
-                             k.kind == 'steps' and k.steps and k.steps > 1 and { n = k.steps, A = M.A, B = M.B } or nil)
-          if nspec ~= nil then params_update(tr, row.guid, row.idx, { curve = nspec }) end
-          local note
-          if cvp and M.mode == 'clamp' then
-            note = 'Limit only values: the curve covers the whole travel of the control; the value waits at '
-                .. 'Min or Max while the control turns on.'
-          elseif cvp and M.jumps and not curve_is_linear(cvp) then
-            note = 'Skip the gaps with a curve: the control jumps over every part of its turn where the curve '
-                .. 'gives a value in a gap, so it may jump several times.'
-          end
-          if note then
-            ig.PushTextWrapPos(ctx, 0)
-            ig.TextColored(ctx, T.byp, note)              -- (orange, like a warning)
-            ig.PopTextWrapPos(ctx)
-          end
-        end
-        ig.Spacing(ctx)
-      end
+      draw_param_row_settings(P, tr, fxi, first, row, k, {
+        update = function(ch) params_update(tr, first.guid, first.idx, ch) end,
+        find = function() return params_find(tr, first.guid, first.idx) end })
     end
 
     -- a preview of the control, and what REAPER says about the parameter
