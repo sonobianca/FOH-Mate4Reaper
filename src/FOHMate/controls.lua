@@ -13,7 +13,7 @@
 
 ENC = {}                    -- per encoder: what the current drag started from
 ENC_DEFAULT_COL = 0xFFD21EFF   -- the default value's mark: yellow
-ENC_POS_COL = 0xFF3D9EFF       -- with a curve and limits, the dot on the ring where the control is turned to: pink
+ENC_POS_COL = 0xFF3D9EFF       -- with a curve and limits, the dot on the ring that shows the parameter's value (the hand is where the control is turned to): pink
 ENC_POS_COL_DAY, ENC_POS_EDGE_DAY = 0xD6006EFF, 0x3A0A24FF   -- the same dot in Daylight: darker, with an outline
 ENC_A0, ENC_A1 = math.rad(135), math.rad(405)   -- screen angles of 7:30 and 4:30 (y points down)
 
@@ -76,7 +76,7 @@ function draw_encoder(id, cx, cy, r, norm, o)
   local dl = ig.GetWindowDrawList(ctx)
   local changed
   local hover = false
-  -- o.pos: where the control is turned to, when it can differ from where the hand shows the value (norm);
+  -- o.pos: where the control is turned to, when it can differ from the value (norm): the hand shows o.pos, the pink dot the value;
   -- o.travel: { lo, hi }, the ends it turns between; o.jump(c, prev): where it goes when turned from prev
   -- to c (over a gap); o.hand(c): the hand for a place (drawn at once while it is turned); o.dot: a dot
   -- on the ring shows o.pos

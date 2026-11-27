@@ -276,6 +276,7 @@ function draw_tree(P, D, o)
       local wx, wy = ig.GetWindowPos(ctx)
       local ww, wh = ig.GetWindowSize(ctx)
       local lastbot = 0                                   -- where the last line drawn ends
+      local rowmid = {}                                   -- per depth: the middle of the last row drawn at that depth
       local guide_col = (T.dim & 0xFFFFFF00) | 0xB0
       local function guide(x, y1, y2)
         for y = math.max(y1, wy), math.min(y2, wy + wh), 4 do
@@ -287,10 +288,12 @@ function draw_tree(P, D, o)
       -- branches), check + on + part (the check box), name, col, type, count, right, tip, on_check, menu
       local function draw_row(sp)
         if sp.sel then order[#order + 1] = sp.sel end
+        if sp.depth then rowmid[sp.depth] = nil end         -- (set below, once its place is known)
         local scroll = sp.sel ~= nil and sp.sel == P.scroll_key        -- a parameter picked in the rack: brought into view
         if not scroll and not ig.IsRectVisible(ctx, 1, sp.h) then
           ig.Dummy(ctx, 1, sp.h)
           lastbot = select(2, ig.GetItemRectMax(ctx))
+          if sp.depth then rowmid[sp.depth] = lastbot - sp.h / 2 end
           return
         end
         local clicked = ig.Selectable(ctx, '##' .. sp.id, sp.sel ~= nil and P.sel[sp.sel] == true, 0, 0, sp.h)
@@ -299,6 +302,7 @@ function draw_tree(P, D, o)
         lastbot = iy + sp.h
         if scroll then ig.SetScrollHereY(ctx, 0.35); P.scroll_key = nil end
         local midy = iy + sp.h / 2
+        if sp.depth then rowmid[sp.depth] = midy end
         local cx = sp.check and cxof(sp.depth) or nil
         local ax = cx and (cx - aw - 4) or L
         local tx = cx and (cx + box + 8) or (L + aw + 6)
@@ -425,8 +429,10 @@ function draw_tree(P, D, o)
           on_check = function() o.apply(fx.tr, targets_of(fx, nd.ps), g_have < #nd.ps) end })
         if opened then
           local y1 = lastbot
+          rowmid[depth + 1] = nil
           draw_nodes(fx, nd.children, depth + 1, rack_col)
-          guide(cxof(depth) - aw / 2 - 4, y1, lastbot - 5)
+          -- the line stops at the last row of this level, not at the end of what is under it
+          if rowmid[depth + 1] then guide(cxof(depth) - aw / 2 - 4, y1, rowmid[depth + 1]) end
         end
       end
       draw_nodes = function(fx, nodes, depth, rack_col)
@@ -454,6 +460,7 @@ function draw_tree(P, D, o)
           local rk_y1 = lastbot
           local rack_col = track_color(rk.tr)
           if #rk.fxs == 0 then ig.Indent(ctx, cxof(0) - L); ig.TextDisabled(ctx, 'This rack has no FX yet.'); ig.Unindent(ctx, cxof(0) - L) end
+          local last_fx_mid                                  -- the middle of the rack's last FX row
           for _, fx in ipairs(rk.fxs) do
             local pname, ptype = fx_name_type(fx.name)
             local pkey = 'P:' .. fx.guid
@@ -475,13 +482,15 @@ function draw_tree(P, D, o)
                 for p = 0, #fx.names - 1 do if not fx.hide[p] then all[#all + 1] = p end end
                 o.apply(fx.tr, targets_of(fx, all), n_have < fx.nvis)
               end })
+            last_fx_mid = rowmid[0]
             if opened then
               local y1 = lastbot
+              rowmid[1] = nil
               draw_nodes(fx, fx.items or {}, 1, fcol)
-              guide(cxof(0) - aw / 2 - 4, y1, lastbot - 5)
+              if rowmid[1] then guide(cxof(0) - aw / 2 - 4, y1, rowmid[1]) end
             end
           end
-          guide(L + aw / 2, rk_y1, lastbot - 5)
+          if last_fx_mid then guide(L + aw / 2, rk_y1, last_fx_mid) end
         end
       end
       P.reveal, P.scroll_key, P.unfold = nil, nil, nil

@@ -11,7 +11,7 @@
 CTL_LIB = {
   { group = 'Controls', items = {
     { type = 'encoder', name = 'Single Control',     cw = 2, ch = 2 },   -- (the control follows the parameter: encoder, pan, drop-down, toggle...)
-    { type = 'slider',  name = 'Slider',            cw = 4, ch = 1 },   -- (horizontal or vertical: Orientation in the inspector)
+    { type = 'slider',  name = 'Slider',            cw = 4, ch = 2 },   -- (horizontal or vertical: Orientation in the inspector)
     { type = 'button',  name = 'Button',            cw = 2, ch = 1 },
     { type = 'xy',      name = 'XY pad',            cw = 4, ch = 4 },
   } },
