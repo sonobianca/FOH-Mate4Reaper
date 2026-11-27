@@ -573,6 +573,16 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local cm = PERF_MM[c.id]                             -- the control's own memo (where it is turned to, the wheel...)
   if not cm then cm = {}; PERF_MM[c.id] = cm end
   local base = pm.color and (((pm.color << 8) | 0xFF)) or (live and param_row_color(fx_color(tr, pm.fx, track_color(tr)), r)) or 0x808080FF
+  -- pointed at (or being turned: the glow stays while the mouse button is down): the control glows, and its FX
+  -- glows in its rack (the racks are in view above the panel), in the color of the control
+  local inside = ig.IsWindowHovered(ctx) and mouse_in(x, y, x + w, y + h)
+  if not design and inside and ig.IsMouseClicked(ctx, 0) then PERF_ACTIVE = c.id end
+  if PERF_ACTIVE == c.id and not ig.IsMouseDown(ctx, 0) then PERF_ACTIVE = nil end
+  local glow = live and not design and (PERF_ACTIVE == c.id or inside)
+  if glow then
+    row_hot_now, row_hot_col_now = pm.fx, base
+    hint_hovered('Drag or scroll: change the value' .. ((pm.row and pm.row.def) and '  \194\183  double-click: the default' or ''))
+  end
   local rc = rack_colors(base, false)
   local grey = (ink & 0xFFFFFF00)
   if pm.frame then
@@ -623,7 +633,7 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local on = live or pm.color
   local cl = { body = on and rc.sec_bg or (grey | 0x20), col = on and rc.border or (grey | 0x80), ptr = live and T.dots or T.dim }
   if live then
-    local newv = draw_param_ctl('pc' .. c.id, tr, fxi, r, kind, kind.kind, cm, norm, kcx, kcy, kr, f, cl, 'perfpanel', design, slider)
+    local newv = draw_param_ctl('pc' .. c.id, tr, fxi, r, kind, kind.kind, cm, norm, kcx, kcy, kr, f, cl, 'perfpanel', design, slider, glow)
     if newv then reaper.TrackFX_SetParamNormalized(tr, fxi, pm.idx, newv) end
   else
     if slider then draw_slider('pc' .. c.id, slider, 0, { body = cl.body, col = cl.col, ptr = cl.ptr, s = f, static = true })
@@ -638,19 +648,6 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
   if show_name then
     local nm = fit_text(caption, w - 8)
     ig.DrawList_AddText(dl, math.floor(x + (w - ig.CalcTextSize(ctx, nm)) / 2), math.floor(ty), live and ink or (grey | 0x90), nm)
-  end
-  -- the little glow of a control that is pointed at (or being turned), like a quick access row's: a few rings
-  -- around the whole control. Not in design mode, where the panel selects and moves it.
-  local inside = ig.IsWindowHovered(ctx) and mouse_in(x, y, x + w, y + h)
-  if not design and inside and ig.IsMouseClicked(ctx, 0) then PERF_ACTIVE = c.id end       -- turning it: the glow stays
-  if PERF_ACTIVE == c.id and not ig.IsMouseDown(ctx, 0) then PERF_ACTIVE = nil end
-  if live and not design and (PERF_ACTIVE == c.id or inside) then
-    local base = T.glow & 0xFFFFFF00
-    for i = 1, 3 do
-      local a = math.floor(170 * (1 - (i - 1) / 3) ^ 2)
-      ig.DrawList_AddRect(dl, x - i, y - i, x + w + i, y + h + i, base | a, ROUNDING + i, 0, 1)
-    end
-    hint_hovered('Drag or scroll: change the value' .. ((pm.row and pm.row.def) and '  \194\183  double-click: the default' or ''))
   end
 end
 

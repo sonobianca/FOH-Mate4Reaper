@@ -1135,7 +1135,7 @@ end
 -- Here, Ctrl (Cmd on a Mac) + the wheel changes the current range (the one the value is in: Range, List
 -- of ranges): up / down moves it (it stops when an end reaches the value, or the gap before another
 -- range), sideways makes it wider or narrower.
-function draw_param_ctl(id, tr, fxi, r, kind, ekind, mm, norm, kcx, kcy, kr, f, cl, wkey, static, slider)
+function draw_param_ctl(id, tr, fxi, r, kind, ekind, mm, norm, kcx, kcy, kr, f, cl, wkey, static, slider, glow)
   if kind.kind == 'steps' and r.guid then param_limits_to_steps(tr, r, kind.steps) end
   local ranged = r.guid and param_wheel_range_ok(r, kind.kind)
   if ranged and not PARAM_CTRL_HINT then
@@ -1144,7 +1144,7 @@ function draw_param_ctl(id, tr, fxi, r, kind, ekind, mm, norm, kcx, kcy, kr, f, 
                    .. '  \194\183  ' .. cm .. '+scroll sideways: make the current range wider or narrower'
   end
   return draw_control(id, norm, { limits = r, kind = kind, ekind = ekind, memo = mm, cx = kcx, cy = kcy, r = kr, s = f,
-    colors = cl, wkey = wkey, static = static, slider = slider, list = param_list_view(tr, fxi, r, kind.kind, mm, norm, kind),
+    colors = cl, wkey = wkey, static = static, slider = slider, glow = glow, list = param_list_view(tr, fxi, r, kind.kind, mm, norm, kind),
     ctrl_wheel = ranged and function(wv, wh) param_wheel_range(tr, fxi, r, kind.kind, wv, wh, norm) end or nil,
     ctrl_hint = ranged and PARAM_CTRL_HINT or nil })
 end

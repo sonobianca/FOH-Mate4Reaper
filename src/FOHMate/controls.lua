@@ -12,6 +12,13 @@
 -- (minimum) clockwise to the 4:30 mark (maximum), 270 degrees, and stops there.
 
 ENC = {}                    -- per encoder: what the current drag started from
+
+-- the little glow of a control that is pointed at: a few soft rings (the glow color) drawn by the caller
+function glow_alpha(i) return math.floor(170 * (1 - (i - 1) / 3) ^ 2) end
+function glow_circle(dl, cx, cy, r)
+  local base = T.glow & 0xFFFFFF00
+  for i = 1, 3 do ig.DrawList_AddCircle(dl, cx, cy, r + i, base | glow_alpha(i), 0, 1.5) end
+end
 ENC_DEFAULT_COL = 0xFFD21EFF   -- the default value's mark: yellow
 ENC_POS_COL = 0xFF3D9EFF       -- with a curve and limits, the dot on the ring that shows the parameter's value (the hand is where the control is turned to): pink
 ENC_POS_COL_DAY, ENC_POS_EDGE_DAY = 0xD6006EFF, 0x3A0A24FF   -- the same dot in Daylight: darker, with an outline
@@ -146,6 +153,7 @@ function draw_encoder(id, cx, cy, r, norm, o)
     end
     ds.sv, ds.st = v, now
   end
+  if o.glow then glow_circle(dl, cx, cy, r + 7 * s) end                -- (outside the marks)
   ig.DrawList_AddCircleFilled(dl, cx, cy, r, o.body, 0)
   if o.range then
     -- the limits: under the ring and every mark, far enough out for the marks to sit between it and the ring
@@ -356,6 +364,14 @@ function draw_slider(id, sl, norm, o)
     else x1, x2, y1, y2 = ax + a1, ax + a2, ay + c1, ay + c2 end
     return math.floor(x1 + 0.5), math.floor(y1 + 0.5), math.floor(x2 + 0.5), math.floor(y2 + 0.5)
   end
+  -- the little glow of a control that is pointed at: rings around the track and the handle's reach
+  if o.glow then
+    local gx1, gy1, gx2, gy2 = box(-gh - 4 * s, len + gh + 4 * s, -(odd(15 * s) / 2) - 3 * s, odd(15 * s) / 2 + 3 * s)
+    local base = T.glow & 0xFFFFFF00
+    for i = 1, 3 do
+      ig.DrawList_AddRect(dl, gx1 - i, gy1 - i, gx2 + i, gy2 + i, base | glow_alpha(i), 6 + i, 0, 1.5)
+    end
+  end
   -- the track, its round ends a half thickness beyond the minimum and the maximum
   RR(-gh, len + gh, -gh, gh, o.body, gh)
   halo(gh, box(-gh, len + gh, -gh, gh))
@@ -492,7 +508,7 @@ end
 -- o.list: a list of values to step through (param_list_view's { items, pos, def, show }), if any;
 -- o.wkey: the window it is in (it doesn't scroll under the control); o.ctrl_wheel(wv, wh) and o.ctrl_hint:
 -- what Ctrl (Cmd) + the wheel does, if anything; o.static: draw only, no mouse; o.slider: { x, y, w, h, vertical },
--- draw the turning controls as a slider on that rectangle. Returns the new value (0..1) when it was changed.
+-- draw the turning controls as a slider on that rectangle; o.glow: the control is pointed at, it glows. Returns the new value (0..1) when it was changed.
 --
 -- The mouse wheel (or two fingers on a trackpad) over a control changes its value: a step at a time for a
 -- stepped encoder, a list or a drop-down, on / off for a toggle.
@@ -513,6 +529,7 @@ function draw_control(id, norm, o)
   local hx1, hy1, hx2, hy2 = kcx - m, kcy - m, kcx + m, kcy + m
   if sl then hx1, hy1, hx2, hy2 = sl.x, sl.y, sl.x + sl.w, sl.y + sl.h end
   local function dial(id_, nv, oo)
+    oo.glow = o.glow
     if sl then return draw_slider(id_, sl, nv, oo) end
     return draw_encoder(id_, kcx, kcy, kr, nv, oo)
   end
@@ -545,6 +562,10 @@ function draw_control(id, norm, o)
   -- Limit values, list: a stepped encoder or a drop-down of the listed values (param_list_view); two
   -- values only: a toggle, the lower one off
   local lv = o.list
+  -- a toggle or a drop-down glows as a ring around its circle (the encoder and the slider do it themselves)
+  if o.glow and ((lv and (#lv.items == 2 or lv.show == 'list')) or kind.kind == 'toggle' or kind.kind == 'list') then
+    glow_circle(dl, kcx, kcy, kr + 3 * f)
+  end
   if lv and #lv.items == 2 then
     local a, b = lv.items[1].norm, lv.items[2].norm
     local low, high = math.min(a, b), math.max(a, b)
