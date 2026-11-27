@@ -328,13 +328,12 @@ function draw_tree(P, D, o)
           end
         end
         if cx and not sp.nobox then draw_check(dl, cx, midy - box / 2, box, TXT, sp.on, sp.part) end
-        if cx and sp.nobox then
-          -- no tick boxes here: each element is tied to the dotted line of its branch by a short horizontal line
-          -- (an FX to its rack's, a parameter or a group to the branch it is in)
+        if cx then
+          -- each element is tied to the dotted line of its branch by a short horizontal line (an FX to its
+          -- rack's, a parameter or a group to the branch it is in), up to its arrow, its tick box or its name
           local depth = sp.depth or 0
           local px = depth == 0 and (L + aw / 2) or (cxof(depth - 1) - aw / 2 - 4)
-          local ex = sp.arrow and (ax - 2) or (tx - 4)
-          if sp.arrow and depth == 0 then ex = ax - 2 end
+          local ex = sp.arrow and (ax - 2) or (sp.nobox and (tx - 4) or (cx - 3))
           if ex > px then
             for xx = px, ex, 4 do ig.DrawList_AddRectFilled(dl, xx, midy - 0.5, math.min(xx + 1.5, ex), midy + 1, guide_col) end
           end

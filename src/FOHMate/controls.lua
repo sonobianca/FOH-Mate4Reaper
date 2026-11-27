@@ -194,16 +194,20 @@ function draw_encoder(id, cx, cy, r, norm, o)
       enc_mark(dl, cx, cy, r, ENC_A0 + (ENC_A1 - ENC_A0) * (o.style == 'pan' and 0.5 or o.def), ENC_DEFAULT_COL, s)
     end
   end
-  local ang = ENC_A0 + (ENC_A1 - ENC_A0) * v
+  -- The hand (and a pan's or a width's band) is where the control is turned to; the pink dot on the ring is the
+  -- value. They are the same place until a curve, Limit only values or gaps that are not skipped (o.dot) set them
+  -- apart, or the value is moved from outside the limits: the hand stays at the control, the dot shows the value.
+  local hv = (o.dot and cpos) or v
+  local ang = ENC_A0 + (ENC_A1 - ENC_A0) * hv
   if o.style == 'pan' then
     -- a pan: the default mark is the center; a band runs from the top to the position, left or right
     -- (7:30 = all the way left, 4:30 = all the way right); centered, a small vertical line under the mark
     local mid = (ENC_A0 + ENC_A1) / 2
-    if math.abs(v - 0.5) < 0.0025 then
+    if math.abs(hv - 0.5) < 0.0025 then
       -- centered: a small vertical line where the arrow's back would be
       local py = cy - (r - 4 * s)
       ig.DrawList_AddRectFilled(dl, cx - 0.75 * s, py - 2.5 * s, cx + 0.75 * s, py + 2.5 * s, o.ptr)
-    elseif math.abs(v - 0.5) < 0.05 then        -- up to 9% either side (9L to 9R on a 100L-100R pan)
+    elseif math.abs(hv - 0.5) < 0.05 then        -- up to 9% either side (9L to 9R on a 100L-100R pan)
       -- off center by too little for a band to show: a tiny arrow pointing left or right, smaller than
       -- the default mark, its back on the center line
       local d = ang < mid and -1 or 1
@@ -220,7 +224,7 @@ function draw_encoder(id, cx, cy, r, norm, o)
   elseif o.style == 'band' then
     -- a width: a band centered at the top, as thin as it can be at the minimum, a half circle in the
     -- middle and reaching from the minimum mark to the maximum mark at the maximum (see band_half)
-    local mid, half = (ENC_A0 + ENC_A1) / 2, band_half(o.narrow and 1 - v or v)
+    local mid, half = (ENC_A0 + ENC_A1) / 2, band_half(o.narrow and 1 - hv or hv)
     ig.DrawList_PathArcTo(dl, cx, cy, r - 4 * s, mid - half, mid + half)
     ig.DrawList_PathStroke(dl, o.ptr, 0, 3.5 * s)
   else
@@ -228,8 +232,8 @@ function draw_encoder(id, cx, cy, r, norm, o)
                         cx + math.cos(ang) * r * 0.85, cy + math.sin(ang) * r * 0.85, o.ptr, 3 * s)
   end
   -- the value and the place can differ (o.dot: a curve, Limit only values, gaps not skipped): the hand
-  -- shows the value, a small dot on the ring where the control itself is turned to (a band: one at each
-  -- edge of the width it is turned to)
+  -- shows where the control is turned to, a small pink dot on the ring the value (a band: one at each
+  -- edge of the width it has)
   if o.dot and cpos then
     local dr = 2.2 * s
     -- Daylight: a darker, more saturated pink with a thin dark outline, to stand out on the light ring
@@ -243,10 +247,10 @@ function draw_encoder(id, cx, cy, r, norm, o)
       end
     end
     if o.style == 'band' then
-      local mid, half = (ENC_A0 + ENC_A1) / 2, band_half(o.narrow and 1 - cpos or cpos)
+      local mid, half = (ENC_A0 + ENC_A1) / 2, band_half(o.narrow and 1 - v or v)
       dot(mid - half); dot(mid + half)
     else
-      dot(ENC_A0 + (ENC_A1 - ENC_A0) * cpos)
+      dot(ENC_A0 + (ENC_A1 - ENC_A0) * v)
     end
   end
   return changed
@@ -320,12 +324,19 @@ function draw_slider(id, sl, norm, o)
     ds.sv, ds.st = v, now
   end
   local gh = 3.5 * s                                   -- half the thickness of the track
+  -- A thin halo, a dark line and a light one side by side, around the track and the handle, so they show on any
+  -- background (the panel's color can be anything) while keeping the rack's color inside
+  local function halo(ax1, ay1, ax2, ay2, rnd)
+    ig.DrawList_AddRect(dl, ax1 - 2, ay1 - 2, ax2 + 2, ay2 + 2, 0xFFFFFFA0, rnd + 2, 0, 1)
+    ig.DrawList_AddRect(dl, ax1 - 1, ay1 - 1, ax2 + 1, ay2 + 1, 0x000000B0, rnd + 1, 0, 1)
+  end
   -- the track
   local x1, y1 = P(0, -gh)
   local x2, y2 = P(1, gh)
   local padx, pady = vert and 0 or gh, vert and gh or 0       -- the round ends stick out along the track
   ig.DrawList_AddRectFilled(dl, math.min(x1, x2) - padx, math.min(y1, y2) - pady,
                             math.max(x1, x2) + padx, math.max(y1, y2) + pady, o.body, gh)
+  halo(math.min(x1, x2) - padx, math.min(y1, y2) - pady, math.max(x1, x2) + padx, math.max(y1, y2) + pady, gh)
   -- a bar's t as the track's own coordinates: a band's half length, from the middle
   local function bhalf(x) return 0.5 * (o.narrow and 1 - x or x) end
   local function bracket(a, b)                         -- a limit: out from the track, along it, and back
@@ -390,6 +401,7 @@ function draw_slider(id, sl, norm, o)
     local tx, ty = P(t)
     local aw, cw = 3 * s, 7.5 * s                      -- half along the track, half across it
     local hx, hy = (vert and cw or aw), (vert and aw or cw)
+    halo(tx - hx, ty - hy, tx + hx, ty + hy, 2 * s)
     ig.DrawList_AddRectFilled(dl, tx - hx, ty - hy, tx + hx, ty + hy, o.ptr, 2 * s)
     ig.DrawList_AddRect(dl, tx - hx, ty - hy, tx + hx, ty + hy, hover and mix(o.col, WHITE, 0.3) or o.col, 2 * s, 0, 1.2 * s)
   end
