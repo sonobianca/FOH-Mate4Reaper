@@ -1025,7 +1025,8 @@ function param_db_marks(tr, fxi, idx)
 end
 
 function param_kind(tr, fxi, r)
-  local key = r.guid .. ':' .. r.idx .. ':' .. (r.pname or '')
+  -- r.force: the kind a Performance panel control was told to be (its own choice, not the FX's correction)
+  local key = r.guid .. ':' .. r.idx .. ':' .. (r.pname or '') .. (r.force and ('#' .. r.force) or '')
   local k = PARAM_KIND[key]
   if k then return k end
   if not PARAM_OVR then param_ovr_load() end
@@ -1108,7 +1109,7 @@ function param_kind(tr, fxi, r)
 
   -- a correction made by hand wins (a list or steps needs the values to be known)
   local kind, overridden = guess, false
-  local ovr = PARAM_OVR[param_fx_key(tr, fxi) .. '\t' .. (r.pname or '')]
+  local ovr = r.force and { kind = r.force } or PARAM_OVR[param_fx_key(tr, fxi) .. '\t' .. (r.pname or '')]
   if ovr and PARAM_KIND_LABEL[ovr.kind] then
     kind, overridden = ovr.kind, true
     if (kind == 'steps' or kind == 'list') and not items and all then

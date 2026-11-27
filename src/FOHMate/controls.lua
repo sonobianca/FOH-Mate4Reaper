@@ -57,10 +57,13 @@ end
 -- (that is draw_encoder, below)
 
 -- a round "radio" checkbox: ring with a dot inside when on
-function circle_check(dl, id, x, y, d, checked)
-  ig.SetCursorScreenPos(ctx, x, y)
-  local clicked = ig.InvisibleButton(ctx, id, d, d)
-  local hovered = ig.IsItemHovered(ctx)
+function circle_check(dl, id, x, y, d, checked, static)
+  local clicked, hovered = false, false
+  if not static then            -- (static: drawn only, no mouse)
+    ig.SetCursorScreenPos(ctx, x, y)
+    clicked = ig.InvisibleButton(ctx, id, d, d)
+    hovered = ig.IsItemHovered(ctx)
+  end
   local cx, cy, r = x + d / 2, y + d / 2, d / 2 - 2
   ig.DrawList_AddCircleFilled(dl, cx, cy, r, T.chk_bg, 0)
   ig.DrawList_AddCircle(dl, cx, cy, r, hovered and 0x6FB4FFFF or T.chk_ring, 0, 2)
@@ -254,9 +257,12 @@ end
 function draw_dropdown(id, cx, cy, r, norm, items, o)
   local s = o.s or 1
   local dl = ig.GetWindowDrawList(ctx)
-  ig.SetCursorScreenPos(ctx, cx - r, cy - r)
-  if ig.InvisibleButton(ctx, id, 2 * r, 2 * r) then ig.OpenPopup(ctx, id .. '_dd') end
-  local hover = ig.IsItemHovered(ctx)
+  local hover = false
+  if not o.static then          -- (static: drawn only, no mouse)
+    ig.SetCursorScreenPos(ctx, cx - r, cy - r)
+    if ig.InvisibleButton(ctx, id, 2 * r, 2 * r) then ig.OpenPopup(ctx, id .. '_dd') end
+    hover = ig.IsItemHovered(ctx)
+  end
   ig.DrawList_AddCircleFilled(dl, cx, cy, r, o.body, 0)
   ig.DrawList_AddCircle(dl, cx, cy, r, hover and mix(o.col, WHITE, 0.3) or o.col, 0, 2 * s)
   local w, h = 5.5 * s, 3.5 * s
@@ -277,7 +283,7 @@ end
 -- (limit_map.lua; a quick access row, or a table of the module's own); o.memo: a table kept per control;
 -- o.list: a list of values to step through (param_list_view's { items, pos, def, show }), if any;
 -- o.wkey: the window it is in (it doesn't scroll under the control); o.ctrl_wheel(wv, wh) and o.ctrl_hint:
--- what Ctrl (Cmd) + the wheel does, if anything. Returns the new value (0..1) when it was changed.
+-- what Ctrl (Cmd) + the wheel does, if anything; o.static: draw only, no mouse. Returns the new value (0..1) when it was changed.
 --
 -- The mouse wheel (or two fingers on a trackpad) over a control changes its value: a step at a time for a
 -- stepped encoder, a list or a drop-down, on / off for a toggle.
@@ -293,7 +299,7 @@ function draw_control(id, norm, o)
   local newv
   local m = kr + 6 * f
   local wv = 0
-  if ig.IsWindowHovered(ctx) and mouse_in(kcx - m, kcy - m, kcx + m, kcy + m) then
+  if not o.static and ig.IsWindowHovered(ctx) and mouse_in(kcx - m, kcy - m, kcx + m, kcy + m) then
     if wkey then CTL_HOVER_NOW[wkey] = true end
     local wh
     wv, wh = ig.GetMouseWheel(ctx)
@@ -327,19 +333,19 @@ function draw_control(id, norm, o)
     local low, high = math.min(a, b), math.max(a, b)
     local on = math.abs(norm - high) < math.abs(norm - low)
     local d = 2 * (kr + 3 * f)
-    if circle_check(dl, id, kcx - d / 2, kcy - d / 2, d, on) then newv = on and low or high end
+    if circle_check(dl, id, kcx - d / 2, kcy - d / 2, d, on, o.static) then newv = on and low or high end
     if not newv and wv ~= 0 then newv = wv > 0 and high or low end
   elseif lv and lv.show == 'list' then
-    newv = draw_dropdown(id, kcx, kcy, kr, lv.items[lv.pos].norm, lv.items, { body = cl.body, col = cl.col, ptr = cl.ptr, s = f })
+    newv = draw_dropdown(id, kcx, kcy, kr, lv.items[lv.pos].norm, lv.items, { body = cl.body, col = cl.col, ptr = cl.ptr, s = f, static = o.static })
     if not newv and wv ~= 0 then newv = step_item(lv.items, lv.pos) end
   elseif lv then
     local n_ = #lv.items
-    local c_ = draw_encoder(id, kcx, kcy, kr, (lv.pos - 1) / (n_ - 1), { body = cl.body, col = cl.col, ptr = cl.ptr, s = f,
+    local c_ = draw_encoder(id, kcx, kcy, kr, (lv.pos - 1) / (n_ - 1), { body = cl.body, col = cl.col, ptr = cl.ptr, s = f, static = o.static,
                             style = 'line', steps = n_, def = lv.def })
     if c_ then newv = lv.items[math.floor(c_ * (n_ - 1) + 0.5) + 1].norm end
     if not newv and wv ~= 0 then newv = step_item(lv.items, lv.pos, WHEEL_STEPPED) end
   elseif kind.kind == 'list' then
-    newv = draw_dropdown(id, kcx, kcy, kr, norm, kind.items, { body = cl.body, col = cl.col, ptr = cl.ptr, s = f })
+    newv = draw_dropdown(id, kcx, kcy, kr, norm, kind.items, { body = cl.body, col = cl.col, ptr = cl.ptr, s = f, static = o.static })
     if not newv and wv ~= 0 and kind.items and #kind.items > 0 then
       local pos, bd = 1, math.huge
       for i, it in ipairs(kind.items) do
@@ -361,7 +367,7 @@ function draw_control(id, norm, o)
     local newc
     if kind.kind == 'toggle' then
       local d = 2 * (kr + 3 * f)
-      if circle_check(dl, id, kcx - d / 2, kcy - d / 2, d, shown > 0.5) then newc = shown > 0.5 and 0 or 1 end
+      if circle_check(dl, id, kcx - d / 2, kcy - d / 2, d, shown > 0.5, o.static) then newc = shown > 0.5 and 0 or 1 end
       if not newc and wv ~= 0 then newc = wv > 0 and 1 or 0 end
     else
       local marks, def, range, joins = param_ctl_view(r, ekind, kind.marks, M)
@@ -383,7 +389,7 @@ function draw_control(id, norm, o)
       end
       local def_pos = def
       if def and M.dot then def_pos = param_map_flip(M, param_map_pos(M, r.def, param_map_flip(M, cpos))) end
-      newc = draw_encoder(id, kcx, kcy, kr, shown, { body = cl.body, col = cl.col, ptr = cl.ptr, s = f,
+      newc = draw_encoder(id, kcx, kcy, kr, shown, { body = cl.body, col = cl.col, ptr = cl.ptr, s = f, static = o.static,
                           style = ekind == 'pan' and 'pan' or (ekind == 'band' or ekind == 'qband') and 'band' or 'line', narrow = ekind == 'qband', steps = kind.steps, marks = marks,
                           def = def, range = range, joins = joins, pos = cpos, def_pos = def_pos, travel = trv,
                           hand = mm.hand_fn, jump = M.jumps and mm.jump_fn or nil, dot = M.dot or outside, show = mm })

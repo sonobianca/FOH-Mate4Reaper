@@ -72,7 +72,7 @@ end
 function draw_perf_cinsp()
   if not S.cinsp_open then return end
   if not S.design then S.cinsp_open = false; return end
-  local vis, open = begin_window('perf_cinsp', 'Control inspector', 340, 300, true)
+  local vis, open = begin_window('perf_cinsp', 'Control inspector', 340, 470, true)
   if vis then
     local c = perf_find(PERF_SEL)
     if not c then
@@ -82,11 +82,17 @@ function draw_perf_cinsp()
       local pushed = push_bold(head_font, HEAD_FONT_SIZE)
       ig.Text(ctx, ('%s  %s'):format(CTL_TYPES[c.type].name, c.id))
       if pushed then ig.PopFont(ctx) end
+      if c.type == 'encoder' then
+        -- the caption, shown under the control instead of the parameter's name
+        ig.SetNextItemWidth(ctx, -1)
+        local rvc, cap = ig.InputTextWithHint(ctx, '##capt', 'Caption (the parameter\'s name when empty)', pm.caption or '')
+        if rvc then pm.caption = (cap ~= '') and cap or nil; perf_save('Change a control') end
+      end
       local pg = perf_page(c.page)
       ig.TextDisabled(ctx, pg and ('On the page "%s"'):format(pg.name) or '')
       ig.Separator(ctx)
       if c.type ~= 'encoder' then
-        ig.TextWrapped(ctx, 'This kind of control can not be linked to a parameter yet. For now only the encoder can.')
+        ig.TextWrapped(ctx, 'This kind of control can not be linked to a parameter yet. For now only the Single Control can.')
       else
         ig.Text(ctx, 'Parameter')
         local txt, tr, fxi = nil, nil, nil
@@ -106,9 +112,42 @@ function draw_perf_cinsp()
         if unlinked and ig.BeginDisabled then ig.BeginDisabled(ctx, true) end
         if ig.Button(ctx, 'Unlink') then
           pm.tr, pm.fx, pm.idx, pm.pname = nil, nil, nil, nil
-          perf_save()
+          perf_save('Unlink a control')
         end
         if unlinked and ig.EndDisabled then ig.EndDisabled(ctx) end
+        ig.Separator(ctx)
+
+        -- which control it is: Automatic follows the parameter (an encoder, a pan, a drop-down, a toggle...)
+        ig.Text(ctx, 'Control')
+        ig.SameLine(ctx)
+        ig.SetNextItemWidth(ctx, -1)
+        local cur = 'Automatic'
+        for _, o in ipairs(PARAM_CONTROL_OPTS) do if o[1] == pm.kind then cur = o[2] end end
+        if ig.BeginCombo(ctx, '##ckind', cur) then
+          for _, o in ipairs(PARAM_CONTROL_OPTS) do
+            if ig.Selectable(ctx, o[2], o[1] == pm.kind) then pm.kind = o[1]; perf_save('Change a control') end
+          end
+          ig.EndCombo(ctx)
+        end
+
+        -- what is shown, and how
+        local rv, v = ig.Checkbox(ctx, 'Show the name', pm.show_name == true)
+        if rv then pm.show_name = v; perf_save('Change a control') end
+        rv, v = ig.Checkbox(ctx, 'Show the value', pm.show_value == true)
+        if rv then pm.show_value = v; perf_save('Change a control') end
+        rv, v = ig.Checkbox(ctx, 'Frame', pm.frame == true)
+        if rv then pm.frame = v; perf_save('Change a control') end
+        rv, v = ig.Checkbox(ctx, 'Color of the rack', pm.color == nil)
+        if rv then
+          if v then pm.color = nil else pm.color = 0x6FB4FF end
+          perf_save('Change a control')
+        end
+        if pm.color then
+          ig.SameLine(ctx)
+          local rvk, col = ig.ColorEdit3(ctx, '##ccol', pm.color, ig.ColorEditFlags_NoInputs())
+          if rvk then pm.color = col; perf_save('Change a control') end
+        end
+        ig.TextDisabled(ctx, 'A 1 x 1 control shows no text.')
       end
     end
     ig.End(ctx)

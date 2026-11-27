@@ -308,7 +308,7 @@ function draw_tree(P, D, o)
           local toggle = sp.arrow and mx >= ax - 3 and mx <= ax + aw + 3
           if toggle or (sp.arrow and not sp.sel) then
             sp.on_toggle()
-          elseif cx and mx >= cx - 3 and mx <= cx + box + 3 then
+          elseif cx and not sp.nobox and mx >= cx - 3 and mx <= cx + box + 3 then
             sp.on_check()
           elseif sp.sel then
             click(sp.sel, has_mod('shift'), has_mod('ctrl'))
@@ -323,7 +323,18 @@ function draw_tree(P, D, o)
             ig.DrawList_AddTriangleFilled(dl, ax + 2, midy - 4.5, ax + 2, midy + 4.5, ax + aw, midy, TXT)
           end
         end
-        if cx then draw_check(dl, cx, midy - box / 2, box, TXT, sp.on, sp.part) end
+        if cx and not sp.nobox then draw_check(dl, cx, midy - box / 2, box, TXT, sp.on, sp.part) end
+        if cx and sp.nobox then
+          -- no tick boxes here: each element is tied to the dotted line of its branch by a short horizontal line
+          -- (an FX to its rack's, a parameter or a group to the branch it is in)
+          local depth = sp.depth or 0
+          local px = depth == 0 and (L + aw / 2) or (cxof(depth - 1) - aw / 2 - 4)
+          local ex = sp.arrow and (ax - 2) or (tx - 4)
+          if sp.arrow and depth == 0 then ex = ax - 2 end
+          if ex > px then
+            for xx = px, ex, 4 do ig.DrawList_AddRectFilled(dl, xx, midy - 0.5, math.min(xx + 1.5, ex), midy + 1, guide_col) end
+          end
+        end
         local rcol = sp.right and (ix + iw * 0.5)           -- the kind and value column: the same place on every line
         local pushed = sp.font and push_bold(sp.font, sp.size)
         local th = ig.GetTextLineHeight(ctx)
@@ -369,7 +380,7 @@ function draw_tree(P, D, o)
             param_row_color(rack_col, { col = type(kept) == 'table' and kept.col or nil, pname = nm }), dark)
           -- (rack_col here is the color of the FX the parameter is in)
         end
-        draw_row({ id = key, sel = key, depth = depth, h = h_par, check = not o.single, on = inn, col = col,
+        draw_row({ id = key, sel = key, depth = depth, h = h_par, check = true, nobox = o.single, on = inn, col = col,
           name = label .. (nick and (' (' .. nick .. ')') or '') .. (hid and '  (hidden)' or ''),
           tip = label ~= nm and nm or nil,
           right = function()
@@ -407,7 +418,7 @@ function draw_tree(P, D, o)
         local g_have = count_have(fx, nd.ps)
         draw_row({ id = gkey, sel = (not o.single) and gkey or nil, depth = depth, h = h_grp, font = sect_font, size = SECT_FONT_SIZE,
           col = param_name_color(param_row_color(rack_col, { pname = nd.label }), dark),
-          arrow = true, open = opened, check = not o.single, on = g_have == #nd.ps, part = g_have > 0, name = nd.label,
+          arrow = true, open = opened, check = true, nobox = o.single, on = g_have == #nd.ps, part = g_have > 0, name = nd.label,
           count = (not o.single) and (('%d of %d '):format(g_have, #nd.ps) .. o.in_label) or nil,
           on_toggle = function() P.open[gkey] = not opened end,
           -- the check box: every parameter of the branch in or out
@@ -455,7 +466,7 @@ function draw_tree(P, D, o)
             draw_row({ id = pkey, sel = (not o.single) and pkey or nil, depth = 0, h = h_grp, font = sect_font, size = SECT_FONT_SIZE,
               col = param_name_color(fcol, dark),
               menu = (not o.single) and function() if ig.MenuItem(ctx, 'Color...') then fx_open_picker(fx.tr, fx.guid, fx.name) end end or nil,
-              arrow = true, open = opened, check = not o.single, on = n_have == fx.nvis and n_have > 0, part = n_have > 0,
+              arrow = true, open = opened, check = true, nobox = o.single, on = n_have == fx.nvis and n_have > 0, part = n_have > 0,
               name = pname, type = ptype, count = (not o.single) and (('%d of %d '):format(n_have, fx.nvis) .. o.in_label) or nil,
               on_toggle = function() P.open[fkey] = not opened end,
               -- the check box: every parameter of the FX in or out

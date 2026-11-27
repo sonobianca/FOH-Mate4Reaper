@@ -10,7 +10,7 @@
 
 CTL_LIB = {
   { group = 'Controls', items = {
-    { type = 'encoder', name = 'Encoder',           cw = 2, ch = 2 },
+    { type = 'encoder', name = 'Single Control',     cw = 2, ch = 2 },   -- (the control follows the parameter: encoder, pan, drop-down, toggle...)
     { type = 'hslider', name = 'Horizontal slider', cw = 4, ch = 1 },
     { type = 'vslider', name = 'Vertical slider',   cw = 1, ch = 4 },
     { type = 'button',  name = 'Button',            cw = 2, ch = 1 },
@@ -31,6 +31,7 @@ CTL_TYPES = {}
 for _, g in ipairs(CTL_LIB) do for _, it in ipairs(g.items) do CTL_TYPES[it.type] = it end end
 
 PERF_CTLS = {}      -- the controls placed on the panel (saved with the project)
+PERF_FORCE_OK = { [''] = true, knob = true, band = true, pan = true, qband = true, steps = true, toggle = true, list = true }
 PERF_SEQ  = 0       -- the last identifier given: every control gets its own, never reused
 PERF_PROJ = nil     -- the project they were read from (and PERF_CNT: its state count then)
 PERF_CNT, PERF_RAW = nil, nil
@@ -52,9 +53,15 @@ function ctl_thumb(dl, kind, x, y, s, ink)
   local dim = (ink & 0xFFFFFF00) | 0x70
   local m = s * 0.12
   local cx, cy = x + s / 2, y + s / 2
-  if kind == 'encoder' then
-    ig.DrawList_AddCircle(dl, cx, cy, s * 0.36, ink, 0, 2)
-    ig.DrawList_AddLine(dl, cx, cy, cx + s * 0.18, cy - s * 0.24, ink, 2)
+  if kind == 'encoder' then          -- a control that can be several things: an encoder, a toggle, a drop-down, a bar
+    ig.DrawList_AddCircle(dl, x + s * 0.34, y + s * 0.4, s * 0.24, ink, 0, 2)
+    ig.DrawList_AddLine(dl, x + s * 0.34, y + s * 0.4, x + s * 0.43, y + s * 0.26, ink, 2)
+    ig.DrawList_AddCircle(dl, x + s * 0.78, y + s * 0.24, s * 0.11, ink, 0, 1.5)
+    ig.DrawList_AddCircleFilled(dl, x + s * 0.78, y + s * 0.24, s * 0.05, ink, 0)
+    ig.DrawList_AddCircle(dl, x + s * 0.78, y + s * 0.58, s * 0.11, dim, 0, 1.5)
+    ig.DrawList_AddTriangleFilled(dl, x + s * 0.72, y + s * 0.55, x + s * 0.84, y + s * 0.55, x + s * 0.78, y + s * 0.63, ink)
+    ig.DrawList_AddLine(dl, x + m, y + s * 0.88, x + s - m, y + s * 0.88, dim, 3)
+    ig.DrawList_AddRectFilled(dl, x + s * 0.4, y + s * 0.82, x + s * 0.5, y + s * 0.94, ink, 2)
   elseif kind == 'hslider' then
     ig.DrawList_AddLine(dl, x + m, cy, x + s - m, cy, dim, 3)
     ig.DrawList_AddRectFilled(dl, cx - s * 0.08, cy - s * 0.2, cx + s * 0.08, cy + s * 0.2, ink, 2)
@@ -103,20 +110,44 @@ function perf_proj_cfg()
   return table.concat(t, ';')
 end
 
+-- Everything done in design mode can be undone: a change notes its undo point (label), written once the mouse
+-- button is up (a drag or a run of changes is one point), at the end of the frame (draw_perf_lib)
+PERF_UNDO = nil
+function perf_undo_mark(label) PERF_UNDO = label end
+function perf_undo_commit()
+  if PERF_UNDO and not ig.IsMouseDown(ctx, 0) then
+    reaper.Undo_OnStateChangeEx2(0, PERF_UNDO, -1, -1)
+    PERF_UNDO = nil
+  end
+end
+
 function perf_save_cfg()
   local str = perf_proj_cfg()
   reaper.SetProjExtState(0, EXT_SECTION, 'perf_cfg', str)
   PERF_RAW = nil                       -- (read the whole thing again next time: cheap, and always right)
   PERF_CFG_SAVED = str
+  perf_undo_mark('Performance panel settings')
 end
 
-function perf_save()
+-- the escape for a text kept in a comma-separated line
+function perf_esc(t) return ((t or ''):gsub('[%%,\n\r]', function(ch) return ('%%%02X'):format(ch:byte()) end)) end
+function perf_unesc(t) return ((t or ''):gsub('%%(%x%x)', function(h) return string.char(tonumber(h, 16)) end)) end
+
+-- what a new control starts with: its label, and the options every control has (name and value shown, no frame,
+-- the rack's color)
+function perf_new_params(label)
+  return { label = label, show_name = true, show_value = true, frame = false }
+end
+
+function perf_save(label)
   local lines = {}
   for _, c in ipairs(PERF_CTLS) do
     -- after the page: the parameter it is linked to (rack track guid, FX guid, index, name), when it has one
     local pm = c.params
-    local link = pm.tr and (',%s,%s,%d,%s'):format(pm.tr, pm.fx, pm.idx, (pm.pname:gsub('[%%,\n\r]', function(ch) return ('%%%02X'):format(ch:byte()) end)))
-                 or ',,,,'
+    local link = pm.tr and (',%s,%s,%d,%s'):format(pm.tr, pm.fx, pm.idx, perf_esc(pm.pname)) or ',,,,'
+    -- then: the control it is forced to be ('' automatic), the caption, the options (n name, v value, F frame) and the color
+    link = link .. (',%s,%s,%s%s%s,%s'):format(pm.kind or '', perf_esc(pm.caption), pm.show_name and 'n' or '',
+                    pm.show_value and 'v' or '', pm.frame and 'F' or '', pm.color and ('%06X'):format(pm.color) or '')
     if c.type == 'line' then          -- a line: its two ends (grid points) take the place of the size
       lines[#lines + 1] = ('%s,%s,%d,%d,%d,%d,%s%s'):format(c.id, c.type, c.col, c.row, c.x2, c.y2, c.page, link)
     else
@@ -129,6 +160,7 @@ function perf_save()
   reaper.SetProjExtState(0, EXT_SECTION, 'perf_controls', table.concat(lines, '\n'))
   reaper.SetProjExtState(0, EXT_SECTION, 'perf_seq', tostring(PERF_SEQ))
   PERF_RAW = nil
+  perf_undo_mark(label or 'Performance panel')
 end
 
 -- read again when the project changes (a project tab, a new, closed or opened project, an undo): it is the
@@ -173,12 +205,19 @@ function perf_load_if_needed()
     if id and CTL_TYPES[kind] and tonumber(f[3]) and tonumber(f[4]) and tonumber(f[5]) and tonumber(f[6]) then
       -- (controls saved before there were pages go on the first page)
       local c = { id = id, type = kind, col = tonumber(f[3]), row = tonumber(f[4]), cw = tonumber(f[5]), ch = tonumber(f[6]),
-                  page = perf_page(f[7]) and f[7] or PERF_PAGES[1].id, params = { label = CTL_TYPES[kind].name } }
+                  page = perf_page(f[7]) and f[7] or PERF_PAGES[1].id, params = perf_new_params(CTL_TYPES[kind].name) }
       if kind == 'line' then c.x2, c.y2, c.cw, c.ch = c.cw, c.ch, nil, nil end
       if f[8] and f[8] ~= '' and f[9] and f[9] ~= '' and tonumber(f[10]) then      -- the parameter it is linked to
         c.params.tr, c.params.fx, c.params.idx = f[8], f[9], tonumber(f[10])
-        c.params.pname = (f[11] or ''):gsub('%%(%x%x)', function(h) return string.char(tonumber(h, 16)) end)
+        c.params.pname = perf_unesc(f[11])
       end
+      local pm = c.params
+      if PERF_FORCE_OK[f[12] or ''] and f[12] ~= '' then pm.kind = f[12] end
+      if f[13] and f[13] ~= '' then pm.caption = perf_unesc(f[13]) end
+      if f[14] then                                -- (saved before these options existed: they keep their start values)
+        pm.show_name, pm.show_value, pm.frame = f[14]:find('n') ~= nil, f[14]:find('v') ~= nil, f[14]:find('F') ~= nil
+      end
+      if f[15] and f[15] ~= '' then pm.color = tonumber(f[15], 16) end
       PERF_CTLS[#PERF_CTLS + 1] = c
     end
   end
@@ -190,11 +229,11 @@ function perf_add_control(kind, col, row)
   local def = CTL_TYPES[kind]
   PERF_SEQ = PERF_SEQ + 1
   local c = { id = 'c' .. PERF_SEQ, type = kind, col = col, row = row, cw = def.cw, ch = def.ch,
-              page = PERF_PAGE_ID, params = { label = def.name } }
+              page = PERF_PAGE_ID, params = perf_new_params(def.name) }
   if kind == 'line' then c.x2, c.y2, c.cw, c.ch = col + def.cw, row, nil, nil end
   PERF_CTLS[#PERF_CTLS + 1] = c
   PERF_SEL = c.id
-  perf_save()
+  perf_save('Add a control')
 end
 
 ---------------------------------------------------------------- design mode
@@ -428,24 +467,39 @@ function perf_track(guid)
   return PERF_TRMAP[guid]
 end
 
--- the encoder control: the linked parameter's control as in a quick access row (draw_param_ctl), its value under it,
--- its name at the bottom, in the colors of the parameter's rack. Not linked yet, or the FX is gone: the control at
--- rest, dim. In design mode it only shows (no mouse: the panel selects and moves it).
-function perf_encoder(c, dl, x, y, w, h, ink, design, frame_col, selected)
+-- The "single control": the linked parameter's control as in a quick access row (draw_param_ctl: an encoder, a
+-- pan, a drop-down, a toggle... as the parameter or the inspector says), with its value and its name (or the
+-- caption) under it, each of them optional. No frame unless asked for. Colored as the parameter's rack (or the FX's
+-- own color), or by the color given in the inspector. Not linked yet, or the FX is gone: the control at rest, dim.
+-- In design mode it is drawn as it is, but only drawn (no mouse: the panel selects and moves it). A 1 x 1 control
+-- has no text.
+function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local pm = c.params
   local tr = pm.tr and perf_track(pm.tr)
   local fxi = tr and fx_guid_map(tr)[pm.fx]
-  local r = tr and fxi and { guid = pm.fx, idx = pm.idx, pname = pm.pname }
+  local r = tr and fxi and { guid = pm.fx, idx = pm.idx, pname = pm.pname, force = pm.kind }
   local mm = r and param_row_memo(tr, r, fxi)
   local live = mm and not mm.missing
-  local rc = rack_colors(live and param_row_color(fx_color(tr, pm.fx, track_color(tr)), r) or 0x808080FF, false)
-  ig.DrawList_AddRectFilled(dl, x, y, x + w, y + h, live and rc.bg or ((ink & 0xFFFFFF00) | 0x18), 6)
-  ig.DrawList_AddRect(dl, x, y, x + w, y + h, selected and frame_col or (live and rc.border or ((ink & 0xFFFFFF00) | 0x60)), 6, 0, selected and 2 or 1)
+  local base = pm.color and (((pm.color << 8) | 0xFF)) or (live and param_row_color(fx_color(tr, pm.fx, track_color(tr)), r)) or 0x808080FF
+  local rc = rack_colors(base, false)
+  local grey = (ink & 0xFFFFFF00)
+  if pm.frame then
+    ig.DrawList_AddRectFilled(dl, x, y, x + w, y + h, (live or pm.color) and rc.bg or (grey | 0x18), 6)
+    ig.DrawList_AddRect(dl, x, y, x + w, y + h, (live or pm.color) and rc.border or (grey | 0x60), 6, 0, 1)
+  end
+  if selected then ig.DrawList_AddRect(dl, x, y, x + w, y + h, sel_col, 6, 0, 2) end
   local lh = ig.GetTextLineHeight(ctx)
-  local kr = math.max(8, math.min((w - 12) / 2, (h - 14 - 2 * lh) / 2))
-  local kcx, kcy = x + w / 2, y + 6 + kr
-  local f = math.max(0.5, kr / 20)
-  local inkc = live and rc.ink or ink
+  local tiny = c.cw == 1 and c.ch == 1
+  local caption = (pm.caption and pm.caption ~= '') and pm.caption or (live and pm.pname or (pm.tr and 'Parameter missing' or 'No parameter'))
+  local show_name = pm.show_name and not tiny
+  local show_value = pm.show_value and not tiny and live
+  local rows = (show_name and 1 or 0) + (show_value and 1 or 0)
+  local text_h = rows * lh + (rows > 0 and 6 or 0)
+  -- the control sits in what is left above the text, smaller than its area so the marks and arcs around it fit
+  local half = math.min(w - 8, h - text_h - 8) / 2
+  local kr = math.max(6, half / 1.4)
+  local kcx, kcy = x + w / 2, y + 4 + (h - text_h - 8) / 2 + (rows > 0 and 0 or 0)
+  local f = math.max(0.4, kr / 20)
   local norm, vtxt, kind = 0, '', nil
   if live then
     norm = reaper.TrackFX_GetParamNormalized(tr, fxi, pm.idx)
@@ -456,21 +510,23 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, frame_col, selected)
     vtxt = mm.vtxt or ''
     kind = param_kind(tr, fxi, r)
   end
-  local cl = { body = live and rc.sec_bg or ((ink & 0xFFFFFF00) | 0x20), col = live and rc.border or ((ink & 0xFFFFFF00) | 0x80),
-               ptr = live and T.dots or T.dim }
-  if live and not design then
-    local newv = draw_param_ctl('pc' .. c.id, tr, fxi, r, kind, kind.kind, mm, norm, kcx, kcy, kr, f, cl, 'perfpanel')
+  local on = live or pm.color
+  local cl = { body = on and rc.sec_bg or (grey | 0x20), col = on and rc.border or (grey | 0x80), ptr = live and T.dots or T.dim }
+  if live then
+    local newv = draw_param_ctl('pc' .. c.id, tr, fxi, r, kind, kind.kind, mm, norm, kcx, kcy, kr, f, cl, 'perfpanel', design)
     if newv then reaper.TrackFX_SetParamNormalized(tr, fxi, pm.idx, newv) end
   else
-    draw_encoder('pc' .. c.id, kcx, kcy, kr, live and norm or 0,
-                 { body = cl.body, col = cl.col, ptr = cl.ptr, s = f, static = true })
+    draw_encoder('pc' .. c.id, kcx, kcy, kr, 0, { body = cl.body, col = cl.col, ptr = cl.ptr, s = f, static = true })
   end
-  local name = live and pm.pname or (pm.tr and 'Parameter missing' or 'No parameter')
-  local nw = ig.CalcTextSize(ctx, fit_text(name, w - 8))
-  ig.DrawList_AddText(dl, x + (w - nw) / 2, y + h - lh - 4, live and inkc or ((ink & 0xFFFFFF00) | 0x90), fit_text(name, w - 8))
-  if live then
+  local ty = y + h - text_h - 1 + 3
+  if show_value then
     local vt = fit_text(vtxt, w - 8)
-    ig.DrawList_AddText(dl, x + (w - ig.CalcTextSize(ctx, vt)) / 2, y + h - 2 * lh - 6, (inkc & 0xFFFFFF00) | 0xC0, vt)
+    ig.DrawList_AddText(dl, x + (w - ig.CalcTextSize(ctx, vt)) / 2, ty, (ink & 0xFFFFFF00) | 0xC0, vt)
+    ty = ty + lh
+  end
+  if show_name then
+    local nm = fit_text(caption, w - 8)
+    ig.DrawList_AddText(dl, x + (w - ig.CalcTextSize(ctx, nm)) / 2, ty, live and ink or (grey | 0x90), nm)
   end
 end
 
@@ -478,7 +534,7 @@ end
 function perf_assign(c, t)
   local pm = c.params
   pm.tr, pm.fx, pm.idx, pm.pname = reaper.GetTrackGUID(t.tr), t.guid, t.idx, t.name
-  perf_save()
+  perf_save('Link a control to a parameter')
 end
 
 ---------------------------------------------------------------- the panel
@@ -538,6 +594,7 @@ function draw_perf_panel(w, h, M)
 
       -- the area under everything: right-click for the panel menu; in design mode the mouse also selects and resizes
       ig.SetCursorScreenPos(ctx, gx, gy)
+      if ig.SetNextItemAllowOverlap then ig.SetNextItemAllowOverlap(ctx) end     -- (the controls above it get the mouse)
       ig.InvisibleButton(ctx, 'perf_bg', gw, gh)
       local over = ig.IsItemHovered(ctx)
       local g = PERF_GRID
@@ -550,7 +607,7 @@ function draw_perf_panel(w, h, M)
             perf_resize(sel, PERF_RS.h, g, mx, my)
           else
             PERF_RS = nil
-            perf_save()
+            perf_save('Resize a control')
           end
         elseif PERF_MV then                                       -- a control is being dragged: it moves on the grid
           if sel and ig.IsMouseDown(ctx, 0) then
@@ -560,7 +617,7 @@ function draw_perf_panel(w, h, M)
               perf_move(sel, PERF_MV, g, mx, my)
             end
           else
-            if PERF_MV.moving then perf_save() end
+            if PERF_MV.moving then perf_save('Move a control') end
             PERF_MV = nil
           end
         elseif over and ig.IsMouseDoubleClicked(ctx, 0) and perf_find(perf_hit(g, mx, my)) then
@@ -636,7 +693,7 @@ function draw_perf_panel(w, h, M)
               ig.DrawList_AddRect(pdl, cx + 2, cy + 2, cx + cw - 2, cy + chh - 2, col, 4, 0, selected and 2 or 1)
             end
             if c.type == 'encoder' then
-              perf_encoder(c, pdl, cx + 2, cy + 2, cw - 4, chh - 4, ink, S.design, col, selected)
+              perf_encoder(c, pdl, cx + 2, cy + 2, cw - 4, chh - 4, ink, S.design, T.glow, selected)
             else
               local ts = math.min(cw, chh, cs * 1.2) - 8
               ctl_thumb(pdl, c.type, cx + (cw - ts) / 2, cy + (chh - ts) / 2, ts, ink)
@@ -661,7 +718,7 @@ function draw_perf_panel(w, h, M)
           later[#later + 1] = function()
             for i, k in ipairs(PERF_CTLS) do if k.id == id then table.remove(PERF_CTLS, i); break end end
             if PERF_SEL == id then PERF_SEL = nil end
-            perf_save()
+            perf_save('Remove a control')
           end
         end
         ig.EndPopup(ctx)
@@ -729,7 +786,7 @@ function draw_perf_panel(w, h, M)
           if act then PERF_TE.was = true end
           if ig.IsItemDeactivatedAfterEdit(ctx) then
             local nm = PERF_TE.text:gsub('[\r\n]', ' '):match('^%s*(.-)%s*$')
-            if nm ~= '' then pg.name = nm; perf_save() end
+            if nm ~= '' then pg.name = nm; perf_save('Rename a page') end
           end
           if PERF_TE.was and not act then PERF_TE = nil end
         else
@@ -782,7 +839,7 @@ function draw_perf_panel(w, h, M)
           if PERF_TD.moving and PERF_TD.to and PERF_TD.to ~= from then
             local pg = table.remove(PERF_PAGES, from)
             table.insert(PERF_PAGES, PERF_TD.to, pg)
-            perf_save()
+            perf_save('Reorder the pages')
           end
           PERF_TD = nil
         end
@@ -809,7 +866,7 @@ function draw_perf_panel(w, h, M)
         local pg = { id = 'p' .. (n + 1), name = nm }
         PERF_PAGES[#PERF_PAGES + 1] = pg
         PERF_PAGE_ID, PERF_SEL, PERF_RS, PERF_MV = pg.id, nil, nil, nil
-        perf_save()
+        perf_save('Add a page')
       end
       if ok or cancel then PERF_NP = nil; ig.CloseCurrentPopup(ctx) end
       ig.EndPopup(ctx)
@@ -828,6 +885,7 @@ end
 ---------------------------------------------------------------- the controls library (a window)
 
 function draw_perf_lib()
+  perf_undo_commit()                          -- the undo point of what was done last frame
   perf_load_if_needed()                        -- the open project's controls and panel look (Settings shows them too)
   -- design mode is for Edit mode, in the Performance view only
   if S.design and (is_locked() or S.view ~= 'perf') then perf_set_design(false) end
