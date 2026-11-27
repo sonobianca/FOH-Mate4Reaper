@@ -256,8 +256,8 @@ end
 -- (draw_encoder): body, col, ptr, s, style ('line', 'pan', 'band'), steps, marks, def, range, joins, pos, travel,
 -- hand, jump, dot, show, narrow, static. The minimum is at the left (horizontal) or the bottom (vertical). On the
 -- track side away from the default mark: the min / max / step / extra marks, then the limits as brackets that reach
--- out along the track; the default mark (yellow) points at the track from the other side; the pink dot, where the
--- control itself is turned to when it can differ from the value, sits on the edge of the track. A pan fills from
+-- out along the track; the default mark (yellow) points at the track from the other side. The handle is where the
+-- control is turned to; the pink dot on the edge of the track is the value, shown when the two can differ. A pan fills from
 -- the center; a width band is a bar growing from the center on both sides.
 -- Returns the new position 0..1 when the user changed it.
 function draw_slider(id, sl, norm, o)
@@ -393,18 +393,22 @@ function draw_slider(id, sl, norm, o)
     ig.DrawList_AddRectFilled(dl, tx - hx, ty - hy, tx + hx, ty + hy, o.ptr, 2 * s)
     ig.DrawList_AddRect(dl, tx - hx, ty - hy, tx + hx, ty + hy, hover and mix(o.col, WHITE, 0.3) or o.col, 2 * s, 0, 1.2 * s)
   end
+  -- The handle is where the control itself is turned to; the fill and the pink dot show the value. They are the
+  -- same place until a curve, Limit only values or gaps that are not skipped (o.dot) set them apart, or until the
+  -- parameter is moved from outside the limits: then the handle stays at the control and the pink dot shows where
+  -- the value really is.
+  local hp = (o.dot and cpos) or v
   if o.style == 'pan' then
     fill(0.5, v)
-    thumb(v)
+    thumb(hp)
   elseif o.style == 'band' then
-    local h = bhalf(v)
+    local h, hh = bhalf(v), bhalf(hp)
     fill(0.5 - h, 0.5 + h)
-    thumb(0.5 - h); thumb(0.5 + h)
+    thumb(0.5 - hh); thumb(0.5 + hh)
   else
     fill(0, v)
-    thumb(v)
+    thumb(hp)
   end
-  -- the pink dot, where the control is turned to when that can differ from the value
   if o.dot and cpos then
     local function dot(t)
       local px, py = P(t, gh)
@@ -416,9 +420,9 @@ function draw_slider(id, sl, norm, o)
       end
     end
     if o.style == 'band' then
-      local h = bhalf(cpos); dot(0.5 - h); dot(0.5 + h)
+      local h = bhalf(v); dot(0.5 - h); dot(0.5 + h)
     else
-      dot(cpos)
+      dot(v)
     end
   end
   return changed
