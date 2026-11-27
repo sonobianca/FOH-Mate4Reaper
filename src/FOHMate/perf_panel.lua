@@ -188,6 +188,8 @@ function perf_new_params(label, kind)
   local pm = { label = label, show_name = true, show_value = true, frame = false, vertical = false }
   if kind == 'label' then       -- a label: one line of text, left, in the middle, the panel's ink and the usual size
     pm.text, pm.multi, pm.ha, pm.va = 'Label', false, 0, 1
+  elseif kind == 'line' then    -- a line: solid, 3 px, a round dot at each end, the panel's ink
+    pm.end1, pm.end2, pm.pattern, pm.thick = 'circle', 'circle', 'solid', 3
   elseif kind == 'frame' then   -- a frame: no title; when it has one, it is at the top, outside, left, no box
     pm.title, pm.title_bottom, pm.title_ha, pm.title_box, pm.title_in = '', false, 0, false, false
   elseif kind == 'valuebox' then   -- a value box: read only (double-click to type a value when it is editable)
@@ -200,7 +202,7 @@ function perf_new_params(label, kind)
 end
 
 -- what only some kinds of control keep, as k=v pairs (values: s text, n number, b yes / no)
-PERF_EXTRA = { label = { 'text', 'multi', 'ha', 'va', 'size', 'font' }, frame = { 'title', 'title_bottom', 'title_ha', 'title_box', 'title_in' }, valuebox = { 'editable' } }
+PERF_EXTRA = { label = { 'text', 'multi', 'ha', 'va', 'size', 'font' }, frame = { 'title', 'title_bottom', 'title_ha', 'title_box', 'title_in' }, valuebox = { 'editable' }, line = { 'end1', 'end2', 'pattern', 'thick' } }
 function perf_xesc(t) return ((t or ''):gsub('[%%,;=\n\r]', function(ch) return ('%%%02X'):format(ch:byte()) end)) end
 function perf_extra_encode(c)
   local keys, out = PERF_EXTRA[c.type], {}
@@ -894,6 +896,74 @@ function perf_label(c, dl, x, y, w, h, ink, design, sel_col, selected)
   if pushed then ig.PopFont(ctx) end
 end
 
+-- the shapes a line's end can have, and its patterns (the inspector's choices)
+PERF_ENDS = { { 'none', 'None' }, { 'circle', 'Circle' }, { 'square', 'Square' }, { 'diamond', 'Diamond' },
+              { 'arrow', 'Arrow head' }, { 'bar', 'Bar' } }
+PERF_PATTERNS = { { 'solid', 'Solid' }, { 'dashed', 'Dashed' }, { 'dotted', 'Dotted' }, { 'double', 'Double' } }
+
+-- a shape at the end P (px, py) of a line; (ux, uy) is the direction pointing out of the line there
+function perf_line_end(dl, shape, px, py, ux, uy, t, col)
+  local nx, ny = -uy, ux
+  local r = math.max(3.5, t * 1.2)
+  if shape == 'circle' then
+    ig.DrawList_AddCircleFilled(dl, px, py, r, col, 0)
+  elseif shape == 'square' then
+    ig.DrawList_AddQuadFilled(dl, px + (ux + nx) * r, py + (uy + ny) * r, px + (ux - nx) * r, py + (uy - ny) * r,
+                              px - (ux + nx) * r, py - (uy + ny) * r, px - (ux - nx) * r, py - (uy - ny) * r, col)
+  elseif shape == 'diamond' then
+    r = r * 1.4
+    ig.DrawList_AddQuadFilled(dl, px + ux * r, py + uy * r, px + nx * r, py + ny * r,
+                              px - ux * r, py - uy * r, px - nx * r, py - ny * r, col)
+  elseif shape == 'arrow' then
+    local L = math.max(10, t * 3.5)
+    local bx, by = px - ux * L, py - uy * L
+    ig.DrawList_AddTriangleFilled(dl, px + ux * t * 0.5, py + uy * t * 0.5, bx + nx * L * 0.5, by + ny * L * 0.5,
+                                  bx - nx * L * 0.5, by - ny * L * 0.5, col)
+  elseif shape == 'bar' then
+    r = r * 1.6
+    ig.DrawList_AddLine(dl, px + nx * r, py + ny * r, px - nx * r, py - ny * r, col, math.max(1, t))
+  end
+end
+
+-- A line between two grid points: thickness, color, pattern (solid, dashed, dotted, double) and a shape at each end.
+function perf_line(c, dl, g, ink, selected)
+  local pm = c.params
+  local x1, y1, x2, y2 = g.x + c.col * g.cs, g.y + c.row * g.cs, g.x + c.x2 * g.cs, g.y + c.y2 * g.cs
+  local col = selected and T.glow or (pm.color and ((pm.color << 8) | 0xFF) or ink)
+  local t = pm.thick or 3
+  local dx, dy = x2 - x1, y2 - y1
+  local len = math.sqrt(dx * dx + dy * dy)
+  if len < 0.5 then return end
+  local ux, uy = dx / len, dy / len
+  local nx, ny = -uy, ux
+  local pat = pm.pattern or 'solid'
+  if pat == 'dashed' then
+    local dash, gap = math.max(8, t * 4), math.max(5, t * 2.5)
+    local p = 0
+    while p < len do
+      local q = math.min(p + dash, len)
+      ig.DrawList_AddLine(dl, x1 + ux * p, y1 + uy * p, x1 + ux * q, y1 + uy * q, col, t)
+      p = p + dash + gap
+    end
+  elseif pat == 'dotted' then
+    local step = math.max(5, t * 2.4)
+    local p = 0
+    while p <= len + 0.01 do
+      ig.DrawList_AddCircleFilled(dl, x1 + ux * p, y1 + uy * p, math.max(1, t / 2), col, 0)
+      p = p + step
+    end
+  elseif pat == 'double' then
+    local off = t * 0.8 + 1.5
+    local th = math.max(1, t * 0.6)
+    ig.DrawList_AddLine(dl, x1 + nx * off, y1 + ny * off, x2 + nx * off, y2 + ny * off, col, th)
+    ig.DrawList_AddLine(dl, x1 - nx * off, y1 - ny * off, x2 - nx * off, y2 - ny * off, col, th)
+  else
+    ig.DrawList_AddLine(dl, x1, y1, x2, y2, col, t)
+  end
+  perf_line_end(dl, pm.end1 or 'circle', x1, y1, -ux, -uy, t, col)
+  perf_line_end(dl, pm.end2 or 'circle', x2, y2, ux, uy, t, col)
+end
+
 -- A frame: a container. Drawn under the other controls. Its title (when it has one) is at the top or the bottom, outside
 -- the frame or inside it, aligned left / center / right, with or without a box around it.
 -- perf_frame_title draws it (when dl is given) and returns its rectangle (the click area in design mode).
@@ -1179,10 +1249,7 @@ function draw_perf_panel(w, h, M)
           local selected = S.design and c.id == PERF_SEL
           local col = selected and T.glow or lit
           if c.type == 'line' then
-            local x1, y1, x2, y2 = gx + c.col * cs, gy + c.row * cs, gx + c.x2 * cs, gy + c.y2 * cs
-            ig.DrawList_AddLine(pdl, x1, y1, x2, y2, selected and T.glow or ink, 3)
-            ig.DrawList_AddCircleFilled(pdl, x1, y1, 3.5, selected and T.glow or ink, 0)
-            ig.DrawList_AddCircleFilled(pdl, x2, y2, 3.5, selected and T.glow or ink, 0)
+            perf_line(c, pdl, g, ink, selected)
           elseif c.type == 'frame' then
             perf_frame(c, pdl, g, ink, selected)
           else

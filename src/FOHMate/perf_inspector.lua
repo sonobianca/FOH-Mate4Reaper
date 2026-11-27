@@ -169,6 +169,42 @@ function perf_label_options(c)
   if rv then pm.frame = v; perf_save('Change a control') end
 end
 
+-- the options of a line: the shape at each end, the pattern, thickness and color
+function perf_line_options(c)
+  local pm = c.params
+  local function combo(caption, id, list, cur, key)
+    ig.AlignTextToFramePadding(ctx)
+    ig.Text(ctx, caption)
+    ig.SameLine(ctx)
+    ig.SetNextItemWidth(ctx, 140)
+    local nm = cur
+    for _, o in ipairs(list) do if o[1] == cur then nm = o[2] end end
+    if ig.BeginCombo(ctx, id, nm) then
+      for _, o in ipairs(list) do
+        if ig.Selectable(ctx, o[2], o[1] == cur) then pm[key] = o[1]; perf_save('Change a control') end
+      end
+      ig.EndCombo(ctx)
+    end
+  end
+  combo('Start', '##lend1', PERF_ENDS, pm.end1 or 'circle', 'end1')
+  combo('End', '##lend2', PERF_ENDS, pm.end2 or 'circle', 'end2')
+  combo('Pattern', '##lpat', PERF_PATTERNS, pm.pattern or 'solid', 'pattern')
+  ig.AlignTextToFramePadding(ctx)
+  ig.Text(ctx, 'Thickness')
+  ig.SameLine(ctx)
+  ig.SetNextItemWidth(ctx, 90)
+  local rv, th = ig.InputInt(ctx, '##lthick', pm.thick or 3, 1, 2)
+  if rv then pm.thick = clamp(th, 1, 20); perf_save('Change a control') end
+  field_unit('px')
+  local rvc, v = ig.Checkbox(ctx, 'Color (the panel\'s text color when off)', pm.color ~= nil)
+  if rvc then if v then pm.color = 0xFFFFFF else pm.color = nil end; perf_save('Change a control') end
+  if pm.color then
+    ig.SameLine(ctx)
+    local rvk, col = ig.ColorEdit3(ctx, '##lncol', pm.color, ig.ColorEditFlags_NoInputs())
+    if rvk then pm.color = col; perf_save('Change a control') end
+  end
+end
+
 -- the options of a frame: a title (none by default), at the top or the bottom
 function perf_frame_options(c)
   local pm = c.params
@@ -244,6 +280,8 @@ function draw_perf_cinsp()
         perf_label_options(c)
       elseif c.type == 'frame' then
         perf_frame_options(c)
+      elseif c.type == 'line' then
+        perf_line_options(c)
       elseif not perf_single(c) then
         ig.TextWrapped(ctx, 'This kind of control has no options yet.')
       else
