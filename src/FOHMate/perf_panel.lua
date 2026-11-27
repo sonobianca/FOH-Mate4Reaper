@@ -188,8 +188,8 @@ function perf_new_params(label, kind)
   local pm = { label = label, show_name = true, show_value = true, frame = false, vertical = false }
   if kind == 'label' then       -- a label: one line of text, left, in the middle, the panel's ink and the usual size
     pm.text, pm.multi, pm.ha, pm.va = 'Label', false, 0, 1
-  elseif kind == 'frame' then   -- a frame: no title; when it has one, it is at the top
-    pm.title, pm.title_bottom = '', false
+  elseif kind == 'frame' then   -- a frame: no title; when it has one, it is at the top, outside, left, no box
+    pm.title, pm.title_bottom, pm.title_ha, pm.title_box, pm.title_in = '', false, 0, false, false
   elseif kind == 'valuebox' then   -- a value box: read only (double-click to type a value when it is editable)
     pm.editable = false
   end
@@ -200,7 +200,7 @@ function perf_new_params(label, kind)
 end
 
 -- what only some kinds of control keep, as k=v pairs (values: s text, n number, b yes / no)
-PERF_EXTRA = { label = { 'text', 'multi', 'ha', 'va', 'size', 'font' }, frame = { 'title', 'title_bottom' }, valuebox = { 'editable' } }
+PERF_EXTRA = { label = { 'text', 'multi', 'ha', 'va', 'size', 'font' }, frame = { 'title', 'title_bottom', 'title_ha', 'title_box', 'title_in' }, valuebox = { 'editable' } }
 function perf_xesc(t) return ((t or ''):gsub('[%%,;=\n\r]', function(ch) return ('%%%02X'):format(ch:byte()) end)) end
 function perf_extra_encode(c)
   local keys, out = PERF_EXTRA[c.type], {}
@@ -602,9 +602,8 @@ function perf_hit(g, mx, my)
       local inner = mx > x1 + 6 and mx < x2 - 6 and my > y1 + 6 and my < y2 - 6
       local pt = c.params.title
       if pt and pt ~= '' then                           -- its title is a handle too
-        local band = ig.GetTextLineHeight(ctx) + 8
-        if mx >= x1 and mx <= x2 and ((not c.params.title_bottom and my >= y1 and my <= y1 + band)
-                                      or (c.params.title_bottom and my >= y2 - band and my <= y2)) then return c.id end
+        local bx1, by1, bx2, by2 = perf_frame_title(c.params, x1, y1, x2, y2)
+        if mx >= bx1 - 4 and mx <= bx2 + 4 and my >= by1 - 4 and my <= by2 + 4 then return c.id end
       end
       if outer and not inner then return c.id end
     end
@@ -895,19 +894,33 @@ function perf_label(c, dl, x, y, w, h, ink, design, sel_col, selected)
   if pushed then ig.PopFont(ctx) end
 end
 
--- A frame: a container. Drawn under the other controls. Its title (when it has one) is at the top or the bottom.
+-- A frame: a container. Drawn under the other controls. Its title (when it has one) is at the top or the bottom, outside
+-- the frame or inside it, aligned left / center / right, with or without a box around it.
+-- perf_frame_title draws it (when dl is given) and returns its rectangle (the click area in design mode).
+function perf_frame_title(pm, x1, y1, x2, y2, dl, ink, col)
+  local pushed = push_bold(name_font, NAME_FONT_SIZE * 0.75)
+  local lh = ig.GetTextLineHeight(ctx)
+  local pad = pm.title_box and 4 or 0
+  local t = fit_text(pm.title, x2 - x1 - 20 - 2 * pad)
+  local bw, bh = ig.CalcTextSize(ctx, t) + 2 * pad, lh + 2 * pad
+  local by
+  if pm.title_in then by = pm.title_bottom and (y2 - 5 - bh) or (y1 + 5)
+  else by = pm.title_bottom and (y2 + 3) or (y1 - 3 - bh) end
+  local bx = x1 + 10 + (x2 - x1 - 20 - bw) * ((pm.title_ha or 0) / 2)
+  if dl then
+    if pm.title_box then ig.DrawList_AddRect(dl, bx, by, bx + bw, by + bh, col, 3, 0, 1) end
+    ig.DrawList_AddText(dl, bx + pad, by + pad, ink, t)
+  end
+  if pushed then ig.PopFont(ctx) end
+  return bx, by, bx + bw, by + bh
+end
+
 function perf_frame(c, dl, g, ink, selected)
   local pm = c.params
   local x1, y1, x2, y2 = perf_bounds(c, g)
   local col = selected and T.glow or ((ink & 0xFFFFFF00) | 0x90)
   ig.DrawList_AddRect(dl, x1, y1, x2, y2, col, 4, 0, selected and 2 or 1.5)
-  if pm.title and pm.title ~= '' then
-    local pushed = push_bold(name_font, NAME_FONT_SIZE * 0.75)
-    local lh = ig.GetTextLineHeight(ctx)
-    local ty = pm.title_bottom and (y2 - 5 - lh) or (y1 + 5)
-    ig.DrawList_AddText(dl, x1 + 10, ty, ink, fit_text(pm.title, x2 - x1 - 20))
-    if pushed then ig.PopFont(ctx) end
-  end
+  if pm.title and pm.title ~= '' then perf_frame_title(pm, x1, y1, x2, y2, dl, ink, col) end
 end
 
 -- A value box: a box with a parameter's value and its name (the caption). Read only; when it is editable (inspector),
@@ -933,10 +946,10 @@ function perf_valuebox(c, dl, x, y, w, h, ink, design, sel_col, selected)
     end
     vtxt = cm.vtxt or ''
   end
-  local hov = live and not design and ig.IsWindowHovered(ctx) and mouse_in(x, y, x + w, y + h)
+  local hov = live and pm.editable and not design and ig.IsWindowHovered(ctx) and mouse_in(x, y, x + w, y + h)
   if hov and not cm.edit then
     row_hot_now, row_hot_col_now = pm.fx, base
-    hint_hovered(pm.editable and 'Double-click: type a value' or 'The value of a parameter')
+    hint_hovered('Double-click: type a value')
   end
   local line = live and rc.border or (grey | 0x80)
   if hov then line = mix(line, WHITE, 0.45) end

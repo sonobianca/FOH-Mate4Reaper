@@ -158,7 +158,7 @@ function perf_label_options(c)
     if ig.SmallButton(ctx, 'Default size') then pm.size = nil; perf_save('Change a control') end
   end
   if not new_font_api then ig.TextDisabled(ctx, 'The size needs a newer ReaImGui (0.10 or later).') end
-  rv, v = ig.Checkbox(ctx, 'Own color', pm.color ~= nil)
+  rv, v = ig.Checkbox(ctx, 'Color', pm.color ~= nil)
   if rv then if v then pm.color = 0xFFFFFF else pm.color = nil end; perf_save('Change a control') end
   if pm.color then
     ig.SameLine(ctx)
@@ -184,6 +184,18 @@ function perf_frame_options(c)
   if ig.RadioButton(ctx, 'Top##ftp', pm.title_bottom ~= true) then pm.title_bottom = false; perf_save('Change a control') end
   ig.SameLine(ctx)
   if ig.RadioButton(ctx, 'Bottom##ftp', pm.title_bottom == true) then pm.title_bottom = true; perf_save('Change a control') end
+  ig.Text(ctx, 'Title is')
+  ig.SameLine(ctx)
+  if ig.RadioButton(ctx, 'Outside##fti', pm.title_in ~= true) then pm.title_in = false; perf_save('Change a control') end
+  ig.SameLine(ctx)
+  if ig.RadioButton(ctx, 'Inside##fti', pm.title_in == true) then pm.title_in = true; perf_save('Change a control') end
+  ig.Text(ctx, 'Align')
+  for i, nm in ipairs({ 'Left', 'Center', 'Right' }) do
+    ig.SameLine(ctx)
+    if ig.RadioButton(ctx, nm .. '##fta', (pm.title_ha or 0) == i - 1) then pm.title_ha = i - 1; perf_save('Change a control') end
+  end
+  local rvb, vb = ig.Checkbox(ctx, 'Frame around the title', pm.title_box == true)
+  if rvb then pm.title_box = vb; perf_save('Change a control') end
   if not has and ig.EndDisabled then ig.EndDisabled(ctx) end
   local n = #perf_members(c)
   ig.TextDisabled(ctx, n == 0 and 'Controls dropped inside this frame belong to it: they move with it.'
