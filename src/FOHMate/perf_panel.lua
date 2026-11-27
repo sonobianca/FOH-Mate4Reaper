@@ -644,7 +644,7 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local inside = ig.IsWindowHovered(ctx) and mouse_in(x, y, x + w, y + h)
   if not design and inside and ig.IsMouseClicked(ctx, 0) then PERF_ACTIVE = c.id end       -- turning it: the glow stays
   if PERF_ACTIVE == c.id and not ig.IsMouseDown(ctx, 0) then PERF_ACTIVE = nil end
-  if live and not design and (PERF_ACTIVE == c.id or inside) then (ig.IsWindowHovered(ctx) and mouse_in(x, y, x + w, y + h))) then
+  if live and not design and (PERF_ACTIVE == c.id or inside) then
     local base = T.glow & 0xFFFFFF00
     for i = 1, 3 do
       local a = math.floor(170 * (1 - (i - 1) / 3) ^ 2)
