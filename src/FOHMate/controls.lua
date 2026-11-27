@@ -78,8 +78,8 @@ function draw_encoder(id, cx, cy, r, norm, o)
   local hover = false
   -- o.pos: where the control is turned to, when it can differ from the value (norm): the hand shows o.pos, the pink dot the value;
   -- o.travel: { lo, hi }, the ends it turns between; o.jump(c, prev): where it goes when turned from prev
-  -- to c (over a gap); o.hand(c): the hand for a place (drawn at once while it is turned); o.dot: a dot
-  -- on the ring shows o.pos
+  -- to c (over a gap); o.hand(c): the hand for a place (drawn at once while it is turned); o.dot: the hand
+  -- shows o.pos, and a dot on the ring shows the value
   local cpos = o.pos
   if not o.static then
     local R = r + 6 * s
