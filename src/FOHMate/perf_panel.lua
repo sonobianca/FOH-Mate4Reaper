@@ -36,7 +36,9 @@ PERF_PROJ = nil     -- the project they were read from (and PERF_CNT: its state 
 PERF_CNT, PERF_RAW = nil, nil
 PERF_DRAG = nil     -- the kind being dragged from the library (nil: none)
 PERF_DRAG_SEEN = -10
-PERF_SEL  = nil     -- the identifier of the selected control (design mode)
+PERF_SEL  = nil     -- the identifier of the selected control (design mode); with several selected, the last one picked
+PERF_MULTI = {}     -- every selected control: id -> true (PERF_SEL is one of them)
+PERF_SELSET = {}    -- the same, as worked out this frame by perf_selection()
 PERF_RS   = nil     -- a resize in progress: { h = the handle held }
 PERF_MV   = nil     -- a move in progress: { id, fx, fy (where it was grabbed, in cells), c0 (where it was) }
 PERF_MENU_ID = nil  -- the control the right-click menu is for
@@ -651,24 +653,50 @@ function perf_handle_cursor(h)
   return ig.MouseCursor_ResizeAll()
 end
 
--- a control dragged to the pointer: it keeps its size and moves on the grid, inside it
-function perf_move(c, mv, g, mx, my)
-  local dx, dy = cell_round((mx - g.x) / g.cs - mv.fx), cell_round((my - g.y) / g.cs - mv.fy)
-  local o = mv.c0
-  if c.type == 'line' then
-    local lx, hx = math.min(o.col, o.x2), math.max(o.col, o.x2)
-    local ly, hy = math.min(o.row, o.y2), math.max(o.row, o.y2)
-    dx, dy = clamp(dx, -lx, g.cols - hx), clamp(dy, -ly, g.rows - hy)
-    c.col, c.row, c.x2, c.y2 = o.col + dx, o.row + dy, o.x2 + dx, o.y2 + dy
-  else
-    c.col, c.row = clamp(o.col + dx, 0, g.cols - c.cw), clamp(o.row + dy, 0, g.rows - c.ch)
-    if mv.mem then                                     -- a frame: what it holds goes along
-      local ddx, ddy = c.col - o.col, c.row - o.row
-      for _, e in ipairs(mv.mem) do
-        e.m.col, e.m.row = e.col + ddx, e.row + ddy
-        if e.x2 then e.m.x2, e.m.y2 = e.x2 + ddx, e.y2 + ddy end
-      end
+-- The selected controls, as a list (in the order they were placed), and PERF_SELSET. Several can be selected (Cmd / Shift
+-- + click); PERF_SEL is the one picked last. Only controls of the page shown count.
+function perf_selection()
+  PERF_SELSET = {}
+  local out = {}
+  if not PERF_SEL then PERF_MULTI = {}; return out end
+  if not PERF_MULTI[PERF_SEL] then PERF_MULTI = { [PERF_SEL] = true } end
+  for _, c in ipairs(PERF_CTLS) do
+    if PERF_MULTI[c.id] and c.page == PERF_PAGE_ID then out[#out + 1] = c; PERF_SELSET[c.id] = true end
+  end
+  return out
+end
+
+-- what moves when the selection is dragged: every selected control and what the selected frames hold (once each)
+function perf_move_set(selection)
+  local mem, seen = {}, {}
+  local function add(m)
+    if not seen[m.id] then
+      seen[m.id] = true
+      mem[#mem + 1] = { m = m, col = m.col, row = m.row, x2 = m.x2, y2 = m.y2 }
     end
+  end
+  for _, c in ipairs(selection) do
+    add(c)
+    if c.type == 'frame' then for _, m in ipairs(perf_members(c)) do add(m) end end
+  end
+  return mem
+end
+
+-- the selection dragged to the pointer: everything keeps its size and its place relative to the others, and moves on the
+-- grid (as far as the one nearest an edge allows)
+function perf_move(mv, g, mx, my)
+  local dx, dy = cell_round((mx - g.x) / g.cs - mv.fx), cell_round((my - g.y) / g.cs - mv.fy)
+  local l, t, r, b = math.huge, math.huge, -math.huge, -math.huge
+  for _, e in ipairs(mv.mem) do
+    local el, et, er, eb
+    if e.x2 then el, er, et, eb = math.min(e.col, e.x2), math.max(e.col, e.x2), math.min(e.row, e.y2), math.max(e.row, e.y2)
+    else el, et, er, eb = e.col, e.row, e.col + e.m.cw, e.row + e.m.ch end
+    l, t, r, b = math.min(l, el), math.min(t, et), math.max(r, er), math.max(b, eb)
+  end
+  dx, dy = clamp(dx, -l, g.cols - r), clamp(dy, -t, g.rows - b)
+  for _, e in ipairs(mv.mem) do
+    e.m.col, e.m.row = e.col + dx, e.row + dy
+    if e.x2 then e.m.x2, e.m.y2 = e.x2 + dx, e.y2 + dy end
   end
 end
 
@@ -1158,70 +1186,105 @@ function draw_perf_panel(w, h, M)
       if alt then PERF_RS, PERF_MV = nil, nil end
       if S.design and not alt then
         local mx, my = ig.GetMousePos(ctx)
-        local sel = perf_find(PERF_SEL)
-        if PERF_RS then                                           -- a handle is held: the control follows the pointer
+        local selection = perf_selection()
+        local modk = has_mod('shift') or has_mod('ctrl')           -- Cmd / Shift: add to the selection, or take out of it
+        -- the handle of any selected control under the pointer
+        local function handle_under()
+          for _, c in ipairs(selection) do
+            if perf_visible(c, g) then
+              local hh = perf_handle_at(c, g, mx, my)
+              if hh then return c, hh end
+            end
+          end
+        end
+        if PERF_RS then                                           -- a handle is held: that control follows the pointer
           ig.SetMouseCursor(ctx, perf_handle_cursor(PERF_RS.h))
-          if sel and ig.IsMouseDown(ctx, 0) then
-            perf_resize(sel, PERF_RS.h, g, mx, my)
+          local rc = perf_find(PERF_RS.id)
+          if rc and ig.IsMouseDown(ctx, 0) then
+            perf_resize(rc, PERF_RS.h, g, mx, my)
           else
             PERF_RS = nil
-            if sel then
-              perf_update_owner(sel)
-              if sel.type == 'frame' then perf_revalidate(sel) end
+            if rc then
+              perf_update_owner(rc)
+              if rc.type == 'frame' then perf_revalidate(rc) end
             end
             perf_save('Resize a control')
           end
-        elseif PERF_MV then                                       -- a control is being dragged: it moves on the grid
-          if sel and ig.IsMouseDown(ctx, 0) then
+        elseif PERF_MV then                                       -- the selection is being dragged: it moves on the grid
+          if ig.IsMouseDown(ctx, 0) then
             if PERF_MV.moving or math.abs(mx - PERF_MV.mx) + math.abs(my - PERF_MV.my) > 3 then
               PERF_MV.moving = true
               ig.SetMouseCursor(ctx, ig.MouseCursor_ResizeAll())
-              perf_move(sel, PERF_MV, g, mx, my)
+              perf_move(PERF_MV, g, mx, my)
             end
           else
             if PERF_MV.moving then
-              if sel then perf_update_owner(sel) end
+              for _, c in ipairs(selection) do                    -- (what moved along inside a selected frame keeps its owner)
+                local inside = false
+                for _, f in ipairs(selection) do if f.type == 'frame' and perf_owned_by(c, f.id) then inside = true end end
+                if not inside then perf_update_owner(c) end
+              end
               perf_save('Move a control')
+            elseif PERF_MV.reduce and perf_find(PERF_MV.id) then   -- a click on one of several: it alone is selected
+              PERF_SEL, PERF_MULTI = PERF_MV.id, { [PERF_MV.id] = true }
             end
             PERF_MV = nil
           end
         elseif over and ig.IsMouseDoubleClicked(ctx, 0) and perf_find(perf_hit(g, mx, my)) then
           PERF_SEL = perf_hit(g, mx, my)                           -- double-click a control: its inspector
+          PERF_MULTI = { [PERF_SEL] = true }
           PERF_MV = nil
           perf_open_cinsp()
         elseif over and ig.IsMouseClicked(ctx, 0) then
-          local hh = sel and perf_handle_at(sel, g, mx, my)
+          local hc, hh = handle_under()
           if hh then
-            PERF_RS = { h = hh }
+            PERF_RS = { h = hh, id = hc.id }
           else
-            PERF_SEL = perf_hit(g, mx, my)                        -- (nothing there: unselected)
-            local c = perf_find(PERF_SEL)
-            if c then                                             -- dragging it moves it
-              local o = { col = c.col, row = c.row, x2 = c.x2, y2 = c.y2 }
-              PERF_MV = { id = c.id, mx = mx, my = my, c0 = o,
-                          fx = (mx - g.x) / g.cs, fy = (my - g.y) / g.cs }
-              if c.type == 'frame' then
-                PERF_MV.mem = {}
-                for _, m in ipairs(perf_members(c)) do
-                  PERF_MV.mem[#PERF_MV.mem + 1] = { m = m, col = m.col, row = m.row, x2 = m.x2, y2 = m.y2 }
+            local hit = perf_hit(g, mx, my)
+            local start, reduce = false, false
+            if modk then
+              if hit and PERF_SELSET[hit] then                    -- picked again: out of the selection
+                PERF_MULTI[hit] = nil
+                if PERF_SEL == hit then
+                  PERF_SEL = nil
+                  for _, c in ipairs(selection) do if c.id ~= hit then PERF_SEL = c.id end end
                 end
+              elseif hit then
+                PERF_MULTI[hit] = true; PERF_SEL = hit; start = true
               end
+            elseif hit then
+              if PERF_SELSET[hit] and #selection > 1 then         -- one of several: dragging moves them all
+                PERF_SEL, start, reduce = hit, true, true
+              else
+                PERF_SEL, PERF_MULTI, start = hit, { [hit] = true }, true
+              end
+            else
+              PERF_SEL, PERF_MULTI = nil, {}                      -- (nothing there: unselected)
+            end
+            if start then                                         -- dragging moves the selection
+              local now = perf_selection()
+              PERF_MV = { id = PERF_SEL, mx = mx, my = my, reduce = reduce, mem = perf_move_set(now),
+                          fx = (mx - g.x) / g.cs, fy = (my - g.y) / g.cs }
             end
           end
         elseif over and ig.IsMouseClicked(ctx, 1) then
           local id = perf_hit(g, mx, my)
-          if id then PERF_SEL, PERF_MENU_ID = id, id; ig.OpenPopup(ctx, 'perf_ctl_menu') else ig.OpenPopup(ctx, 'perf_menu') end
+          if id then
+            if not PERF_SELSET[id] then PERF_SEL, PERF_MULTI = id, { [id] = true } end
+            PERF_MENU_ID = id
+            ig.OpenPopup(ctx, 'perf_ctl_menu')
+          else ig.OpenPopup(ctx, 'perf_menu') end
         end
         if over and not PERF_RS and not PERF_MV then
           local id = perf_hit(g, mx, my)
           local c = perf_find(id)
-          local hh = sel and perf_handle_at(sel, g, mx, my)
+          local _, hh = handle_under()
           if hh then
             ig.SetMouseCursor(ctx, perf_handle_cursor(hh))
           elseif c then
             ig.SetMouseCursor(ctx, ig.MouseCursor_ResizeAll())      -- it can be dragged
           end
-          hint_hovered(c and ('%s %s  \194\183  click: select  \194\183  drag: move  \194\183  double-click: its inspector  \194\183  right-click: more  \194\183  hold %s: play it'):format(c.params.label, c.id, mod_label('alt'))
+          hint_hovered(c and ('%s %s  \194\183  click: select  \194\183  %s+click: add to / take out of the selection  \194\183  drag: move  \194\183  double-click: its inspector  \194\183  right-click: more  \194\183  hold %s: play it'):format(c.params.label, c.id, mod_label('ctrl') .. ' or Shift', mod_label('alt'))
                          or 'Click empty space: nothing selected  \194\183  right-click: the panel menu')
         end
       else
@@ -1246,7 +1309,7 @@ function draw_perf_panel(w, h, M)
       local lit = (ink & 0xFFFFFF00) | 0x90
       for _, c in ipairs(order) do
         if perf_visible(c, g) then
-          local selected = S.design and c.id == PERF_SEL
+          local selected = S.design and PERF_SELSET[c.id] == true
           local col = selected and T.glow or lit
           if c.type == 'line' then
             perf_line(c, pdl, g, ink, selected)
@@ -1271,17 +1334,26 @@ function draw_perf_panel(w, h, M)
         end
       end
       -- the handles of the selected control, over everything
-      local sel = S.design and perf_find(PERF_SEL)
-      if sel and perf_visible(sel, g) then
-        for _, h in ipairs(perf_handles(sel, g)) do
-          ig.DrawList_AddRectFilled(pdl, h[2] - HANDLE_R, h[3] - HANDLE_R, h[2] + HANDLE_R, h[3] + HANDLE_R, WHITE, 2)
-          ig.DrawList_AddRect(pdl, h[2] - HANDLE_R, h[3] - HANDLE_R, h[2] + HANDLE_R, h[3] + HANDLE_R, T.glow, 2, 0, 1.5)
+      if S.design then
+        for _, sel in ipairs(perf_selection()) do
+          if perf_visible(sel, g) then
+            for _, h in ipairs(perf_handles(sel, g)) do
+              ig.DrawList_AddRectFilled(pdl, h[2] - HANDLE_R, h[3] - HANDLE_R, h[2] + HANDLE_R, h[3] + HANDLE_R, WHITE, 2)
+              ig.DrawList_AddRect(pdl, h[2] - HANDLE_R, h[3] - HANDLE_R, h[2] + HANDLE_R, h[3] + HANDLE_R, T.glow, 2, 0, 1.5)
+            end
+          end
         end
       end
       if ig.BeginPopup(ctx, 'perf_ctl_menu') then
         local c = perf_find(PERF_MENU_ID)
         if c and ig.MenuItem(ctx, 'Control inspector...') then perf_open_cinsp() end
-        if c and ig.MenuItem(ctx, 'Remove ' .. c.id) then
+        local nsel = 0
+        for _ in pairs(PERF_SELSET) do nsel = nsel + 1 end
+        if c and nsel > 1 and PERF_SELSET[c.id] and ig.MenuItem(ctx, ('Remove the %d selected controls'):format(nsel)) then
+          local ids = {}
+          for id in pairs(PERF_SELSET) do ids[#ids + 1] = id end
+          later[#later + 1] = function() for _, id in ipairs(ids) do perf_remove(id, false) end end   -- (a frame's controls stay)
+        elseif c and not (nsel > 1 and PERF_SELSET[c.id]) and ig.MenuItem(ctx, 'Remove ' .. c.id) then
           local id = c.id
           local n = c.type == 'frame' and #perf_members(c) or 0
           if n > 0 then                                  -- a frame with controls in it: what to do with them?

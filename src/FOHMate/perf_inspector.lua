@@ -106,10 +106,13 @@ end
 
 -- the options of a label: its text, one line or several, where it sits in its box, its color, size and font
 PERF_FONTS = { { nil, 'Default' }, { 'bold', 'Bold' }, { 'serif', 'Serif' }, { 'mono', 'Monospace' } }
-function perf_label_options(c)
+function perf_label_options(c, several)
   local pm = c.params
-  ig.Text(ctx, 'Text')
   local rv, v
+  if several then
+    ig.TextDisabled(ctx, 'Each label keeps its own text.')
+  else
+  ig.Text(ctx, 'Text')
   if pm.multi then
     rv, v = ig.InputTextMultiline(ctx, '##ltext', pm.text or '', -1, 90)
   else
@@ -118,6 +121,7 @@ function perf_label_options(c)
   end
   if rv then pm.text = v end
   if ig.IsItemDeactivatedAfterEdit(ctx) then perf_save('Change a control') end
+  end      -- (not with several selected)
   rv, v = ig.Checkbox(ctx, 'Several lines (single line by default)', pm.multi == true)
   if rv then
     pm.multi = v
@@ -206,14 +210,18 @@ function perf_line_options(c)
 end
 
 -- the options of a frame: a title (none by default), at the top or the bottom
-function perf_frame_options(c)
+function perf_frame_options(c, several)
   local pm = c.params
-  ig.Text(ctx, 'Title (none when empty)')
-  ig.SetNextItemWidth(ctx, -1)
-  local rv, v = ig.InputText(ctx, '##ftitle', pm.title or '')
-  if rv then pm.title = v end
-  if ig.IsItemDeactivatedAfterEdit(ctx) then perf_save('Change a control') end
-  local has = pm.title and pm.title ~= ''
+  if several then
+    ig.TextDisabled(ctx, 'Each frame keeps its own title.')
+  else
+    ig.Text(ctx, 'Title (none when empty)')
+    ig.SetNextItemWidth(ctx, -1)
+    local rv, v = ig.InputText(ctx, '##ftitle', pm.title or '')
+    if rv then pm.title = v end
+    if ig.IsItemDeactivatedAfterEdit(ctx) then perf_save('Change a control') end
+  end
+  local has = several or (pm.title and pm.title ~= '')
   if not has and ig.BeginDisabled then ig.BeginDisabled(ctx, true) end
   ig.Text(ctx, 'Title at')
   ig.SameLine(ctx)
@@ -238,6 +246,42 @@ function perf_frame_options(c)
                               or ('It holds %d control%s: they move with it.'):format(n, n == 1 and '' or 's'))
 end
 
+-- what is not copied to the other selected controls when one is changed (each has its own)
+PERF_NO_SYNC = { text = true, title = true, caption = true, tr = true, fx = true, idx = true, pname = true, row = true,
+                 kind = true, upd = true, off_val = true, on_val = true, label = true, vertical = true }
+
+-- several controls of one kind selected: what was changed in the first one's options goes to the others too
+function perf_sync(c, snap, selection)
+  local pm, changed = c.params, false
+  local function put(k, v)
+    for _, o in ipairs(selection) do if o ~= c then o.params[k] = v end end
+    changed = true
+  end
+  for k, v in pairs(pm) do if not PERF_NO_SYNC[k] and v ~= snap[k] then put(k, v) end end
+  for k in pairs(snap) do if pm[k] == nil and not PERF_NO_SYNC[k] then put(k, nil) end end
+  if c.type == 'slider' and pm.vertical ~= snap.vertical then
+    for _, o in ipairs(selection) do if o ~= c then perf_set_orientation(o, pm.vertical == true) end end
+    changed = true
+  end
+  if changed then perf_save('Change controls') end
+end
+
+-- the note at the top of the inspector when several controls are selected: impossible to miss
+function perf_multi_banner(n)
+  local x, y = ig.GetCursorScreenPos(ctx)
+  local w = ig.GetContentRegionAvail(ctx)
+  local lh = ig.GetTextLineHeight(ctx)
+  local h = HEAD_FONT_SIZE + lh * 2 + 18
+  local dl = ig.GetWindowDrawList(ctx)
+  ig.DrawList_AddRectFilled(dl, x, y, x + w, y + h, 0xE08A00FF, 6)
+  local pushed = push_bold(head_font, HEAD_FONT_SIZE)
+  ig.DrawList_AddText(dl, x + 10, y + 6, 0x000000FF, ('%d CONTROLS SELECTED'):format(n))
+  if pushed then ig.PopFont(ctx) end
+  ig.DrawList_AddText(dl, x + 10, y + 10 + HEAD_FONT_SIZE, 0x000000FF, 'What you change here changes all of them.')
+  ig.DrawList_AddText(dl, x + 10, y + 10 + HEAD_FONT_SIZE + lh, 0x000000FF, 'Only the options they have in common are shown.')
+  ig.Dummy(ctx, w, h + 4)
+end
+
 function draw_perf_cinsp()
   if not S.cinsp_open then return end
   if not S.design then S.cinsp_open = false; return end
@@ -245,14 +289,23 @@ function draw_perf_cinsp()
   if vis then
     CONFIRM_HOST = 'cinsp'                    -- a question asked here opens here
     local c = perf_find(PERF_SEL)
+    local selection = perf_selection()
+    local multi = #selection > 1
+    local snap
     if not c then
       ig.TextDisabled(ctx, 'Select a control on the Performance panel.')
     else
       local pm = c.params
-      local pushed = push_bold(head_font, HEAD_FONT_SIZE)
-      ig.Text(ctx, ('%s  %s'):format(CTL_TYPES[c.type].name, c.id))
-      if pushed then ig.PopFont(ctx) end
-      if perf_single(c) then
+      if multi then
+        perf_multi_banner(#selection)
+        snap = {}
+        for k, v in pairs(pm) do snap[k] = v end
+      else
+        local pushed = push_bold(head_font, HEAD_FONT_SIZE)
+        ig.Text(ctx, ('%s  %s'):format(CTL_TYPES[c.type].name, c.id))
+        if pushed then ig.PopFont(ctx) end
+      end
+      if perf_single(c) and not multi then
         -- the caption, shown under the control instead of the parameter's name
         ig.SetNextItemWidth(ctx, -1)
         local rvc, cap = ig.InputTextWithHint(ctx, '##capt', 'Caption (the parameter\'s name when empty)', pm.caption or '')
@@ -260,15 +313,17 @@ function draw_perf_cinsp()
       end
       local pg = perf_page(c.page)
       ig.AlignTextToFramePadding(ctx)
-      ig.TextDisabled(ctx, pg and ('On the page "%s"'):format(pg.name) or '')
+      ig.TextDisabled(ctx, multi and 'All on the page' or (pg and ('On the page "%s"'):format(pg.name) or ''))
       -- a button to move it to another page
       ig.SameLine(ctx)
       if ig.SmallButton(ctx, 'Move to page...') then ig.OpenPopup(ctx, 'perf_move_page') end
       if ig.BeginPopup(ctx, 'perf_move_page') then
         for _, p2 in ipairs(PERF_PAGES) do
           if ig.MenuItem(ctx, p2.name .. '##mp' .. p2.id, nil, false, p2.id ~= c.page) then
-            c.page, c.owner = p2.id, nil
-            if c.type == 'frame' then for _, m in ipairs(perf_members(c)) do m.page = p2.id end end    -- (what it holds goes along)
+            for _, k in ipairs(multi and selection or { c }) do
+              k.page, k.owner = p2.id, nil
+              if k.type == 'frame' then for _, m in ipairs(perf_members(k)) do m.page = p2.id end end    -- (what it holds goes along)
+            end
             PERF_SEL, PERF_RS, PERF_MV = nil, nil, nil          -- it is not on the page shown any more
             perf_save('Move a control to another page')
           end
@@ -276,17 +331,22 @@ function draw_perf_cinsp()
         ig.EndPopup(ctx)
       end
       ig.Separator(ctx)
-      if c.type == 'label' then
-        perf_label_options(c)
+      local same = true
+      for _, k in ipairs(selection) do if k.type ~= c.type then same = false end end
+      if multi and not same then
+        ig.TextWrapped(ctx, 'These are different kinds of controls: select controls of one kind to change their options together.')
+      elseif c.type == 'label' then
+        perf_label_options(c, multi)
       elseif c.type == 'frame' then
-        perf_frame_options(c)
+        perf_frame_options(c, multi)
       elseif c.type == 'line' then
         perf_line_options(c)
       elseif not perf_single(c) then
         ig.TextWrapped(ctx, 'This kind of control has no options yet.')
       else
-        ig.Text(ctx, 'Parameter')
         local txt, tr, fxi = nil, nil, nil
+        if not multi then                                  -- (each control has its own parameter)
+        ig.Text(ctx, 'Parameter')
         if pm.tr then txt, tr, fxi = perf_link_text(pm) end
         if txt then
           ig.TextWrapped(ctx, txt)
@@ -307,6 +367,7 @@ function draw_perf_cinsp()
         end
         if unlinked and ig.EndDisabled then ig.EndDisabled(ctx) end
         ig.Separator(ctx)
+        end      -- (not with several selected)
 
         if c.type == 'button' then
           -- a button: toggle or momentary, and the two values it puts the parameter at
@@ -317,7 +378,9 @@ function draw_perf_cinsp()
           if ig.RadioButton(ctx, 'Momentary##bmode', pm.mode == 'momentary') then pm.mode = 'momentary'; perf_save('Change a control') end
           ig.TextDisabled(ctx, pm.mode == 'momentary' and 'On while the mouse button is held, back to the off value when let go.'
                                                        or 'Each click switches between the off and the on value.')
-          if txt then
+          if multi then
+            ig.TextDisabled(ctx, 'The off and on values are each button\'s own.')
+          elseif txt then
             perf_button_value(c, tr, fxi, 'off_val', 'Off value', 0)
             perf_button_value(c, tr, fxi, 'on_val', 'On value', 1)
           else
@@ -326,7 +389,7 @@ function draw_perf_cinsp()
         end
 
         -- which control it is: Automatic follows the parameter (an encoder, a pan, a drop-down, a toggle...)
-        if perf_dial(c) then
+        if perf_dial(c) and not multi then
         ig.Text(ctx, 'Control')
         ig.SameLine(ctx)
         ig.SetNextItemWidth(ctx, -1)
@@ -382,6 +445,11 @@ function draw_perf_cinsp()
                                   { update = pm.upd, find = function() return pm.row end, control = true })
         end
       end
+    end
+    if c and multi then
+      local same = true
+      for _, k in ipairs(selection) do if k.type ~= c.type then same = false end end
+      if same then perf_sync(c, snap, selection) end
     end
     draw_confirm('cinsp')
     CONFIRM_HOST = nil
