@@ -2,10 +2,11 @@
 
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are kept at the bottom, with what was found.
-New items get the next free number (next: 271).
+New items get the next free number (next: 272).
 
 ## Open
 
+- [ ] 271. (0.15.38) Control inspector: a "Move to page..." button next to "On the page ..." opens a list of the pages (the current one greyed); picking one moves the control there: it disappears from the page shown (the inspector then says to select a control), it is on the other page when you switch to it, at the same cells. Cmd+Z puts it back. Saved with the project. Works for every kind of control (lines, frames...).
 
 ## Done
 

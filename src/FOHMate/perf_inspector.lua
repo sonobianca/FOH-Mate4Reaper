@@ -89,7 +89,21 @@ function draw_perf_cinsp()
         if rvc then pm.caption = (cap ~= '') and cap or nil; perf_save('Change a control') end
       end
       local pg = perf_page(c.page)
+      ig.AlignTextToFramePadding(ctx)
       ig.TextDisabled(ctx, pg and ('On the page "%s"'):format(pg.name) or '')
+      -- a button to move it to another page
+      ig.SameLine(ctx)
+      if ig.SmallButton(ctx, 'Move to page...') then ig.OpenPopup(ctx, 'perf_move_page') end
+      if ig.BeginPopup(ctx, 'perf_move_page') then
+        for _, p2 in ipairs(PERF_PAGES) do
+          if ig.MenuItem(ctx, p2.name .. '##mp' .. p2.id, nil, false, p2.id ~= c.page) then
+            c.page = p2.id
+            PERF_SEL, PERF_RS, PERF_MV = nil, nil, nil          -- it is not on the page shown any more
+            perf_save('Move a control to another page')
+          end
+        end
+        ig.EndPopup(ctx)
+      end
       ig.Separator(ctx)
       if c.type ~= 'encoder' then
         ig.TextWrapped(ctx, 'This kind of control can not be linked to a parameter yet. For now only the Single Control can.')
