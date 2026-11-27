@@ -110,6 +110,35 @@ function perf_proj_cfg()
   return table.concat(t, ';')
 end
 
+-- Where the panel is kept: the master track's own data (like the quick access rows, which are in their rack's
+-- track), saved with the project. That way REAPER's undo covers it (the project's extra data is not undone).
+-- A project saved with 0.15.25 - 0.15.40 has it in the project's extra data: read from there until it is written.
+function perf_get(key)
+  local master = reaper.GetMasterTrack(0)
+  local _, moved = reaper.GetSetMediaTrackInfo_String(master, 'P_EXT:FOHMate_perf_moved', '', false)
+  if moved == '1' then                          -- written here already: only what is here counts (empty = empty)
+    local _, v = reaper.GetSetMediaTrackInfo_String(master, 'P_EXT:FOHMate_' .. key, '', false)
+    return v or ''
+  end
+  local _, old = reaper.GetProjExtState(0, EXT_SECTION, key)
+  return old or ''
+end
+
+function perf_set(key, val)
+  local master = reaper.GetMasterTrack(0)
+  local _, moved = reaper.GetSetMediaTrackInfo_String(master, 'P_EXT:FOHMate_perf_moved', '', false)
+  if moved ~= '1' then                          -- the first write: take over what the old place holds, then mark it
+    for _, k in ipairs({ 'perf_cfg', 'perf_pages', 'perf_controls', 'perf_seq' }) do
+      if k ~= key then
+        local _, old = reaper.GetProjExtState(0, EXT_SECTION, k)
+        reaper.GetSetMediaTrackInfo_String(master, 'P_EXT:FOHMate_' .. k, old or '', true)
+      end
+    end
+    reaper.GetSetMediaTrackInfo_String(master, 'P_EXT:FOHMate_perf_moved', '1', true)
+  end
+  reaper.GetSetMediaTrackInfo_String(master, 'P_EXT:FOHMate_' .. key, val, true)
+end
+
 -- The settings of a control (direction, default, limits, curve): a row like the quick access panel's, kept in the
 -- control (pm.row) and saved with it. Limits and curves belong to the control, not to the parameter. The row also
 -- says which parameter it is for (as those rows do) and which control to be.
@@ -134,16 +163,16 @@ PERF_UNDO = nil
 function perf_undo_mark(label) PERF_UNDO = label end
 function perf_undo_commit()
   if PERF_UNDO and not ig.IsMouseDown(ctx, 0) then
-    -- everything but the FX (flag 2): the panel is kept in the project's own data, and undoing it must not put the
-    -- parameters back to the values they had (1 tracks, 4 items, 8 project settings, 16 freeze states)
-    reaper.Undo_OnStateChangeEx2(0, PERF_UNDO, 1 | 4 | 8 | 16, -1)
+    -- 1: the track configuration, where the panel is kept (the master track's data): the FX values are not part of
+    -- it, so undoing the panel does not put the parameters back (the quick access rows work the same way)
+    reaper.Undo_OnStateChangeEx2(0, PERF_UNDO, 1, -1)
     PERF_UNDO = nil
   end
 end
 
 function perf_save_cfg()
   local str = perf_proj_cfg()
-  reaper.SetProjExtState(0, EXT_SECTION, 'perf_cfg', str)
+  perf_set('perf_cfg', str)
   PERF_RAW = nil                       -- (read the whole thing again next time: cheap, and always right)
   PERF_CFG_SAVED = str
   perf_undo_mark('Performance panel settings')
@@ -178,9 +207,9 @@ function perf_save(label)
   end
   local pages = {}
   for _, pg in ipairs(PERF_PAGES) do pages[#pages + 1] = pg.id .. ',' .. pg.name end
-  reaper.SetProjExtState(0, EXT_SECTION, 'perf_pages', table.concat(pages, '\n'))
-  reaper.SetProjExtState(0, EXT_SECTION, 'perf_controls', table.concat(lines, '\n'))
-  reaper.SetProjExtState(0, EXT_SECTION, 'perf_seq', tostring(PERF_SEQ))
+  perf_set('perf_pages', table.concat(pages, '\n'))
+  perf_set('perf_controls', table.concat(lines, '\n'))
+  perf_set('perf_seq', tostring(PERF_SEQ))
   PERF_RAW = nil
   perf_undo_mark(label or 'Performance panel')
 end
@@ -196,10 +225,10 @@ function perf_load_if_needed()
   local cnt = reaper.GetProjectStateChangeCount(0)
   if proj == PERF_PROJ and cnt == PERF_CNT then return end
   PERF_PROJ, PERF_CNT = proj, cnt
-  local _, str = reaper.GetProjExtState(0, EXT_SECTION, 'perf_controls')
-  local _, seq = reaper.GetProjExtState(0, EXT_SECTION, 'perf_seq')
-  local _, look = reaper.GetProjExtState(0, EXT_SECTION, 'perf_cfg')
-  local _, pstr = reaper.GetProjExtState(0, EXT_SECTION, 'perf_pages')
+  local str = perf_get('perf_controls')
+  local seq = perf_get('perf_seq')
+  local look = perf_get('perf_cfg')
+  local pstr = perf_get('perf_pages')
   local raw = (str or '') .. '|' .. (seq or '') .. '|' .. (look or '') .. '|' .. (pstr or '')
   if raw == PERF_RAW then return end
   PERF_RAW = raw
