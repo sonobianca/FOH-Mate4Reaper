@@ -273,7 +273,7 @@ function perf_load_if_needed()
       if f[13] and f[13] ~= '' then pm.caption = perf_unesc(f[13]) end
       if f[14] then                                -- (saved before these options existed: they keep their start values)
         pm.show_name, pm.show_value, pm.frame = f[14]:find('n') ~= nil, f[14]:find('v') ~= nil, f[14]:find('F') ~= nil
-        pm.vertical = f[14]:find('o') ~= nil
+        pm.vertical = f[14]:find('o') ~= nil or legacy_vertical      -- (an old vertical placeholder has no 'o' saved)
       end
       if f[15] and f[15] ~= '' then pm.color = tonumber(f[15], 16) end
       if pm.tr and f[16] and f[16] ~= '' then pm.row = param_row_decode(perf_unesc(f[16])) end

@@ -3,10 +3,11 @@
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are not kept here: they go to `docs/archive/TESTING-done-YYYY-MM-DD.md` at the end of each day
 (one file per day, never read at the start of a session).
-New items get the next free number (next: 286).
+New items get the next free number (next: 287).
 
 ## Open
 
+- [ ] 285. (0.15.45) Horizontal and vertical were swapped on the sliders placed in earlier versions (a vertical placeholder came up horizontal inside its tall cells). Now an old vertical slider is vertical and an old horizontal one is horizontal. Also check a new Slider: dropped it is horizontal (4 x 1); Orientation > Vertical turns it vertical (1 x 4); Horizontal turns it back; after closing and reopening the project it is as you left it.
 - [ ] 284. (0.15.43) Saved and compatible: a slider's orientation, size, link and settings are saved with the project; undo (Cmd+Z) works for dropping, moving, resizing and turning it; the horizontal and vertical slider placeholders placed in earlier versions are now Sliders (horizontal or vertical as they were, same cells).
 - [ ] 283. (0.15.43) Slider variants follow the parameter, like the encoder's: Control (Automatic, Pan, Width band, Q band, Stepped encoder, Toggle, Drop-down) in the inspector: a Pan slider fills from the center with the default mark at the center; a Width / Q band is a bar growing from the middle on both sides (with its two default marks, and two brackets for its limits); a Stepped encoder has a mark per step; a Toggle and a Drop-down stay a toggle / a drop-down in the middle of the area.
 - [ ] 282. (0.15.43) The slider's marks, for what limits and curves do (they are the control's own, set in the inspector): min and max marks and the fader marks of a dB parameter on one side of the track; the default mark (yellow arrow) on the other; the limits as brackets that reach out along the track (a list of ranges: one bracket each); (0.15.44: the other way round from the encoder) the handle is where the control is turned to and the pink dot on the track edge is the parameter's value, shown when the two differ (a curve, Limit only values, gaps not skipped); a value moved from outside the limits: the handle stays at the control and the pink dot shows where the value really is, as on the encoder.
