@@ -3,10 +3,12 @@
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are not kept here: they go to `docs/archive/TESTING-done-YYYY-MM-DD.md` at the end of each day
 (one file per day, never read at the start of a session).
-New items get the next free number (next: 287).
+New items get the next free number (next: 288).
 
 ## Open
 
+- [ ] 287. (0.15.46) A horizontal slider in a single row of cells (4 x 1) is visible: its track gets the room, and the value, then the name, are left out when there is not enough height for them (a taller one, 4 x 2, shows both). A vertical slider (1 x 4) keeps its text.
+- [ ] 286. (0.15.46) Slider orientation always fits its cells: a slider whose cells are taller than wide is vertical, wider than tall is horizontal (also one saved by an earlier version in the wrong direction: it corrects itself when the project loads). Orientation > Vertical turns a 4 x 1 into 1 x 4, Horizontal turns it back; picking the one it already is does nothing.
 - [ ] 285. (0.15.45) Horizontal and vertical were swapped on the sliders placed in earlier versions (a vertical placeholder came up horizontal inside its tall cells). Now an old vertical slider is vertical and an old horizontal one is horizontal. Also check a new Slider: dropped it is horizontal (4 x 1); Orientation > Vertical turns it vertical (1 x 4); Horizontal turns it back; after closing and reopening the project it is as you left it.
 - [ ] 284. (0.15.43) Saved and compatible: a slider's orientation, size, link and settings are saved with the project; undo (Cmd+Z) works for dropping, moving, resizing and turning it; the horizontal and vertical slider placeholders placed in earlier versions are now Sliders (horizontal or vertical as they were, same cells).
 - [ ] 283. (0.15.43) Slider variants follow the parameter, like the encoder's: Control (Automatic, Pan, Width band, Q band, Stepped encoder, Toggle, Drop-down) in the inspector: a Pan slider fills from the center with the default mark at the center; a Width / Q band is a bar growing from the middle on both sides (with its two default marks, and two brackets for its limits); a Stepped encoder has a mark per step; a Toggle and a Drop-down stay a toggle / a drop-down in the middle of the area.

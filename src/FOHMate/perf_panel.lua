@@ -277,6 +277,10 @@ function perf_load_if_needed()
       end
       if f[15] and f[15] ~= '' then pm.color = tonumber(f[15], 16) end
       if pm.tr and f[16] and f[16] ~= '' then pm.row = param_row_decode(perf_unesc(f[16])) end
+      if c.type == 'slider' then                          -- a slider lies along its longer side (one made by an earlier
+        if not c.params.vertical and c.cw < c.ch then c.params.vertical = true       -- version could be turned the wrong way)
+        elseif c.params.vertical and c.ch < c.cw then c.params.vertical = false end
+      end
       PERF_CTLS[#PERF_CTLS + 1] = c
     end
   end
@@ -389,7 +393,9 @@ function perf_single(c) return c.type == 'encoder' or c.type == 'slider' end
 function perf_set_orientation(c, vertical)
   if (c.params.vertical == true) == vertical then return end
   c.params.vertical = vertical
-  c.col, c.row, c.cw, c.ch = c.col, c.row, c.ch, c.cw
+  if (vertical and c.cw > c.ch) or (not vertical and c.ch > c.cw) then      -- the cells turn with it
+    c.cw, c.ch = c.ch, c.cw
+  end
   local g = PERF_GRID
   if g then
     c.cw, c.ch = math.min(c.cw, g.cols), math.min(c.ch, g.rows)
@@ -580,6 +586,15 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local show_value = pm.show_value and not tiny and live
   local rows = (show_name and 1 or 0) + (show_value and 1 or 0)
   local text_h = rows * lh + (rows > 0 and 6 or 0)
+  -- a slider needs room for its track (with its marks and brackets): when the cells are too low for that and the
+  -- text, the value goes first, then the name
+  if c.type == 'slider' and not pm.vertical then
+    while h - text_h - 8 < 26 and rows > 0 do
+      if show_value then show_value = false else show_name = false end
+      rows = (show_name and 1 or 0) + (show_value and 1 or 0)
+      text_h = rows * lh + (rows > 0 and 6 or 0)
+    end
+  end
   -- the control sits in what is left above the text, smaller than its area so the marks and arcs around it fit
   local half = math.min(w - 8, h - text_h - 8) / 2
   local kr = math.max(6, half / 1.4)
