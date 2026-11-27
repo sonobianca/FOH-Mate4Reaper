@@ -546,7 +546,6 @@ end
 
 PERF_TRMAP, PERF_TRMAP_F = {}, -1
 PERF_MM = {}        -- per control: what draw_control keeps between frames
-PERF_ACTIVE = nil   -- the control being turned (it keeps its glow while the mouse button is down)
 
 -- the rack's track from its guid (the racks of the project, worked out once a frame)
 function perf_track(guid)
@@ -573,13 +572,9 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local cm = PERF_MM[c.id]                             -- the control's own memo (where it is turned to, the wheel...)
   if not cm then cm = {}; PERF_MM[c.id] = cm end
   local base = pm.color and (((pm.color << 8) | 0xFF)) or (live and param_row_color(fx_color(tr, pm.fx, track_color(tr)), r)) or 0x808080FF
-  -- pointed at (or being turned: the glow stays while the mouse button is down): the control glows, and its FX
-  -- glows in its rack (the racks are in view above the panel), in the color of the control
-  local inside = ig.IsWindowHovered(ctx) and mouse_in(x, y, x + w, y + h)
-  if not design and inside and ig.IsMouseClicked(ctx, 0) then PERF_ACTIVE = c.id end
-  if PERF_ACTIVE == c.id and not ig.IsMouseDown(ctx, 0) then PERF_ACTIVE = nil end
-  local glow = live and not design and (PERF_ACTIVE == c.id or inside)
-  if glow then
+  -- pointed at: the control lightens its outline like every control does (draw_encoder, draw_slider...), and its FX
+  -- glows in its rack above, in the color of the control, as the quick access rows' FX do
+  if live and not design and ig.IsWindowHovered(ctx) and mouse_in(x, y, x + w, y + h) then
     row_hot_now, row_hot_col_now = pm.fx, base
     hint_hovered('Drag or scroll: change the value' .. ((pm.row and pm.row.def) and '  \194\183  double-click: the default' or ''))
   end
@@ -633,7 +628,7 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local on = live or pm.color
   local cl = { body = on and rc.sec_bg or (grey | 0x20), col = on and rc.border or (grey | 0x80), ptr = live and T.dots or T.dim }
   if live then
-    local newv = draw_param_ctl('pc' .. c.id, tr, fxi, r, kind, kind.kind, cm, norm, kcx, kcy, kr, f, cl, 'perfpanel', design, slider, glow)
+    local newv = draw_param_ctl('pc' .. c.id, tr, fxi, r, kind, kind.kind, cm, norm, kcx, kcy, kr, f, cl, 'perfpanel', design, slider)
     if newv then reaper.TrackFX_SetParamNormalized(tr, fxi, pm.idx, newv) end
   else
     if slider then draw_slider('pc' .. c.id, slider, 0, { body = cl.body, col = cl.col, ptr = cl.ptr, s = f, static = true })
