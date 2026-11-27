@@ -3,10 +3,13 @@
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are not kept here: they go to `docs/archive/TESTING-done-YYYY-MM-DD.md` at the end of each day
 (one file per day, never read at the start of a session).
-New items get the next free number (next: 299).
+New items get the next free number (next: 302).
 
 ## Open
 
+- [ ] 301. (0.15.59) Frame: a container drawn under every other control. Drop a control on it (entirely inside its cells): the frame owns it; move the frame: its controls move with it (also a frame inside it, with what it holds); move a control out: released; resize the frame smaller so a control is left outside: released. Remove the frame (right-click > Remove) when it holds controls: a question: delete them too / only the frame (they stay on the panel) / Cancel. No title by default; Control inspector: Title and Top / Bottom. The title is also a handle to select / move the frame. "Move to page" takes the frame's controls along. Saved with the project; undo works.
+- [ ] 300. (0.15.59) Value box: link a parameter (inspector): a read-only box with the value and under it the name (caption); Show the name / value, color. Tick "Editable": double-click the box (design mode off, or Alt held): the value is typed in the box with its unit ("-6 dB", "1000 Hz"), Enter sets the parameter, Escape / clicking away leaves it. Hover glows its FX in the rack.
+- [ ] 299. (0.15.59) Label: a text box that only shows its text, resizable at will. Inspector: Text (one line by default; "Several lines" makes it a multi-line box that wraps), Horizontal Left / Center / Right, Vertical Top / Middle / Bottom, Font (Default, Bold, Serif, Monospace), Size in px (Default size button), Own color, Frame. In design mode a faint outline shows its area.
 - [ ] 287. (0.15.46) A horizontal slider in a single row of cells (4 x 1) is visible: its track gets the room, and the value, then the name, are left out when there is not enough height for them (a taller one, 4 x 2, shows both). A vertical slider (1 x 4) keeps its text.
 - [ ] 286. (0.15.46) Slider orientation always fits its cells: a slider whose cells are taller than wide is vertical, wider than tall is horizontal (also one saved by an earlier version in the wrong direction: it corrects itself when the project loads). Orientation > Vertical turns a 4 x 1 into 1 x 4, Horizontal turns it back; picking the one it already is does nothing.
 - [ ] 285. (0.15.45) Horizontal and vertical were swapped on the sliders placed in earlier versions (a vertical placeholder came up horizontal inside its tall cells). Now an old vertical slider is vertical and an old horizontal one is horizontal. Also check a new Slider: dropped it is horizontal (4 x 1); Orientation > Vertical turns it vertical (1 x 4); Horizontal turns it back; after closing and reopening the project it is as you left it.

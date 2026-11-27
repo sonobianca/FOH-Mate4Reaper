@@ -186,10 +186,38 @@ function perf_unesc(t) return ((t or ''):gsub('%%(%x%x)', function(h) return str
 -- the rack's color)
 function perf_new_params(label, kind)
   local pm = { label = label, show_name = true, show_value = true, frame = false, vertical = false }
+  if kind == 'label' then       -- a label: one line of text, left, in the middle, the panel's ink and the usual size
+    pm.text, pm.multi, pm.ha, pm.va = 'Label', false, 0, 1
+  elseif kind == 'frame' then   -- a frame: no title; when it has one, it is at the top
+    pm.title, pm.title_bottom = '', false
+  elseif kind == 'valuebox' then   -- a value box: read only (double-click to type a value when it is editable)
+    pm.editable = false
+  end
   if kind == 'button' then      -- a button shows only its label, switches on click, and goes between 0 and 100 %
     pm.show_value, pm.mode, pm.off_val, pm.on_val = false, 'toggle', 0, 1
   end
   return pm
+end
+
+-- what only some kinds of control keep, as k=v pairs (values: s text, n number, b yes / no)
+PERF_EXTRA = { label = { 'text', 'multi', 'ha', 'va', 'size', 'font' }, frame = { 'title', 'title_bottom' }, valuebox = { 'editable' } }
+function perf_xesc(t) return ((t or ''):gsub('[%%,;=\n\r]', function(ch) return ('%%%02X'):format(ch:byte()) end)) end
+function perf_extra_encode(c)
+  local keys, out = PERF_EXTRA[c.type], {}
+  for _, k in ipairs(keys or {}) do
+    local v = c.params[k]
+    if v ~= nil then
+      local tv = type(v) == 'boolean' and ('b' .. (v and '1' or '0')) or type(v) == 'number' and ('n' .. v) or ('s' .. perf_xesc(tostring(v)))
+      out[#out + 1] = k .. '=' .. tv
+    end
+  end
+  return table.concat(out, ';')
+end
+function perf_extra_decode(c, str)
+  for k, tv in (str or ''):gmatch('([%w_]+)=([^;]*)') do
+    local t, v = tv:sub(1, 1), tv:sub(2)
+    if t == 'b' then c.params[k] = (v == '1') elseif t == 'n' then c.params[k] = tonumber(v) else c.params[k] = perf_unesc(v) end
+  end
 end
 
 function perf_save(label)
@@ -205,6 +233,8 @@ function perf_save(label)
     link = link .. ',' .. ((pm.tr and pm.row) and perf_esc(param_row_encode(perf_row(c))) or '')
     -- a button: its mode (T toggle, M momentary), then the off and the on values (0..1 of the parameter's range)
     link = link .. ',' .. (c.type == 'button' and ('%s%.6f;%.6f'):format(pm.mode == 'momentary' and 'M' or 'T', pm.off_val or 0, pm.on_val or 1) or '')
+    -- then the control that owns it (a frame), and what only some kinds have (label, frame, value box)
+    link = link .. ',' .. (c.owner or '') .. ',' .. perf_extra_encode(c)
     if c.type == 'line' then          -- a line: its two ends (grid points) take the place of the size
       lines[#lines + 1] = ('%s,%s,%d,%d,%d,%d,%s%s'):format(c.id, c.type, c.col, c.row, c.x2, c.y2, c.page, link)
     else
@@ -283,6 +313,8 @@ function perf_load_if_needed()
       end
       if f[15] and f[15] ~= '' then pm.color = tonumber(f[15], 16) end
       if pm.tr and f[16] and f[16] ~= '' then pm.row = param_row_decode(perf_unesc(f[16])) end
+      if f[18] and f[18] ~= '' then c.owner = f[18] end
+      if f[19] and f[19] ~= '' then perf_extra_decode(c, f[19]) end
       if c.type == 'button' and not (f[17] and f[17] ~= '') then pm.show_value = false end   -- (a button placed before 0.15.56)
       if c.type == 'button' and f[17] and f[17] ~= '' then
         local m, lo, hi = f[17]:match('^(%a)([%d%.%-]+);([%d%.%-]+)$')
@@ -294,6 +326,9 @@ function perf_load_if_needed()
       end
       PERF_CTLS[#PERF_CTLS + 1] = c
     end
+  end
+  for _, c in ipairs(PERF_CTLS) do                    -- an owner that is not there any more: released
+    if c.owner and not (perf_find(c.owner) and perf_find(c.owner).type == 'frame') then c.owner = nil end
   end
   PERF_SEQ = tonumber(seq) or 0
   for _, c in ipairs(PERF_CTLS) do PERF_SEQ = math.max(PERF_SEQ, tonumber(c.id:match('%d+')) or 0) end
@@ -307,6 +342,7 @@ function perf_add_control(kind, col, row)
   if kind == 'line' then c.x2, c.y2, c.cw, c.ch = col + def.cw, row, nil, nil end
   PERF_CTLS[#PERF_CTLS + 1] = c
   PERF_SEL = c.id
+  perf_update_owner(c)
   perf_save('Add a control')
 end
 
@@ -398,7 +434,76 @@ function perf_rmode(c)
 end
 
 -- the controls linked to a parameter (they have a parameter, a caption, options...)
-function perf_single(c) return c.type == 'encoder' or c.type == 'slider' or c.type == 'button' end
+function perf_single(c) return c.type == 'encoder' or c.type == 'slider' or c.type == 'button' or c.type == 'valuebox' end
+-- the ones that are a dial or a track (limits, curve, the kind of control...)
+function perf_dial(c) return c.type == 'encoder' or c.type == 'slider' end
+
+---------------------------------------------------------------- frames own the controls dropped on them
+
+-- the cells a control covers: left, top, right, bottom
+function perf_rect(c)
+  if c.type == 'line' then return math.min(c.col, c.x2), math.min(c.row, c.y2), math.max(c.col, c.x2), math.max(c.row, c.y2) end
+  return c.col, c.row, c.col + c.cw, c.row + c.ch
+end
+
+-- is the frame fid somewhere up the chain of owners of c?
+function perf_owned_by(c, fid)
+  local o, n = c.owner and perf_find(c.owner), 0
+  while o and n < 30 do
+    if o.id == fid then return true end
+    o, n = o.owner and perf_find(o.owner), n + 1
+  end
+  return false
+end
+
+-- everything a frame holds (what is in a frame inside it too)
+function perf_members(f)
+  local out = {}
+  for _, m in ipairs(PERF_CTLS) do if m ~= f and perf_owned_by(m, f.id) then out[#out + 1] = m end end
+  return out
+end
+
+-- the smallest frame of the page that holds c entirely (a frame is only held by a bigger one)
+function perf_find_owner(c)
+  local l, t, r, b = perf_rect(c)
+  local best, area
+  for _, f in ipairs(PERF_CTLS) do
+    if f.type == 'frame' and f ~= c and f.page == c.page and not perf_owned_by(f, c.id)
+       and f.col <= l and f.row <= t and f.col + f.cw >= r and f.row + f.ch >= b
+       and not (c.type == 'frame' and f.cw * f.ch <= c.cw * c.ch) then
+      local a = f.cw * f.ch
+      if not area or a < area then best, area = f, a end
+    end
+  end
+  return best and best.id or nil
+end
+
+function perf_update_owner(c) c.owner = perf_find_owner(c) end
+
+-- a frame resized: what is not inside it any more is released (to a bigger frame around it, if there is one)
+function perf_revalidate(f)
+  for _, m in ipairs(PERF_CTLS) do
+    if m.owner == f.id then
+      local l, t, r, b = perf_rect(m)
+      if not (f.col <= l and f.row <= t and f.col + f.cw >= r and f.row + f.ch >= b) then perf_update_owner(m) end
+    end
+  end
+end
+
+-- removes a control; a frame's controls go with it, or stay on the panel (held by the frame around it, if any)
+function perf_remove(id, with_members)
+  local c = perf_find(id)
+  if not c then return end
+  local gone = { [id] = true }
+  if with_members then
+    for _, m in ipairs(perf_members(c)) do gone[m.id] = true end
+  else
+    for _, m in ipairs(PERF_CTLS) do if m.owner == id then m.owner = c.owner end end
+  end
+  for i = #PERF_CTLS, 1, -1 do if gone[PERF_CTLS[i].id] then table.remove(PERF_CTLS, i) end end
+  if PERF_SEL and gone[PERF_SEL] then PERF_SEL = nil end
+  perf_save('Remove a control')
+end
 
 -- a slider turned the other way: its cells turn with it (4 x 1 becomes 1 x 4), kept inside the grid
 function perf_set_orientation(c, vertical)
@@ -495,6 +600,12 @@ function perf_hit(g, mx, my)
       local x1, y1, x2, y2 = perf_bounds(c, g)
       local outer = mx >= x1 - 6 and mx <= x2 + 6 and my >= y1 - 6 and my <= y2 + 6
       local inner = mx > x1 + 6 and mx < x2 - 6 and my > y1 + 6 and my < y2 - 6
+      local pt = c.params.title
+      if pt and pt ~= '' then                           -- its title is a handle too
+        local band = ig.GetTextLineHeight(ctx) + 8
+        if mx >= x1 and mx <= x2 and ((not c.params.title_bottom and my >= y1 and my <= y1 + band)
+                                      or (c.params.title_bottom and my >= y2 - band and my <= y2)) then return c.id end
+      end
       if outer and not inner then return c.id end
     end
   end
@@ -550,6 +661,13 @@ function perf_move(c, mv, g, mx, my)
     c.col, c.row, c.x2, c.y2 = o.col + dx, o.row + dy, o.x2 + dx, o.y2 + dy
   else
     c.col, c.row = clamp(o.col + dx, 0, g.cols - c.cw), clamp(o.row + dy, 0, g.rows - c.ch)
+    if mv.mem then                                     -- a frame: what it holds goes along
+      local ddx, ddy = c.col - o.col, c.row - o.row
+      for _, e in ipairs(mv.mem) do
+        e.m.col, e.m.row = e.col + ddx, e.row + ddy
+        if e.x2 then e.m.x2, e.m.y2 = e.x2 + ddx, e.y2 + ddy end
+      end
+    end
   end
 end
 
@@ -722,6 +840,149 @@ function perf_button(c, dl, x, y, w, h, ink, design, sel_col, selected)
   end
 end
 
+-- the font a label asks for (nil: the panel's usual one); false when none was pushed. The size works with the newer ReaImGui.
+function perf_push_font(pm)
+  local fam = pm.font
+  local font = (fam == 'bold' and name_font) or (fam == 'serif' and serif_font) or (fam == 'mono' and mono_font)
+               or (pm.size and reg_font) or nil
+  if not font then return false end
+  return push_bold(font, pm.size or ig.GetFontSize(ctx))
+end
+
+-- a text cut in lines that fit w (multi: the text's own line breaks are kept, long lines are wrapped between words;
+-- otherwise one line, cut with ...)
+function perf_wrap(text, w, multi)
+  if not multi then return { fit_text((text:gsub('[\r\n]+', ' ')), w) } end
+  local out = {}
+  for para in (text:gsub('\r', '') .. '\n'):gmatch('([^\n]*)\n') do
+    local line = ''
+    for word in para:gmatch('%S+') do
+      local try = line == '' and word or (line .. ' ' .. word)
+      if line ~= '' and ig.CalcTextSize(ctx, try) > w then out[#out + 1] = line; line = word else line = try end
+    end
+    out[#out + 1] = line
+  end
+  return out
+end
+
+-- A label: a text box that only shows its text, one line or several, aligned as asked (sideways and up / down), in the
+-- panel's ink or a color of its own, with its own size and font. No frame unless asked for; in design mode a faint
+-- outline shows where it is.
+function perf_label(c, dl, x, y, w, h, ink, design, sel_col, selected)
+  local pm = c.params
+  local grey = (ink & 0xFFFFFF00)
+  if pm.frame then
+    ig.DrawList_AddRect(dl, x, y, x + w, y + h, (ink & 0xFFFFFF00) | 0x90, 4, 0, 1)
+  elseif design then
+    ig.DrawList_AddRect(dl, x, y, x + w, y + h, grey | 0x30, 4, 0, 1)
+  end
+  if selected then ig.DrawList_AddRect(dl, x, y, x + w, y + h, sel_col, 4, 0, 2) end
+  local pushed = perf_push_font(pm)
+  local lh = ig.GetTextLineHeight(ctx)
+  local col = pm.color and ((pm.color << 8) | 0xFF) or ink
+  local lines = perf_wrap(pm.text or '', w - 8, pm.multi)
+  local maxl = math.max(1, math.floor((h - 4) / lh))
+  local bh = math.min(#lines, maxl) * lh
+  local ty = y + 2 + (h - 4 - bh) * ((pm.va or 1) / 2)
+  ig.DrawList_PushClipRect(dl, x + 1, y + 1, x + w - 1, y + h - 1, true)
+  for i = 1, math.min(#lines, maxl) do
+    local lw = ig.CalcTextSize(ctx, lines[i])
+    local tx = x + 4 + (w - 8 - lw) * ((pm.ha or 0) / 2)
+    ig.DrawList_AddText(dl, math.floor(tx), math.floor(ty), col, lines[i])
+    ty = ty + lh
+  end
+  ig.DrawList_PopClipRect(dl)
+  if pushed then ig.PopFont(ctx) end
+end
+
+-- A frame: a container. Drawn under the other controls. Its title (when it has one) is at the top or the bottom.
+function perf_frame(c, dl, g, ink, selected)
+  local pm = c.params
+  local x1, y1, x2, y2 = perf_bounds(c, g)
+  local col = selected and T.glow or ((ink & 0xFFFFFF00) | 0x90)
+  ig.DrawList_AddRect(dl, x1, y1, x2, y2, col, 4, 0, selected and 2 or 1.5)
+  if pm.title and pm.title ~= '' then
+    local pushed = push_bold(name_font, NAME_FONT_SIZE * 0.75)
+    local lh = ig.GetTextLineHeight(ctx)
+    local ty = pm.title_bottom and (y2 - 5 - lh) or (y1 + 5)
+    ig.DrawList_AddText(dl, x1 + 10, ty, ink, fit_text(pm.title, x2 - x1 - 20))
+    if pushed then ig.PopFont(ctx) end
+  end
+end
+
+-- A value box: a box with a parameter's value and its name (the caption). Read only; when it is editable (inspector),
+-- double-click it to type a value, Enter to set it, Escape to leave it.
+function perf_valuebox(c, dl, x, y, w, h, ink, design, sel_col, selected)
+  local pm = c.params
+  local tr = pm.tr and perf_track(pm.tr)
+  local fxi = tr and fx_guid_map(tr)[pm.fx]
+  local r = tr and fxi and perf_row(c)
+  local mm = r and param_row_memo(tr, r, fxi)
+  local live = mm and not mm.missing
+  local cm = PERF_MM[c.id]
+  if not cm then cm = {}; PERF_MM[c.id] = cm end
+  local base = pm.color and (((pm.color << 8) | 0xFF)) or (live and param_row_color(fx_color(tr, pm.fx, track_color(tr)), r)) or 0x808080FF
+  local rc = rack_colors(base, false)
+  local grey = (ink & 0xFFFFFF00)
+  local vtxt = ''
+  if live then
+    local norm = reaper.TrackFX_GetParamNormalized(tr, fxi, pm.idx)
+    if norm ~= cm.norm or FRAME - (cm.f_txt or -99) >= 30 then
+      local _, txt = reaper.TrackFX_GetFormattedParamValue(tr, fxi, pm.idx)
+      cm.vtxt, cm.norm, cm.f_txt = param_vtext(txt, norm, pm.pname, tr, fxi), norm, FRAME
+    end
+    vtxt = cm.vtxt or ''
+  end
+  local hov = live and not design and ig.IsWindowHovered(ctx) and mouse_in(x, y, x + w, y + h)
+  if hov and not cm.edit then
+    row_hot_now, row_hot_col_now = pm.fx, base
+    hint_hovered(pm.editable and 'Double-click: type a value' or 'The value of a parameter')
+  end
+  local line = live and rc.border or (grey | 0x80)
+  if hov then line = mix(line, WHITE, 0.45) end
+  ig.DrawList_AddRectFilled(dl, x, y, x + w, y + h, live and rc.sec_bg or (grey | 0x20), 6)
+  ig.DrawList_AddRect(dl, x, y, x + w, y + h, line, 6, 0, 1)
+  if selected then ig.DrawList_AddRect(dl, x, y, x + w, y + h, sel_col, 6, 0, 2) end
+  local lh = ig.GetTextLineHeight(ctx)
+  local caption = (pm.caption and pm.caption ~= '') and pm.caption or (live and pm.pname or (pm.tr and 'Parameter missing' or 'No parameter'))
+  if cm.edit and live and not design then            -- typing a value
+    ig.SetCursorScreenPos(ctx, x + 4, y + (h - lh - 4) / 2)
+    ig.SetNextItemWidth(ctx, w - 8)
+    if cm.edit_new then ig.SetKeyboardFocusHere(ctx); cm.edit_new = false end
+    local entered, t = ig.InputText(ctx, '##ve' .. c.id, cm.edit, ig.InputTextFlags_EnterReturnsTrue() | ig.InputTextFlags_AutoSelectAll())
+    cm.edit = t
+    if entered then
+      local tn, tu, tis = param_text_split((t:gsub(',', '.')))
+      local unit = select(2, param_text_split(vtxt))
+      local nv = tis and param_find_value(tr, fxi, pm.idx, tonumber(tn), tu ~= '' and tu or unit)
+      if nv then reaper.TrackFX_SetParamNormalized(tr, fxi, pm.idx, nv) end
+      cm.edit = nil
+    elseif ig.IsItemDeactivated(ctx) then cm.edit = nil end
+    return
+  end
+  if pm.editable and live and not design then      -- (design: only drawn)
+    ig.SetCursorScreenPos(ctx, x, y)
+    ig.InvisibleButton(ctx, '##vb' .. c.id, w, h)
+    if ig.IsItemHovered(ctx) and ig.IsMouseDoubleClicked(ctx, 0) then cm.edit, cm.edit_new = vtxt, true end
+  end
+  local lines = {}
+  if pm.show_value ~= false then lines[#lines + 1] = { live and vtxt or '-', true } end
+  if pm.show_name then lines[#lines + 1] = { caption, false } end
+  local ty = y + (h - #lines * lh) / 2
+  ig.DrawList_PushClipRect(dl, x + 2, y + 2, x + w - 2, y + h - 2, true)
+  for _, ln in ipairs(lines) do
+    local t = fit_text(ln[1], w - 8)
+    local col = live and ink or (grey | 0x90)
+    if not ln[2] then col = (col & 0xFFFFFF00) | 0xB0 end
+    ig.DrawList_AddText(dl, math.floor(x + (w - ig.CalcTextSize(ctx, t)) / 2), math.floor(ty), col, t)
+    ty = ty + lh
+  end
+  ig.DrawList_PopClipRect(dl)
+end
+
+-- how each kind of control is drawn (the panel calls it with the control's area)
+PERF_DRAW = { encoder = perf_encoder, slider = perf_encoder, button = perf_button, valuebox = perf_valuebox, label = perf_label }
+
 -- Linking the control c to a parameter: t = { tr, guid, idx, name } (param_pick_targets)
 function perf_assign(c, t)
   local pm = c.params
@@ -821,6 +1082,10 @@ function draw_perf_panel(w, h, M)
             perf_resize(sel, PERF_RS.h, g, mx, my)
           else
             PERF_RS = nil
+            if sel then
+              perf_update_owner(sel)
+              if sel.type == 'frame' then perf_revalidate(sel) end
+            end
             perf_save('Resize a control')
           end
         elseif PERF_MV then                                       -- a control is being dragged: it moves on the grid
@@ -831,7 +1096,10 @@ function draw_perf_panel(w, h, M)
               perf_move(sel, PERF_MV, g, mx, my)
             end
           else
-            if PERF_MV.moving then perf_save('Move a control') end
+            if PERF_MV.moving then
+              if sel then perf_update_owner(sel) end
+              perf_save('Move a control')
+            end
             PERF_MV = nil
           end
         elseif over and ig.IsMouseDoubleClicked(ctx, 0) and perf_find(perf_hit(g, mx, my)) then
@@ -849,6 +1117,12 @@ function draw_perf_panel(w, h, M)
               local o = { col = c.col, row = c.row, x2 = c.x2, y2 = c.y2 }
               PERF_MV = { id = c.id, mx = mx, my = my, c0 = o,
                           fx = (mx - g.x) / g.cs, fy = (my - g.y) / g.cs }
+              if c.type == 'frame' then
+                PERF_MV.mem = {}
+                for _, m in ipairs(perf_members(c)) do
+                  PERF_MV.mem[#PERF_MV.mem + 1] = { m = m, col = m.col, row = m.row, x2 = m.x2, y2 = m.y2 }
+                end
+              end
             end
           end
         elseif over and ig.IsMouseClicked(ctx, 1) then
@@ -883,6 +1157,7 @@ function draw_perf_panel(w, h, M)
       -- then the lines
       local order = {}
       for _, c in ipairs(PERF_CTLS) do if c.type == 'frame' then order[#order + 1] = c end end
+      table.sort(order, function(a, b) return a.cw * a.ch > b.cw * b.ch end)       -- (a frame inside another is drawn over it)
       for _, c in ipairs(PERF_CTLS) do if c.type ~= 'frame' and c.type ~= 'line' then order[#order + 1] = c end end
       for _, c in ipairs(PERF_CTLS) do if c.type == 'line' then order[#order + 1] = c end end
       local lit = (ink & 0xFFFFFF00) | 0x90
@@ -896,18 +1171,17 @@ function draw_perf_panel(w, h, M)
             ig.DrawList_AddCircleFilled(pdl, x1, y1, 3.5, selected and T.glow or ink, 0)
             ig.DrawList_AddCircleFilled(pdl, x2, y2, 3.5, selected and T.glow or ink, 0)
           elseif c.type == 'frame' then
-            local x1, y1, x2, y2 = perf_bounds(c, g)
-            ig.DrawList_AddRect(pdl, x1, y1, x2, y2, col, 4, 0, selected and 2 or 1.5)
-            ig.DrawList_AddText(pdl, x1 + 8, y1 + 4, (ink & 0xFFFFFF00) | 0xB0, fit_text(c.params.label .. '  ' .. c.id, x2 - x1 - 16))
+            perf_frame(c, pdl, g, ink, selected)
           else
             local cx, cy = gx + c.col * cs, gy + c.row * cs
             local cw, chh = c.cw * cs, c.ch * cs
-            if not perf_single(c) then
+            local draw = PERF_DRAW[c.type]
+            if not draw then
               ig.DrawList_AddRectFilled(pdl, cx + 2, cy + 2, cx + cw - 2, cy + chh - 2, (ink & 0xFFFFFF00) | 0x18, 4)
               ig.DrawList_AddRect(pdl, cx + 2, cy + 2, cx + cw - 2, cy + chh - 2, col, 4, 0, selected and 2 or 1)
             end
-            if perf_single(c) then
-              (c.type == 'button' and perf_button or perf_encoder)(c, pdl, cx + 2, cy + 2, cw - 4, chh - 4, ink, S.design and not alt, T.glow, selected)
+            if draw then
+              draw(c, pdl, cx + 2, cy + 2, cw - 4, chh - 4, ink, S.design and not alt, T.glow, selected)
             else
               local ts = math.min(cw, chh, cs * 1.2) - 8
               ctl_thumb(pdl, c.type, cx + (cw - ts) / 2, cy + (chh - ts) / 2, ts, ink)
@@ -929,10 +1203,14 @@ function draw_perf_panel(w, h, M)
         if c and ig.MenuItem(ctx, 'Control inspector...') then perf_open_cinsp() end
         if c and ig.MenuItem(ctx, 'Remove ' .. c.id) then
           local id = c.id
-          later[#later + 1] = function()
-            for i, k in ipairs(PERF_CTLS) do if k.id == id then table.remove(PERF_CTLS, i); break end end
-            if PERF_SEL == id then PERF_SEL = nil end
-            perf_save('Remove a control')
+          local n = c.type == 'frame' and #perf_members(c) or 0
+          if n > 0 then                                  -- a frame with controls in it: what to do with them?
+            request_confirm(('The frame %s holds %d control%s.\n\nDelete them with the frame, or delete only the frame and leave them on the panel?')
+                              :format(id, n, n == 1 and '' or 's'),
+                            function() perf_remove(id, true) end, 'Delete them too', nil,
+                            { label = 'Only the frame', fn = function() perf_remove(id, false) end })
+          else
+            later[#later + 1] = function() perf_remove(id, false) end
           end
         end
         ig.EndPopup(ctx)

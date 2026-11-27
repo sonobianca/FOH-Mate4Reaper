@@ -104,6 +104,92 @@ function perf_button_value(c, tr, fxi, key, caption, dflt)
   end
 end
 
+-- the options of a label: its text, one line or several, where it sits in its box, its color, size and font
+PERF_FONTS = { { nil, 'Default' }, { 'bold', 'Bold' }, { 'serif', 'Serif' }, { 'mono', 'Monospace' } }
+function perf_label_options(c)
+  local pm = c.params
+  ig.Text(ctx, 'Text')
+  local rv, v
+  if pm.multi then
+    rv, v = ig.InputTextMultiline(ctx, '##ltext', pm.text or '', -1, 90)
+  else
+    ig.SetNextItemWidth(ctx, -1)
+    rv, v = ig.InputText(ctx, '##ltext', pm.text or '')
+  end
+  if rv then pm.text = v end
+  if ig.IsItemDeactivatedAfterEdit(ctx) then perf_save('Change a control') end
+  rv, v = ig.Checkbox(ctx, 'Several lines (single line by default)', pm.multi == true)
+  if rv then
+    pm.multi = v
+    if not v then pm.text = (pm.text or ''):gsub('[\r\n]+', ' ') end
+    perf_save('Change a control')
+  end
+  ig.Text(ctx, 'Horizontal')
+  for i, nm in ipairs({ 'Left', 'Center', 'Right' }) do
+    ig.SameLine(ctx)
+    if ig.RadioButton(ctx, nm .. '##lha', (pm.ha or 0) == i - 1) then pm.ha = i - 1; perf_save('Change a control') end
+  end
+  ig.Text(ctx, 'Vertical')
+  for i, nm in ipairs({ 'Top', 'Middle', 'Bottom' }) do
+    ig.SameLine(ctx)
+    if ig.RadioButton(ctx, nm .. '##lva', (pm.va or 1) == i - 1) then pm.va = i - 1; perf_save('Change a control') end
+  end
+  ig.AlignTextToFramePadding(ctx)
+  ig.Text(ctx, 'Font')
+  ig.SameLine(ctx)
+  ig.SetNextItemWidth(ctx, 140)
+  local cur = 'Default'
+  for _, o in ipairs(PERF_FONTS) do if o[1] == pm.font then cur = o[2] end end
+  if ig.BeginCombo(ctx, '##lfont', cur) then
+    for _, o in ipairs(PERF_FONTS) do
+      if ig.Selectable(ctx, o[2], o[1] == pm.font) then pm.font = o[1]; perf_save('Change a control') end
+    end
+    ig.EndCombo(ctx)
+  end
+  ig.AlignTextToFramePadding(ctx)
+  ig.Text(ctx, 'Size')
+  ig.SameLine(ctx)
+  ig.SetNextItemWidth(ctx, 90)
+  local rvs, sz = ig.InputInt(ctx, '##lsize', math.floor(pm.size or ig.GetFontSize(ctx) + 0.5), 1, 4)
+  if rvs then pm.size = clamp(sz, 6, 120); perf_save('Change a control') end
+  field_unit('px')
+  if pm.size then
+    ig.SameLine(ctx)
+    if ig.SmallButton(ctx, 'Default size') then pm.size = nil; perf_save('Change a control') end
+  end
+  if not new_font_api then ig.TextDisabled(ctx, 'The size needs a newer ReaImGui (0.10 or later).') end
+  rv, v = ig.Checkbox(ctx, 'Own color', pm.color ~= nil)
+  if rv then if v then pm.color = 0xFFFFFF else pm.color = nil end; perf_save('Change a control') end
+  if pm.color then
+    ig.SameLine(ctx)
+    local rvk, col = ig.ColorEdit3(ctx, '##lcol', pm.color, ig.ColorEditFlags_NoInputs())
+    if rvk then pm.color = col; perf_save('Change a control') end
+  end
+  rv, v = ig.Checkbox(ctx, 'Frame', pm.frame == true)
+  if rv then pm.frame = v; perf_save('Change a control') end
+end
+
+-- the options of a frame: a title (none by default), at the top or the bottom
+function perf_frame_options(c)
+  local pm = c.params
+  ig.Text(ctx, 'Title (none when empty)')
+  ig.SetNextItemWidth(ctx, -1)
+  local rv, v = ig.InputText(ctx, '##ftitle', pm.title or '')
+  if rv then pm.title = v end
+  if ig.IsItemDeactivatedAfterEdit(ctx) then perf_save('Change a control') end
+  local has = pm.title and pm.title ~= ''
+  if not has and ig.BeginDisabled then ig.BeginDisabled(ctx, true) end
+  ig.Text(ctx, 'Title at')
+  ig.SameLine(ctx)
+  if ig.RadioButton(ctx, 'Top##ftp', pm.title_bottom ~= true) then pm.title_bottom = false; perf_save('Change a control') end
+  ig.SameLine(ctx)
+  if ig.RadioButton(ctx, 'Bottom##ftp', pm.title_bottom == true) then pm.title_bottom = true; perf_save('Change a control') end
+  if not has and ig.EndDisabled then ig.EndDisabled(ctx) end
+  local n = #perf_members(c)
+  ig.TextDisabled(ctx, n == 0 and 'Controls dropped inside this frame belong to it: they move with it.'
+                              or ('It holds %d control%s: they move with it.'):format(n, n == 1 and '' or 's'))
+end
+
 function draw_perf_cinsp()
   if not S.cinsp_open then return end
   if not S.design then S.cinsp_open = false; return end
@@ -133,7 +219,8 @@ function draw_perf_cinsp()
       if ig.BeginPopup(ctx, 'perf_move_page') then
         for _, p2 in ipairs(PERF_PAGES) do
           if ig.MenuItem(ctx, p2.name .. '##mp' .. p2.id, nil, false, p2.id ~= c.page) then
-            c.page = p2.id
+            c.page, c.owner = p2.id, nil
+            if c.type == 'frame' then for _, m in ipairs(perf_members(c)) do m.page = p2.id end end    -- (what it holds goes along)
             PERF_SEL, PERF_RS, PERF_MV = nil, nil, nil          -- it is not on the page shown any more
             perf_save('Move a control to another page')
           end
@@ -141,8 +228,12 @@ function draw_perf_cinsp()
         ig.EndPopup(ctx)
       end
       ig.Separator(ctx)
-      if not perf_single(c) then
-        ig.TextWrapped(ctx, 'This kind of control can not be linked to a parameter yet. For now only the Single Control, the Slider and the Button can.')
+      if c.type == 'label' then
+        perf_label_options(c)
+      elseif c.type == 'frame' then
+        perf_frame_options(c)
+      elseif not perf_single(c) then
+        ig.TextWrapped(ctx, 'This kind of control has no options yet.')
       else
         ig.Text(ctx, 'Parameter')
         local txt, tr, fxi = nil, nil, nil
@@ -185,7 +276,7 @@ function draw_perf_cinsp()
         end
 
         -- which control it is: Automatic follows the parameter (an encoder, a pan, a drop-down, a toggle...)
-        if c.type ~= 'button' then
+        if perf_dial(c) then
         ig.Text(ctx, 'Control')
         ig.SameLine(ctx)
         ig.SetNextItemWidth(ctx, -1)
@@ -213,7 +304,11 @@ function draw_perf_cinsp()
         if rv then pm.show_name = v; perf_save('Change a control') end
         rv, v = ig.Checkbox(ctx, 'Show the value', pm.show_value == true)
         if rv then pm.show_value = v; perf_save('Change a control') end
-        if c.type ~= 'button' then
+        if c.type == 'valuebox' then
+          rv, v = ig.Checkbox(ctx, 'Editable (double-click the box to type a value)', pm.editable == true)
+          if rv then pm.editable = v; perf_save('Change a control') end
+        end
+        if perf_dial(c) then
           rv, v = ig.Checkbox(ctx, 'Frame', pm.frame == true)
           if rv then pm.frame = v; perf_save('Change a control') end
         end
@@ -227,9 +322,9 @@ function draw_perf_cinsp()
           local rvk, col = ig.ColorEdit3(ctx, '##ccol', pm.color, ig.ColorEditFlags_NoInputs())
           if rvk then pm.color = col; perf_save('Change a control') end
         end
-        if c.type ~= 'button' then ig.TextDisabled(ctx, 'A 1 x 1 control shows no text.') end
+        if perf_dial(c) then ig.TextDisabled(ctx, 'A 1 x 1 control shows no text.') end
         -- direction, default, limits and curve: the control's own (not the parameter's)
-        if txt and c.type ~= 'button' then
+        if txt and perf_dial(c) then
           ig.Separator(ctx)
           local row = perf_row(c)
           local k = param_kind(tr, fxi, row)

@@ -17,13 +17,14 @@ end
 -- 0.9  : CreateFont(family, size, flags) + PushFont(ctx, font)
 new_font_api = reaimgui_version() >= 10
 
-function make_bold_font(size)
-  local bold = reaper.ImGui_FontFlags_Bold and reaper.ImGui_FontFlags_Bold() or 0
+function make_bold_font(size, family, plain)
+  local bold = (not plain) and reaper.ImGui_FontFlags_Bold and reaper.ImGui_FontFlags_Bold() or 0
+  family = family or 'sans-serif'
   local ok, f = pcall(function()
     if new_font_api then
-      return reaper.ImGui_CreateFont('sans-serif', bold)
+      return reaper.ImGui_CreateFont(family, bold)
     end
-    return reaper.ImGui_CreateFont('sans-serif', size, bold)
+    return reaper.ImGui_CreateFont(family, size, bold)
   end)
   if ok and f then
     pcall(reaper.ImGui_Attach, ctx, f)
@@ -33,6 +34,7 @@ function make_bold_font(size)
 end
 
 name_font, title_font, head_font, sect_font = nil, nil, nil, nil
+reg_font, serif_font, mono_font = nil, nil, nil     -- the fonts a label can use (regular sans, serif, monospace)
 
 -- Each window that docks has a context of its own: REAPER names a docker tab after the context's label
 -- (the text before "##"), not after the window, so the Racks window, the Parameters (the tree) and the
@@ -49,6 +51,9 @@ function create_fonts()
   f.title = new_font_api and f.name or make_bold_font(TITLE_FONT_SIZE)
   f.head  = new_font_api and f.name or make_bold_font(HEAD_FONT_SIZE)
   f.sect  = new_font_api and f.name or make_bold_font(SECT_FONT_SIZE)
+  f.reg   = make_bold_font(15, 'sans-serif', true)
+  f.serif = make_bold_font(15, 'serif', true)
+  f.mono  = make_bold_font(15, 'monospace', true)
   CTX_FONTS[ctx] = f
 end
 
@@ -56,6 +61,7 @@ function use_ctx(c)
   ctx = c
   local f = CTX_FONTS[c] or {}
   name_font, title_font, head_font, sect_font = f.name, f.title, f.head, f.sect
+  reg_font, serif_font, mono_font = f.reg, f.serif, f.mono
 end
 
 function ctx_valid(c)
