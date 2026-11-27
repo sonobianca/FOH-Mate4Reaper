@@ -80,7 +80,7 @@ function perf_button_value(c, tr, fxi, key, caption, dflt)
   local num, unit, isnum = param_text_split(param_text_at(tr, fxi, pm.idx, v))
   local st = BTN_EDIT[key]
   if not st then st = {}; BTN_EDIT[key] = st end
-  local k = ('%s:%.6f'):format(c.id, v)
+  local k = ('%s:%s:%d:%.6f'):format(c.id, tostring(pm.fx), pm.idx or -1, v)
   if st.k ~= k and not st.act then st.k, st.t = k, num end
   ig.AlignTextToFramePadding(ctx)
   ig.Text(ctx, caption)

@@ -283,6 +283,7 @@ function perf_load_if_needed()
       end
       if f[15] and f[15] ~= '' then pm.color = tonumber(f[15], 16) end
       if pm.tr and f[16] and f[16] ~= '' then pm.row = param_row_decode(perf_unesc(f[16])) end
+      if c.type == 'button' and not (f[17] and f[17] ~= '') then pm.show_value = false end   -- (a button placed before 0.15.56)
       if c.type == 'button' and f[17] and f[17] ~= '' then
         local m, lo, hi = f[17]:match('^(%a)([%d%.%-]+);([%d%.%-]+)$')
         if m then pm.mode, pm.off_val, pm.on_val = (m == 'M') and 'momentary' or 'toggle', tonumber(lo) or 0, tonumber(hi) or 1 end
@@ -726,7 +727,23 @@ function perf_assign(c, t)
   local pm = c.params
   local newtr = reaper.GetTrackGUID(t.tr)
   if pm.tr ~= newtr or pm.fx ~= t.guid or pm.idx ~= t.idx then pm.row = nil end   -- (limits and curve of another parameter mean nothing here)
+  local changed = pm.tr ~= newtr or pm.fx ~= t.guid or pm.idx ~= t.idx
   pm.tr, pm.fx, pm.idx, pm.pname = newtr, t.guid, t.idx, t.name
+  if c.type == 'button' and changed then       -- a new parameter: its range, its unit; the values start at its two ends
+    pm.off_val, pm.on_val = 0, 1
+    local fxi = fx_guid_map(t.tr)[t.guid]
+    if fxi and param_kind(t.tr, fxi, perf_row(c)).kind ~= 'toggle' then
+      -- not an on / off parameter: which of the two values is where it is now?
+      local cur = reaper.TrackFX_GetParamNormalized(t.tr, fxi, t.idx)
+      local cid = c.id
+      request_confirm(('The button is linked to "%s", which is not an on / off parameter.\n\nIs its current value (%s) the On value or the Off value of the button?')
+                        :format(t.name, param_text_at(t.tr, fxi, t.idx, cur)),
+                      function() local k = perf_find(cid); if k then k.params.on_val = cur; perf_save('Change a control') end end,
+                      'It is the On value', nil,
+                      { label = 'It is the Off value',
+                        fn = function() local k = perf_find(cid); if k then k.params.off_val = cur; perf_save('Change a control') end end })
+    end
+  end
   perf_save('Link a control to a parameter')
 end
 
