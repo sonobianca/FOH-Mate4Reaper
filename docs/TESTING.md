@@ -3,11 +3,11 @@
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are not kept here: they go to `docs/archive/TESTING-done-YYYY-MM-DD.md` at the end of each day
 (one file per day, never read at the start of a session).
-New items get the next free number (next: 294).
+New items get the next free number (next: 295).
 
 ## Open
 
-- [ ] 293. (0.15.50) Sliders pixel perfect, horizontal and vertical, at a few sizes (4x2, 2x4, bigger) and in Daylight: the track, its fill (the value band) and the handle are centered on the same line (the band is exactly in the middle of the track, equal on both sides); thin lines and edges are sharp, not blurred or doubled; marks are evenly spaced bars; the handle has equal margins either side; the name and the value text are centered under it. A pan fills from the exact center; a width bar grows equally on both sides of the middle.
+- [ ] 294. (0.15.51) Hover glow on the panel's controls (Single Control and Slider, design mode off, also in Show mode): pointing at one makes a little glow of a few rings appear around the whole control, like a quick access row's; it stays while you turn the control (mouse button down), even if the pointer leaves it, and goes when you let go. No glow in design mode, or for a control that is not linked yet. The help line says what the mouse does.
 - [ ] 287. (0.15.46) A horizontal slider in a single row of cells (4 x 1) is visible: its track gets the room, and the value, then the name, are left out when there is not enough height for them (a taller one, 4 x 2, shows both). A vertical slider (1 x 4) keeps its text.
 - [ ] 286. (0.15.46) Slider orientation always fits its cells: a slider whose cells are taller than wide is vertical, wider than tall is horizontal (also one saved by an earlier version in the wrong direction: it corrects itself when the project loads). Orientation > Vertical turns a 4 x 1 into 1 x 4, Horizontal turns it back; picking the one it already is does nothing.
 - [ ] 285. (0.15.45) Horizontal and vertical were swapped on the sliders placed in earlier versions (a vertical placeholder came up horizontal inside its tall cells). Now an old vertical slider is vertical and an old horizontal one is horizontal. Also check a new Slider: dropped it is horizontal (4 x 1); Orientation > Vertical turns it vertical (1 x 4); Horizontal turns it back; after closing and reopening the project it is as you left it.

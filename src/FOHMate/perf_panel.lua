@@ -546,6 +546,7 @@ end
 
 PERF_TRMAP, PERF_TRMAP_F = {}, -1
 PERF_MM = {}        -- per control: what draw_control keeps between frames
+PERF_ACTIVE = nil   -- the control being turned (it keeps its glow while the mouse button is down)
 
 -- the rack's track from its guid (the racks of the project, worked out once a frame)
 function perf_track(guid)
@@ -637,6 +638,19 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
   if show_name then
     local nm = fit_text(caption, w - 8)
     ig.DrawList_AddText(dl, math.floor(x + (w - ig.CalcTextSize(ctx, nm)) / 2), math.floor(ty), live and ink or (grey | 0x90), nm)
+  end
+  -- the little glow of a control that is pointed at (or being turned), like a quick access row's: a few rings
+  -- around the whole control. Not in design mode, where the panel selects and moves it.
+  local inside = ig.IsWindowHovered(ctx) and mouse_in(x, y, x + w, y + h)
+  if not design and inside and ig.IsMouseClicked(ctx, 0) then PERF_ACTIVE = c.id end       -- turning it: the glow stays
+  if PERF_ACTIVE == c.id and not ig.IsMouseDown(ctx, 0) then PERF_ACTIVE = nil end
+  if live and not design and (PERF_ACTIVE == c.id or inside) then (ig.IsWindowHovered(ctx) and mouse_in(x, y, x + w, y + h))) then
+    local base = T.glow & 0xFFFFFF00
+    for i = 1, 3 do
+      local a = math.floor(170 * (1 - (i - 1) / 3) ^ 2)
+      ig.DrawList_AddRect(dl, x - i, y - i, x + w + i, y + h + i, base | a, ROUNDING + i, 0, 1)
+    end
+    hint_hovered('Drag or scroll: change the value' .. ((pm.row and pm.row.def) and '  \194\183  double-click: the default' or ''))
   end
 end
 
