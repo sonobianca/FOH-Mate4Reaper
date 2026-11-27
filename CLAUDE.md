@@ -4,7 +4,10 @@ Live-sound toolkit for REAPER, written in Lua (ReaImGui). Main script: `src/FOHM
 the modules in `src/FOHMate/` (list and order in its `MODULES` table). Docs in
 `docs/`, `CHANGELOG.md` and `README.md` at the root.
 
-**At the start of any work session, read `docs/TESTING.md` and `docs/ROADMAP.md`.**
+**At the start of any work session, read `docs/TESTING.md` (open items only) and `docs/ROADMAP.md`.**
+Never read `docs/archive/` or `MY_CHECKS.archive-*.json` unless Bianca asks (grep them if a past result is needed).
+Keep spending low: read files in parts (offset/limit) or grep first, never whole big files; prefer small
+sessions; no screenshots unless a check needs one.
 
 Bianca (owner) is a live sound engineer, not a full-time programmer: explain changes in plain
 language and keep them small.
@@ -46,7 +49,9 @@ language and keep them small.
    that line instead of adding one.
 5. Bianca tests in REAPER; the script can't be run here. After a change, say exactly what to check
    and add it to `docs/TESTING.md` as a numbered open item. When Bianca reports results by number,
-   tick the item, move it to Done and note what was found.
+   remove the item from TESTING.md and append it, ticked with what was found, to today's
+   `docs/archive/TESTING-done-YYYY-MM-DD.md`. Once a day (first session of the day) also archive done
+   checks of `MY_CHECKS.json` into `MY_CHECKS.archive-YYYY-MM-DD.json`, leaving only open ones.
 6. Never run git merge, rebase or delete branches. Never run git push on my own: only when Bianca
    tells me to in that moment (a branch, or a release tag), and only what she named. Work on a branch,
    commit in small steps, and say when it is ready to push. Bianca merges in GitHub Desktop, in the
