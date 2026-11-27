@@ -3,11 +3,11 @@
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are not kept here: they go to `docs/archive/TESTING-done-YYYY-MM-DD.md` at the end of each day
 (one file per day, never read at the start of a session).
-New items get the next free number (next: 295).
+New items get the next free number (next: 296).
 
 ## Open
 
-- [ ] 294. (0.15.54; the extra glow of 0.15.51 and 0.15.53 was taken out) Pointing at a control on the panel does what the encoders already did: its outline lightens toward white (an encoder's ring, a drop-down's ring, a toggle's ring turns blue, a slider's track outline and handle outline lighten), nothing else is added around it, and no frame is drawn unless Frame is ticked in the inspector. In design mode nothing lights up. New: the FX the control belongs to glows in its rack above while the control is pointed at, in the control's color (as the quick access rows do).
+- [ ] 295. (0.15.55) Playing the controls in design mode: hold Alt (Option on a Mac) over the panel: the linked controls (encoder, slider...) can be operated (drag, wheel, double-click) and highlight as in Show mode (the FX glows in its rack), and clicking them no longer selects or moves them; let go of the key and design mode is back (select, move, resize). A selection stays visible while playing. The help line over a control says to hold the key. Dragging a control while holding the key never moves it. Undo is not affected (the parameter changes are not panel changes).
 - [ ] 287. (0.15.46) A horizontal slider in a single row of cells (4 x 1) is visible: its track gets the room, and the value, then the name, are left out when there is not enough height for them (a taller one, 4 x 2, shows both). A vertical slider (1 x 4) keeps its text.
 - [ ] 286. (0.15.46) Slider orientation always fits its cells: a slider whose cells are taller than wide is vertical, wider than tall is horizontal (also one saved by an earlier version in the wrong direction: it corrects itself when the project loads). Orientation > Vertical turns a 4 x 1 into 1 x 4, Horizontal turns it back; picking the one it already is does nothing.
 - [ ] 285. (0.15.45) Horizontal and vertical were swapped on the sliders placed in earlier versions (a vertical placeholder came up horizontal inside its tall cells). Now an old vertical slider is vertical and an old horizontal one is horizontal. Also check a new Slider: dropped it is horizontal (4 x 1); Orientation > Vertical turns it vertical (1 x 4); Horizontal turns it back; after closing and reopening the project it is as you left it.

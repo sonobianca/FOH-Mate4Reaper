@@ -716,7 +716,11 @@ function draw_perf_panel(w, h, M)
       ig.InvisibleButton(ctx, 'perf_bg', gw, gh)
       local over = ig.IsItemHovered(ctx)
       local g = PERF_GRID
-      if S.design then
+      -- design mode: holding Alt / Option plays the controls (they turn and glow as in Show mode) instead of selecting
+      -- and moving them
+      local alt = S.design and mod_down('alt')
+      if alt then PERF_RS, PERF_MV = nil, nil end
+      if S.design and not alt then
         local mx, my = ig.GetMousePos(ctx)
         local sel = perf_find(PERF_SEL)
         if PERF_RS then                                           -- a handle is held: the control follows the pointer
@@ -768,7 +772,7 @@ function draw_perf_panel(w, h, M)
           elseif c then
             ig.SetMouseCursor(ctx, ig.MouseCursor_ResizeAll())      -- it can be dragged
           end
-          hint_hovered(c and ('%s %s  \194\183  click: select  \194\183  drag: move  \194\183  double-click: its inspector  \194\183  right-click: more'):format(c.params.label, c.id)
+          hint_hovered(c and ('%s %s  \194\183  click: select  \194\183  drag: move  \194\183  double-click: its inspector  \194\183  right-click: more  \194\183  hold %s: play it'):format(c.params.label, c.id, mod_label('alt'))
                          or 'Click empty space: nothing selected  \194\183  right-click: the panel menu')
         end
       else
@@ -811,7 +815,7 @@ function draw_perf_panel(w, h, M)
               ig.DrawList_AddRect(pdl, cx + 2, cy + 2, cx + cw - 2, cy + chh - 2, col, 4, 0, selected and 2 or 1)
             end
             if perf_single(c) then
-              perf_encoder(c, pdl, cx + 2, cy + 2, cw - 4, chh - 4, ink, S.design, T.glow, selected)
+              perf_encoder(c, pdl, cx + 2, cy + 2, cw - 4, chh - 4, ink, S.design and not alt, T.glow, selected)
             else
               local ts = math.min(cw, chh, cs * 1.2) - 8
               ctl_thumb(pdl, c.type, cx + (cw - ts) / 2, cy + (chh - ts) / 2, ts, ink)
