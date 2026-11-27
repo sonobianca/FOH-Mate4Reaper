@@ -134,9 +134,9 @@ PERF_UNDO = nil
 function perf_undo_mark(label) PERF_UNDO = label end
 function perf_undo_commit()
   if PERF_UNDO and not ig.IsMouseDown(ctx, 0) then
-    -- 8: only the project's own settings (where the panel is kept), not the tracks and FX: undoing the panel must
-    -- not put the parameters back to the values they had
-    reaper.Undo_OnStateChangeEx2(0, PERF_UNDO, 8, -1)
+    -- everything but the FX (flag 2): the panel is kept in the project's own data, and undoing it must not put the
+    -- parameters back to the values they had (1 tracks, 4 items, 8 project settings, 16 freeze states)
+    reaper.Undo_OnStateChangeEx2(0, PERF_UNDO, 1 | 4 | 8 | 16, -1)
     PERF_UNDO = nil
   end
 end
