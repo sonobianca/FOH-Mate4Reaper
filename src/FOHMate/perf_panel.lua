@@ -188,8 +188,8 @@ function perf_new_params(label, kind)
   local pm = { label = label, show_name = true, show_value = true, frame = false, vertical = false }
   if kind == 'label' then       -- a label: one line of text, left, in the middle, the panel's ink and the usual size
     pm.text, pm.multi, pm.ha, pm.va = 'Label', false, 0, 1
-  elseif kind == 'line' then    -- a line: solid, 3 px, a round dot at each end, the panel's ink
-    pm.end1, pm.end2, pm.pattern, pm.thick = 'circle', 'circle', 'solid', 3
+  elseif kind == 'line' then    -- a line: solid, 3 px, no end shape, the panel's ink
+    pm.end1, pm.end2, pm.pattern, pm.thick = 'none', 'none', 'solid', 3
   elseif kind == 'frame' then   -- a frame: no title; when it has one, it is at the top, outside, left, no box
     pm.title, pm.title_bottom, pm.title_ha, pm.title_box, pm.title_in = '', false, 0, false, false
   elseif kind == 'valuebox' then   -- a value box: read only (double-click to type a value when it is editable)
@@ -960,8 +960,8 @@ function perf_line(c, dl, g, ink, selected)
   else
     ig.DrawList_AddLine(dl, x1, y1, x2, y2, col, t)
   end
-  perf_line_end(dl, pm.end1 or 'circle', x1, y1, -ux, -uy, t, col)
-  perf_line_end(dl, pm.end2 or 'circle', x2, y2, ux, uy, t, col)
+  perf_line_end(dl, pm.end1 or 'none', x1, y1, -ux, -uy, t, col)
+  perf_line_end(dl, pm.end2 or 'none', x2, y2, ux, uy, t, col)
 end
 
 -- A frame: a container. Drawn under the other controls. Its title (when it has one) is at the top or the bottom, outside

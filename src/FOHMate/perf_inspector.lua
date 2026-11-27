@@ -186,8 +186,8 @@ function perf_line_options(c)
       ig.EndCombo(ctx)
     end
   end
-  combo('Start', '##lend1', PERF_ENDS, pm.end1 or 'circle', 'end1')
-  combo('End', '##lend2', PERF_ENDS, pm.end2 or 'circle', 'end2')
+  combo('Start', '##lend1', PERF_ENDS, pm.end1 or 'none', 'end1')
+  combo('End', '##lend2', PERF_ENDS, pm.end2 or 'none', 'end2')
   combo('Pattern', '##lpat', PERF_PATTERNS, pm.pattern or 'solid', 'pattern')
   ig.AlignTextToFramePadding(ctx)
   ig.Text(ctx, 'Thickness')
