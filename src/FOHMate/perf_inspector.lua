@@ -71,6 +71,39 @@ function perf_link_text(pm)
   return ('%s  >  %s  >  %s'):format(raw_name(tr), clean_fx_name(fxname), pm.pname), tr, fxi
 end
 
+-- A button's off or on value (pm[key], a place in the parameter's range): typed with the parameter's own unit, or
+-- taken from where the parameter is now
+BTN_EDIT = {}
+function perf_button_value(c, tr, fxi, key, caption, dflt)
+  local pm = c.params
+  local v = pm[key] or dflt
+  local num, unit, isnum = param_text_split(param_text_at(tr, fxi, pm.idx, v))
+  local st = BTN_EDIT[key]
+  if not st then st = {}; BTN_EDIT[key] = st end
+  local k = ('%s:%.6f'):format(c.id, v)
+  if st.k ~= k and not st.act then st.k, st.t = k, num end
+  ig.AlignTextToFramePadding(ctx)
+  ig.Text(ctx, caption)
+  ig.SameLine(ctx)
+  ig.SetNextItemWidth(ctx, 110)
+  local rv, typed = ig.InputTextWithHint(ctx, '##b' .. key, '', st.t or '',
+                                         isnum and ig.InputTextFlags_AutoSelectAll() or ig.InputTextFlags_ReadOnly())
+  if rv then st.t = typed end
+  st.act = ig.IsItemActive(ctx)
+  field_unit(unit)
+  if isnum and ig.IsItemDeactivatedAfterEdit(ctx) then
+    local t = (st.t or ''):gsub(',', '.')
+    local tn, tu, tis = param_text_split(t)
+    local nv = tis and param_find_value(tr, fxi, pm.idx, tonumber(tn), tu ~= '' and tu or unit)
+    if nv then pm[key] = nv; perf_save('Change a control') end
+  end
+  ig.SameLine(ctx)
+  if ig.SmallButton(ctx, 'Use current value##' .. key) then
+    pm[key] = reaper.TrackFX_GetParamNormalized(tr, fxi, pm.idx)
+    perf_save('Change a control')
+  end
+end
+
 function draw_perf_cinsp()
   if not S.cinsp_open then return end
   if not S.design then S.cinsp_open = false; return end
@@ -109,7 +142,7 @@ function draw_perf_cinsp()
       end
       ig.Separator(ctx)
       if not perf_single(c) then
-        ig.TextWrapped(ctx, 'This kind of control can not be linked to a parameter yet. For now only the Single Control and the Slider can.')
+        ig.TextWrapped(ctx, 'This kind of control can not be linked to a parameter yet. For now only the Single Control, the Slider and the Button can.')
       else
         ig.Text(ctx, 'Parameter')
         local txt, tr, fxi = nil, nil, nil
@@ -134,7 +167,25 @@ function draw_perf_cinsp()
         if unlinked and ig.EndDisabled then ig.EndDisabled(ctx) end
         ig.Separator(ctx)
 
+        if c.type == 'button' then
+          -- a button: toggle or momentary, and the two values it puts the parameter at
+          ig.Text(ctx, 'Mode')
+          ig.SameLine(ctx)
+          if ig.RadioButton(ctx, 'Toggle##bmode', pm.mode ~= 'momentary') then pm.mode = 'toggle'; perf_save('Change a control') end
+          ig.SameLine(ctx)
+          if ig.RadioButton(ctx, 'Momentary##bmode', pm.mode == 'momentary') then pm.mode = 'momentary'; perf_save('Change a control') end
+          ig.TextDisabled(ctx, pm.mode == 'momentary' and 'On while the mouse button is held, back to the off value when let go.'
+                                                       or 'Each click switches between the off and the on value.')
+          if txt then
+            perf_button_value(c, tr, fxi, 'off_val', 'Off value', 0)
+            perf_button_value(c, tr, fxi, 'on_val', 'On value', 1)
+          else
+            ig.TextDisabled(ctx, 'Link a parameter to set the off and on values.')
+          end
+        end
+
         -- which control it is: Automatic follows the parameter (an encoder, a pan, a drop-down, a toggle...)
+        if c.type ~= 'button' then
         ig.Text(ctx, 'Control')
         ig.SameLine(ctx)
         ig.SetNextItemWidth(ctx, -1)
@@ -146,6 +197,7 @@ function draw_perf_cinsp()
           end
           ig.EndCombo(ctx)
         end
+        end      -- (not for a button)
 
         -- a slider: which way it lies
         if c.type == 'slider' then
@@ -161,8 +213,10 @@ function draw_perf_cinsp()
         if rv then pm.show_name = v; perf_save('Change a control') end
         rv, v = ig.Checkbox(ctx, 'Show the value', pm.show_value == true)
         if rv then pm.show_value = v; perf_save('Change a control') end
-        rv, v = ig.Checkbox(ctx, 'Frame', pm.frame == true)
-        if rv then pm.frame = v; perf_save('Change a control') end
+        if c.type ~= 'button' then
+          rv, v = ig.Checkbox(ctx, 'Frame', pm.frame == true)
+          if rv then pm.frame = v; perf_save('Change a control') end
+        end
         rv, v = ig.Checkbox(ctx, 'Color of the rack', pm.color == nil)
         if rv then
           if v then pm.color = nil else pm.color = 0x6FB4FF end
@@ -173,9 +227,9 @@ function draw_perf_cinsp()
           local rvk, col = ig.ColorEdit3(ctx, '##ccol', pm.color, ig.ColorEditFlags_NoInputs())
           if rvk then pm.color = col; perf_save('Change a control') end
         end
-        ig.TextDisabled(ctx, 'A 1 x 1 control shows no text.')
+        if c.type ~= 'button' then ig.TextDisabled(ctx, 'A 1 x 1 control shows no text.') end
         -- direction, default, limits and curve: the control's own (not the parameter's)
-        if txt then
+        if txt and c.type ~= 'button' then
           ig.Separator(ctx)
           local row = perf_row(c)
           local k = param_kind(tr, fxi, row)

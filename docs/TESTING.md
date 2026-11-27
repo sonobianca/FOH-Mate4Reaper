@@ -3,10 +3,11 @@
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are not kept here: they go to `docs/archive/TESTING-done-YYYY-MM-DD.md` at the end of each day
 (one file per day, never read at the start of a session).
-New items get the next free number (next: 296).
+New items get the next free number (next: 297).
 
 ## Open
 
+- [ ] 296. (0.15.56) The **Button** (library, Single controls): drop it (2 x 1), it can be resized freely by its handles (any size, both ways). In the control inspector (double-click it): link a parameter; Mode: Toggle or Momentary; Off value and On value (typed with the parameter's own unit, e.g. dB or %, or "Use current value" to take where the parameter is now; start at the bottom and top of its range); Show the name (on) / Show the value (off by default), color; no Frame, Control or limits. Playing it (design mode off, or Alt held in design mode): Toggle = each click switches between off and on value; Momentary = on while the mouse button is held, back to off when let go. It is lit (filled) when the parameter is nearer its on value, even if the parameter is moved from the plugin; hovering lightens its outline and glows its FX in the rack. Saved with the project, undo works.
 - [ ] 287. (0.15.46) A horizontal slider in a single row of cells (4 x 1) is visible: its track gets the room, and the value, then the name, are left out when there is not enough height for them (a taller one, 4 x 2, shows both). A vertical slider (1 x 4) keeps its text.
 - [ ] 286. (0.15.46) Slider orientation always fits its cells: a slider whose cells are taller than wide is vertical, wider than tall is horizontal (also one saved by an earlier version in the wrong direction: it corrects itself when the project loads). Orientation > Vertical turns a 4 x 1 into 1 x 4, Horizontal turns it back; picking the one it already is does nothing.
 - [ ] 285. (0.15.45) Horizontal and vertical were swapped on the sliders placed in earlier versions (a vertical placeholder came up horizontal inside its tall cells). Now an old vertical slider is vertical and an old horizontal one is horizontal. Also check a new Slider: dropped it is horizontal (4 x 1); Orientation > Vertical turns it vertical (1 x 4); Horizontal turns it back; after closing and reopening the project it is as you left it.

@@ -184,8 +184,12 @@ function perf_unesc(t) return ((t or ''):gsub('%%(%x%x)', function(h) return str
 
 -- what a new control starts with: its label, and the options every control has (name and value shown, no frame,
 -- the rack's color)
-function perf_new_params(label)
-  return { label = label, show_name = true, show_value = true, frame = false, vertical = false }
+function perf_new_params(label, kind)
+  local pm = { label = label, show_name = true, show_value = true, frame = false, vertical = false }
+  if kind == 'button' then      -- a button shows only its label, switches on click, and goes between 0 and 100 %
+    pm.show_value, pm.mode, pm.off_val, pm.on_val = false, 'toggle', 0, 1
+  end
+  return pm
 end
 
 function perf_save(label)
@@ -199,6 +203,8 @@ function perf_save(label)
                     pm.show_value and 'v' or '', (pm.frame and 'F' or '') .. (pm.vertical and 'o' or ''), pm.color and ('%06X'):format(pm.color) or '')
     -- and its settings row (limits, curve, default...)
     link = link .. ',' .. ((pm.tr and pm.row) and perf_esc(param_row_encode(perf_row(c))) or '')
+    -- a button: its mode (T toggle, M momentary), then the off and the on values (0..1 of the parameter's range)
+    link = link .. ',' .. (c.type == 'button' and ('%s%.6f;%.6f'):format(pm.mode == 'momentary' and 'M' or 'T', pm.off_val or 0, pm.on_val or 1) or '')
     if c.type == 'line' then          -- a line: its two ends (grid points) take the place of the size
       lines[#lines + 1] = ('%s,%s,%d,%d,%d,%d,%s%s'):format(c.id, c.type, c.col, c.row, c.x2, c.y2, c.page, link)
     else
@@ -261,7 +267,7 @@ function perf_load_if_needed()
     if id and CTL_TYPES[kind] and tonumber(f[3]) and tonumber(f[4]) and tonumber(f[5]) and tonumber(f[6]) then
       -- (controls saved before there were pages go on the first page)
       local c = { id = id, type = kind, col = tonumber(f[3]), row = tonumber(f[4]), cw = tonumber(f[5]), ch = tonumber(f[6]),
-                  page = perf_page(f[7]) and f[7] or PERF_PAGES[1].id, params = perf_new_params(CTL_TYPES[kind].name) }
+                  page = perf_page(f[7]) and f[7] or PERF_PAGES[1].id, params = perf_new_params(CTL_TYPES[kind].name, kind) }
       if kind == 'line' then c.x2, c.y2, c.cw, c.ch = c.cw, c.ch, nil, nil end
       if legacy_vertical then c.params.vertical = true end
       if f[8] and f[8] ~= '' and f[9] and f[9] ~= '' and tonumber(f[10]) then      -- the parameter it is linked to
@@ -277,6 +283,10 @@ function perf_load_if_needed()
       end
       if f[15] and f[15] ~= '' then pm.color = tonumber(f[15], 16) end
       if pm.tr and f[16] and f[16] ~= '' then pm.row = param_row_decode(perf_unesc(f[16])) end
+      if c.type == 'button' and f[17] and f[17] ~= '' then
+        local m, lo, hi = f[17]:match('^(%a)([%d%.%-]+);([%d%.%-]+)$')
+        if m then pm.mode, pm.off_val, pm.on_val = (m == 'M') and 'momentary' or 'toggle', tonumber(lo) or 0, tonumber(hi) or 1 end
+      end
       if c.type == 'slider' then                          -- a slider lies along its longer side (one made by an earlier
         if not c.params.vertical and c.cw < c.ch then c.params.vertical = true       -- version could be turned the wrong way)
         elseif c.params.vertical and c.ch < c.cw then c.params.vertical = false end
@@ -292,7 +302,7 @@ function perf_add_control(kind, col, row)
   local def = CTL_TYPES[kind]
   PERF_SEQ = PERF_SEQ + 1
   local c = { id = 'c' .. PERF_SEQ, type = kind, col = col, row = row, cw = def.cw, ch = def.ch,
-              page = PERF_PAGE_ID, params = perf_new_params(def.name) }
+              page = PERF_PAGE_ID, params = perf_new_params(def.name, kind) }
   if kind == 'line' then c.x2, c.y2, c.cw, c.ch = col + def.cw, row, nil, nil end
   PERF_CTLS[#PERF_CTLS + 1] = c
   PERF_SEL = c.id
@@ -387,7 +397,7 @@ function perf_rmode(c)
 end
 
 -- the controls linked to a parameter (they have a parameter, a caption, options...)
-function perf_single(c) return c.type == 'encoder' or c.type == 'slider' end
+function perf_single(c) return c.type == 'encoder' or c.type == 'slider' or c.type == 'button' end
 
 -- a slider turned the other way: its cells turn with it (4 x 1 becomes 1 x 4), kept inside the grid
 function perf_set_orientation(c, vertical)
@@ -646,6 +656,71 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
   end
 end
 
+-- A button, linked to one parameter: it puts the parameter at its "on" value or its "off" value (set in the inspector,
+-- each a place in the parameter's range). Toggle: a click switches; Momentary: on while the mouse is held, off when let
+-- go. It is lit when the parameter is nearer its on value. It shows its label (the caption or the parameter's name),
+-- and the parameter's value only if asked for. Not linked, or the FX is gone: at rest, dim.
+function perf_button(c, dl, x, y, w, h, ink, design, sel_col, selected)
+  local pm = c.params
+  local tr = pm.tr and perf_track(pm.tr)
+  local fxi = tr and fx_guid_map(tr)[pm.fx]
+  local r = tr and fxi and perf_row(c)
+  local mm = r and param_row_memo(tr, r, fxi)
+  local live = mm and not mm.missing
+  local lo, hi = pm.off_val or 0, pm.on_val or 1
+  local base = pm.color and (((pm.color << 8) | 0xFF)) or (live and param_row_color(fx_color(tr, pm.fx, track_color(tr)), r)) or 0x808080FF
+  local rc = rack_colors(base, false)
+  local grey = (ink & 0xFFFFFF00)
+  local norm = live and reaper.TrackFX_GetParamNormalized(tr, fxi, pm.idx) or lo
+  local hov, held = false, false
+  if live and not design then                      -- (design: only drawn, the panel selects and moves it)
+    ig.SetCursorScreenPos(ctx, x, y)
+    ig.InvisibleButton(ctx, '##pb' .. c.id, w, h)
+    hov, held = ig.IsItemHovered(ctx), ig.IsItemActive(ctx)
+    if pm.mode == 'momentary' then
+      if ig.IsItemActivated(ctx) then reaper.TrackFX_SetParamNormalized(tr, fxi, pm.idx, hi)
+      elseif ig.IsItemDeactivated(ctx) then reaper.TrackFX_SetParamNormalized(tr, fxi, pm.idx, lo) end
+    elseif ig.IsItemActivated(ctx) then
+      local is_on = math.abs(norm - hi) < math.abs(norm - lo)
+      reaper.TrackFX_SetParamNormalized(tr, fxi, pm.idx, is_on and lo or hi)
+    end
+    if hov and ig.IsWindowHovered(ctx) then
+      row_hot_now, row_hot_col_now = pm.fx, base
+      hint_hovered(pm.mode == 'momentary' and 'Hold: on while the mouse button is down' or 'Click: switch on / off')
+    end
+    norm = reaper.TrackFX_GetParamNormalized(tr, fxi, pm.idx)
+  end
+  local on = live and (math.abs(norm - hi) < math.abs(norm - lo) or (held and pm.mode == 'momentary'))
+  local fill = live and (on and rc.border or rc.sec_bg) or (grey | 0x20)
+  local line = live and rc.border or (grey | 0x80)
+  if hov then line = mix(line, WHITE, 0.45) end
+  ig.DrawList_AddRectFilled(dl, x, y, x + w, y + h, fill, 6)
+  ig.DrawList_AddRect(dl, x, y, x + w, y + h, line, 6, 0, 1)
+  if selected then ig.DrawList_AddRect(dl, x, y, x + w, y + h, sel_col, 6, 0, 2) end
+  -- the label, and the value under it when asked for; the text is centered
+  local caption = (pm.caption and pm.caption ~= '') and pm.caption or (live and pm.pname or (pm.tr and 'Parameter missing' or 'No parameter'))
+  local lines = {}
+  if pm.show_name then lines[#lines + 1] = { caption, true } end
+  if pm.show_value and live then
+    local cm = PERF_MM[c.id]
+    if not cm then cm = {}; PERF_MM[c.id] = cm end
+    if norm ~= cm.norm or FRAME - (cm.f_txt or -99) >= 30 then
+      local _, txt = reaper.TrackFX_GetFormattedParamValue(tr, fxi, pm.idx)
+      cm.vtxt, cm.norm, cm.f_txt = param_vtext(txt, norm, pm.pname, tr, fxi), norm, FRAME
+    end
+    lines[#lines + 1] = { cm.vtxt or '', false }
+  end
+  local lh = ig.GetTextLineHeight(ctx)
+  local ty = y + (h - #lines * lh) / 2
+  local txtc = on and contrast_text(fill, fill) or (live and ink or (grey | 0x90))
+  for _, ln in ipairs(lines) do
+    local t = fit_text(ln[1], w - 8)
+    local col = ln[2] and txtc or ((txtc & 0xFFFFFF00) | 0xC0)
+    ig.DrawList_AddText(dl, math.floor(x + (w - ig.CalcTextSize(ctx, t)) / 2), math.floor(ty), col, t)
+    ty = ty + lh
+  end
+end
+
 -- Linking the control c to a parameter: t = { tr, guid, idx, name } (param_pick_targets)
 function perf_assign(c, t)
   local pm = c.params
@@ -815,7 +890,7 @@ function draw_perf_panel(w, h, M)
               ig.DrawList_AddRect(pdl, cx + 2, cy + 2, cx + cw - 2, cy + chh - 2, col, 4, 0, selected and 2 or 1)
             end
             if perf_single(c) then
-              perf_encoder(c, pdl, cx + 2, cy + 2, cw - 4, chh - 4, ink, S.design and not alt, T.glow, selected)
+              (c.type == 'button' and perf_button or perf_encoder)(c, pdl, cx + 2, cy + 2, cw - 4, chh - 4, ink, S.design and not alt, T.glow, selected)
             else
               local ts = math.min(cw, chh, cs * 1.2) - 8
               ctl_thumb(pdl, c.type, cx + (cw - ts) / 2, cy + (chh - ts) / 2, ts, ink)
