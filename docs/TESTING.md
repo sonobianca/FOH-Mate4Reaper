@@ -3,10 +3,11 @@
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are not kept here: they go to `docs/archive/TESTING-done-YYYY-MM-DD.md` at the end of each day
 (one file per day, never read at the start of a session).
-New items get the next free number (next: 304).
+New items get the next free number (next: 305).
 
 ## Open
 
+- [ ] 304. (0.15.63) Selecting several controls in design mode: Cmd or Shift + click adds a control to the selection; Cmd / Shift + click on a selected one takes it out; a click without them selects that control alone (empty space: none). Drag one of the selected: they all move together (a frame's controls too), staying inside the grid; a plain click on one of several (no drag) leaves only that one selected. Every selected control shows its handles: resizing one resizes only that one and they all stay selected. Right-click > "Remove the N selected controls". Control inspector with several selected: a very visible orange note "N CONTROLS SELECTED"; Move to page moves all; for controls of one kind, their common options (show name / value, color, frame, orientation, mode, editable, title position, line shape / pattern / thickness...) change in all of them at once; text, titles, captions, parameters and values stay each control's own; for different kinds, only a note. Undo works.
 - [ ] 303. (0.15.61) Line: a new line is 3 px, solid, with no shape at its ends (a line placed before 0.15.62 and never changed loses its round dots). Control inspector: Start and End shapes (None, Circle, Square, Diamond, Arrow head, Bar), Pattern (Solid, Dashed, Dotted, Double), Thickness in px, Color. Check each on a horizontal, a vertical and a diagonal line, and with both ends on the same point nothing breaks. Saved with the project; undo works.
 - [ ] 287. (0.15.46) A horizontal slider in a single row of cells (4 x 1) is visible: its track gets the room, and the value, then the name, are left out when there is not enough height for them (a taller one, 4 x 2, shows both). A vertical slider (1 x 4) keeps its text.
 - [ ] 286. (0.15.46) Slider orientation always fits its cells: a slider whose cells are taller than wide is vertical, wider than tall is horizontal (also one saved by an earlier version in the wrong direction: it corrects itself when the project loads). Orientation > Vertical turns a 4 x 1 into 1 x 4, Horizontal turns it back; picking the one it already is does nothing.
