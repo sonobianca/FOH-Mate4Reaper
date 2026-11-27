@@ -269,11 +269,28 @@ function draw_slider(id, sl, norm, o)
   local dl = ig.GetWindowDrawList(ctx)
   local vert = sl.vertical == true
   local pad = 8 * s
-  local len = math.max(8, (vert and sl.h or sl.w) - 2 * pad)
+  local len = math.max(8, math.floor((vert and sl.h or sl.w) - 2 * pad))
+  -- Everything sits on the pixel grid so thin lines stay crisp and the parts are centered on each other: the
+  -- track's center line runs through pixel centers (x.5), every width is an odd number of pixels, and what is
+  -- measured along the track is a whole number of pixels from its start.
+  local function snap(v) return math.floor(v) + 0.5 end
+  local function odd(v) local n = math.floor(v + 0.5); if n % 2 == 0 then n = n - 1 end; return math.max(1, n) end
+  local function rnd(v) return v >= 0 and math.floor(v + 0.5) or -math.floor(-v + 0.5) end
   local ax, ay, ux, uy, nx, ny
-  if vert then ax, ay, ux, uy, nx, ny = sl.x + sl.w / 2, sl.y + sl.h - pad, 0, -1, 1, 0
-  else ax, ay, ux, uy, nx, ny = sl.x + pad, sl.y + sl.h / 2, 1, 0, 0, 1 end
-  local function P(t, off) return ax + ux * len * t + nx * (off or 0), ay + uy * len * t + ny * (off or 0) end
+  if vert then ax, ay, ux, uy, nx, ny = snap(sl.x + sl.w / 2), snap(sl.y + sl.h - pad), 0, -1, 1, 0
+  else ax, ay, ux, uy, nx, ny = snap(sl.x + pad), snap(sl.y + sl.h / 2), 1, 0, 0, 1 end
+  local function P(t, off)
+    local d, c = rnd(len * t), rnd(off or 0)
+    return ax + ux * d + nx * c, ay + uy * d + ny * c
+  end
+  -- a rectangle given along the track (a1..a2, from its start) and across it (c1..c2, from its center line), its
+  -- edges on whole pixels
+  local function RR(a1, a2, c1, c2, col, rounding)
+    local x1, y1, x2, y2
+    if vert then x1, x2, y1, y2 = ax + c1, ax + c2, ay - a2, ay - a1
+    else x1, x2, y1, y2 = ax + a1, ax + a2, ay + c1, ay + c2 end
+    ig.DrawList_AddRectFilled(dl, math.floor(x1 + 0.5), math.floor(y1 + 0.5), math.floor(x2 + 0.5), math.floor(y2 + 0.5), col, rounding or 0)
+  end
   local changed, hover = nil, false
   local cpos = o.pos
   if not o.static then
@@ -323,21 +340,26 @@ function draw_slider(id, sl, norm, o)
     end
     ds.sv, ds.st = v, now
   end
-  local gh = 3.5 * s                                   -- half the thickness of the track
+  local gt = odd(7 * s)                                -- the track's thickness (odd: centered on its line)
+  local gh = gt / 2
+  local lw = odd(1.5 * s)                              -- a thin line (brackets)
   -- A thin halo, a dark line and a light one side by side, around the track and the handle, so they show on any
   -- background (the panel's color can be anything) while keeping the rack's color inside
-  local function halo(ax1, ay1, ax2, ay2, rnd)
-    ig.DrawList_AddRect(dl, ax1 - 2, ay1 - 2, ax2 + 2, ay2 + 2, 0xFFFFFFA0, rnd + 2, 0, 1)
-    ig.DrawList_AddRect(dl, ax1 - 1, ay1 - 1, ax2 + 1, ay2 + 1, 0x000000B0, rnd + 1, 0, 1)
+  local function halo(r, x1, y1, x2, y2)
+    ig.DrawList_AddRect(dl, x1 - 2, y1 - 2, x2 + 2, y2 + 2, 0xFFFFFFA0, r + 2, 0, 1)
+    ig.DrawList_AddRect(dl, x1 - 1, y1 - 1, x2 + 1, y2 + 1, 0x000000B0, r + 1, 0, 1)
   end
-  -- the track
-  local x1, y1 = P(0, -gh)
-  local x2, y2 = P(1, gh)
-  local padx, pady = vert and 0 or gh, vert and gh or 0       -- the round ends stick out along the track
-  ig.DrawList_AddRectFilled(dl, math.min(x1, x2) - padx, math.min(y1, y2) - pady,
-                            math.max(x1, x2) + padx, math.max(y1, y2) + pady, o.body, gh)
-  halo(math.min(x1, x2) - padx, math.min(y1, y2) - pady, math.max(x1, x2) + padx, math.max(y1, y2) + pady, gh)
-  -- a bar's t as the track's own coordinates: a band's half length, from the middle
+  -- screen rectangle (whole pixels) of a track-local one, for the halo
+  local function box(a1, a2, c1, c2)
+    local x1, y1, x2, y2
+    if vert then x1, x2, y1, y2 = ax + c1, ax + c2, ay - a2, ay - a1
+    else x1, x2, y1, y2 = ax + a1, ax + a2, ay + c1, ay + c2 end
+    return math.floor(x1 + 0.5), math.floor(y1 + 0.5), math.floor(x2 + 0.5), math.floor(y2 + 0.5)
+  end
+  -- the track, its round ends a half thickness beyond the minimum and the maximum
+  RR(-gh, len + gh, -gh, gh, o.body, gh)
+  halo(gh, box(-gh, len + gh, -gh, gh))
+  -- a width band's half length as a position, from the middle
   local function bhalf(x) return 0.5 * (o.narrow and 1 - x or x) end
   local function bracket(a, b)                         -- a limit: out from the track, along it, and back
     local ro = gh + 9 * s
@@ -347,7 +369,7 @@ function draw_slider(id, sl, norm, o)
     local ax2, ay2 = P(b, gh + 2 * s)
     ig.DrawList_PathLineTo(dl, ax1, ay1); ig.DrawList_PathLineTo(dl, bx1, by1)
     ig.DrawList_PathLineTo(dl, bx2, by2); ig.DrawList_PathLineTo(dl, ax2, ay2)
-    ig.DrawList_PathStroke(dl, T.link, 0, 1.5 * s)
+    ig.DrawList_PathStroke(dl, T.link, 0, lw)
   end
   if o.range then
     for _, p in ipairs(o.range.parts or { { o.range[1], o.range[2] } }) do
@@ -361,22 +383,16 @@ function draw_slider(id, sl, norm, o)
       end
     end
   end
-  -- marks
-  local function tick(t, sc)
-    local tx1, ty1 = P(t, gh + 2.5 * s)
-    local tx2, ty2 = P(t, gh + (2.5 + 4 * (sc or 1)) * s)
-    ig.DrawList_AddLine(dl, tx1, ty1, tx2, ty2, o.col, 2 * s * math.min(1, (sc or 1) + 0.3))
+  -- marks: a short bar across the track side, an odd number of pixels wide, centered on its place
+  local function tick(t, sc, col)
+    local d = rnd(len * t)
+    local w = odd(2 * s * math.min(1, (sc or 1) + 0.3) * 0.8)
+    RR(d - (w - 1) / 2, d + (w + 1) / 2, gh + 2.5 * s, gh + (2.5 + 4 * (sc or 1)) * s, col or o.col, 0)
   end
   tick(0); tick(1)
   if o.steps and o.steps > 2 then for i = 1, o.steps - 2 do tick(i / (o.steps - 1), 0.6) end end
   if o.marks then for _, m in ipairs(o.marks) do tick(m, 0.75) end end
-  if o.joins then
-    for _, m in ipairs(o.joins) do
-      local tx1, ty1 = P(m, gh + 2.5 * s)
-      local tx2, ty2 = P(m, gh + 6.5 * s)
-      ig.DrawList_AddLine(dl, tx1, ty1, tx2, ty2, T.link, 2 * s)
-    end
-  end
+  if o.joins then for _, m in ipairs(o.joins) do tick(m, 1, T.link) end end
   -- the default mark: a little arrow on the other side, pointing at the track
   local function arrow(t, col)
     local tipx, tipy = P(t, -(gh + 2 * s))
@@ -392,21 +408,25 @@ function draw_slider(id, sl, norm, o)
       arrow(o.style == 'pan' and 0.5 or o.def, ENC_DEFAULT_COL)
     end
   end
-  -- the value: a fill from the start (a pan: from the center; a band: both sides of the middle) and a thumb
+  -- the value: a fill centered in the track, from the start (a pan: from the center; a band: both sides of the
+  -- middle), and the handle
+  local ft = odd(3 * s)
   local function fill(a, b)
-    local fx1, fy1 = P(a); local fx2, fy2 = P(b)
-    ig.DrawList_AddLine(dl, fx1, fy1, fx2, fy2, o.ptr, 3 * s)
+    local d1, d2 = rnd(len * a), rnd(len * b)
+    if d1 > d2 then d1, d2 = d2, d1 end
+    RR(d1, d2, -(ft / 2), ft / 2, o.ptr, 0)
   end
+  local hw, hl = odd(6 * s), odd(15 * s)                -- the handle: along the track, across it (odd, so centered)
   local function thumb(t)
-    local tx, ty = P(t)
-    local aw, cw = 3 * s, 7.5 * s                      -- half along the track, half across it
-    local hx, hy = (vert and cw or aw), (vert and aw or cw)
-    halo(tx - hx, ty - hy, tx + hx, ty + hy, 2 * s)
-    ig.DrawList_AddRectFilled(dl, tx - hx, ty - hy, tx + hx, ty + hy, o.ptr, 2 * s)
-    ig.DrawList_AddRect(dl, tx - hx, ty - hy, tx + hx, ty + hy, hover and mix(o.col, WHITE, 0.3) or o.col, 2 * s, 0, 1.2 * s)
+    local d = rnd(len * t)
+    local a1, a2, c1, c2 = d - hw / 2, d + hw / 2, -hl / 2, hl / 2
+    halo(2 * s, box(a1, a2, c1, c2))
+    RR(a1, a2, c1, c2, o.ptr, 2 * s)
+    local x1, y1, x2, y2 = box(a1, a2, c1, c2)
+    ig.DrawList_AddRect(dl, x1, y1, x2, y2, hover and mix(o.col, WHITE, 0.3) or o.col, 2 * s, 0, lw)
   end
-  -- The handle is where the control itself is turned to; the fill and the pink dot show the value. They are the
-  -- same place until a curve, Limit only values or gaps that are not skipped (o.dot) set them apart, or until the
+  -- The handle is where the control is turned to; the fill and the pink dot show the value. They are the same
+  -- place until a curve, Limit only values or gaps that are not skipped (o.dot) set them apart, or until the
   -- parameter is moved from outside the limits: then the handle stays at the control and the pink dot shows where
   -- the value really is.
   local hp = (o.dot and cpos) or v

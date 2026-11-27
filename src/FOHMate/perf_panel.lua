@@ -631,12 +631,12 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local ty = y + h - text_h - 1 + 3
   if show_value then
     local vt = fit_text(vtxt, w - 8)
-    ig.DrawList_AddText(dl, x + (w - ig.CalcTextSize(ctx, vt)) / 2, ty, (ink & 0xFFFFFF00) | 0xC0, vt)
+    ig.DrawList_AddText(dl, math.floor(x + (w - ig.CalcTextSize(ctx, vt)) / 2), math.floor(ty), (ink & 0xFFFFFF00) | 0xC0, vt)
     ty = ty + lh
   end
   if show_name then
     local nm = fit_text(caption, w - 8)
-    ig.DrawList_AddText(dl, x + (w - ig.CalcTextSize(ctx, nm)) / 2, ty, live and ink or (grey | 0x90), nm)
+    ig.DrawList_AddText(dl, math.floor(x + (w - ig.CalcTextSize(ctx, nm)) / 2), math.floor(ty), live and ink or (grey | 0x90), nm)
   end
 end
 

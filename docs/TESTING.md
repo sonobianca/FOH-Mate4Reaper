@@ -3,13 +3,11 @@
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are not kept here: they go to `docs/archive/TESTING-done-YYYY-MM-DD.md` at the end of each day
 (one file per day, never read at the start of a session).
-New items get the next free number (next: 293).
+New items get the next free number (next: 294).
 
 ## Open
 
-- [ ] 292. (0.15.49) Sliders show on any background: the track and the handle have a thin outline, a dark line and a light one side by side, so they stand out on a light, a dark or a colored panel (Settings > Performance mode > Panel color, also in Daylight) while the inside keeps the rack's color.
-- [ ] 291. (0.15.49) The Parameters tree (quick access) has the short horizontal dotted lines too, from the vertical line of the branch to each FX, group and parameter (to its arrow, or to its tick box), like the picker.
-- [ ] 290. (0.15.49; in 0.15.47 the change was not saved by mistake and nothing changed) Encoders, hand and pink dot (quick access rows and panel controls, pan and width / Q bands too): the hand (or a pan's / band's arc) is where the control is turned to; the pink dot on the ring is the parameter's value, shown when the two differ (a curve, Limit only values, gaps not skipped, or a value moved from outside the limits). With none of those the dot is not there and the hand shows the value, as before. Same as on the slider.
+- [ ] 293. (0.15.50) Sliders pixel perfect, horizontal and vertical, at a few sizes (4x2, 2x4, bigger) and in Daylight: the track, its fill (the value band) and the handle are centered on the same line (the band is exactly in the middle of the track, equal on both sides); thin lines and edges are sharp, not blurred or doubled; marks are evenly spaced bars; the handle has equal margins either side; the name and the value text are centered under it. A pan fills from the exact center; a width bar grows equally on both sides of the middle.
 - [ ] 287. (0.15.46) A horizontal slider in a single row of cells (4 x 1) is visible: its track gets the room, and the value, then the name, are left out when there is not enough height for them (a taller one, 4 x 2, shows both). A vertical slider (1 x 4) keeps its text.
 - [ ] 286. (0.15.46) Slider orientation always fits its cells: a slider whose cells are taller than wide is vertical, wider than tall is horizontal (also one saved by an earlier version in the wrong direction: it corrects itself when the project loads). Orientation > Vertical turns a 4 x 1 into 1 x 4, Horizontal turns it back; picking the one it already is does nothing.
 - [ ] 285. (0.15.45) Horizontal and vertical were swapped on the sliders placed in earlier versions (a vertical placeholder came up horizontal inside its tall cells). Now an old vertical slider is vertical and an old horizontal one is horizontal. Also check a new Slider: dropped it is horizontal (4 x 1); Orientation > Vertical turns it vertical (1 x 4); Horizontal turns it back; after closing and reopening the project it is as you left it.
