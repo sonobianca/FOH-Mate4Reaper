@@ -11,8 +11,7 @@
 CTL_LIB = {
   { group = 'Controls', items = {
     { type = 'encoder', name = 'Single Control',     cw = 2, ch = 2 },   -- (the control follows the parameter: encoder, pan, drop-down, toggle...)
-    { type = 'hslider', name = 'Horizontal slider', cw = 4, ch = 1 },
-    { type = 'vslider', name = 'Vertical slider',   cw = 1, ch = 4 },
+    { type = 'slider',  name = 'Slider',            cw = 4, ch = 1 },   -- (horizontal or vertical: Orientation in the inspector)
     { type = 'button',  name = 'Button',            cw = 2, ch = 1 },
     { type = 'xy',      name = 'XY pad',            cw = 4, ch = 4 },
   } },
@@ -62,12 +61,13 @@ function ctl_thumb(dl, kind, x, y, s, ink)
     ig.DrawList_AddTriangleFilled(dl, x + s * 0.72, y + s * 0.55, x + s * 0.84, y + s * 0.55, x + s * 0.78, y + s * 0.63, ink)
     ig.DrawList_AddLine(dl, x + m, y + s * 0.88, x + s - m, y + s * 0.88, dim, 3)
     ig.DrawList_AddRectFilled(dl, x + s * 0.4, y + s * 0.82, x + s * 0.5, y + s * 0.94, ink, 2)
-  elseif kind == 'hslider' then
-    ig.DrawList_AddLine(dl, x + m, cy, x + s - m, cy, dim, 3)
-    ig.DrawList_AddRectFilled(dl, cx - s * 0.08, cy - s * 0.2, cx + s * 0.08, cy + s * 0.2, ink, 2)
-  elseif kind == 'vslider' then
-    ig.DrawList_AddLine(dl, cx, y + m, cx, y + s - m, dim, 3)
-    ig.DrawList_AddRectFilled(dl, cx - s * 0.2, cy - s * 0.08, cx + s * 0.2, cy + s * 0.08, ink, 2)
+  elseif kind == 'slider' then         -- a horizontal and a vertical one: it is both
+    ig.DrawList_AddLine(dl, x + m, y + s * 0.3, x + s * 0.7, y + s * 0.3, dim, 3)
+    ig.DrawList_AddRectFilled(dl, x + s * 0.36, y + s * 0.2, x + s * 0.46, y + s * 0.4, ink, 2)
+    ig.DrawList_AddLine(dl, x + s * 0.84, y + m, x + s * 0.84, y + s - m, dim, 3)
+    ig.DrawList_AddRectFilled(dl, x + s * 0.76, y + s * 0.56, x + s * 0.92, y + s * 0.66, ink, 2)
+    ig.DrawList_AddLine(dl, x + m, y + s * 0.78, x + s * 0.7, y + s * 0.78, dim, 3)
+    ig.DrawList_AddRectFilled(dl, x + s * 0.2, y + s * 0.7, x + s * 0.3, y + s * 0.86, ink, 2)
   elseif kind == 'button' then
     ig.DrawList_AddRect(dl, x + m, y + s * 0.28, x + s - m, y + s * 0.72, ink, 4, 0, 2)
   elseif kind == 'xy' then
@@ -185,7 +185,7 @@ function perf_unesc(t) return ((t or ''):gsub('%%(%x%x)', function(h) return str
 -- what a new control starts with: its label, and the options every control has (name and value shown, no frame,
 -- the rack's color)
 function perf_new_params(label)
-  return { label = label, show_name = true, show_value = true, frame = false }
+  return { label = label, show_name = true, show_value = true, frame = false, vertical = false }
 end
 
 function perf_save(label)
@@ -196,7 +196,7 @@ function perf_save(label)
     local link = pm.tr and (',%s,%s,%d,%s'):format(pm.tr, pm.fx, pm.idx, perf_esc(pm.pname)) or ',,,,'
     -- then: the control it is forced to be ('' automatic), the caption, the options (n name, v value, F frame) and the color
     link = link .. (',%s,%s,%s%s%s,%s'):format(pm.kind or '', perf_esc(pm.caption), pm.show_name and 'n' or '',
-                    pm.show_value and 'v' or '', pm.frame and 'F' or '', pm.color and ('%06X'):format(pm.color) or '')
+                    pm.show_value and 'v' or '', (pm.frame and 'F' or '') .. (pm.vertical and 'o' or ''), pm.color and ('%06X'):format(pm.color) or '')
     -- and its settings row (limits, curve, default...)
     link = link .. ',' .. ((pm.tr and pm.row) and perf_esc(param_row_encode(perf_row(c))) or '')
     if c.type == 'line' then          -- a line: its two ends (grid points) take the place of the size
@@ -253,11 +253,17 @@ function perf_load_if_needed()
     local f = {}
     for part in (line .. ','):gmatch('([^,]*),') do f[#f + 1] = part end
     local id, kind = f[1], f[2]
+    local legacy_vertical = false
+    if kind == 'hslider' or kind == 'vslider' then      -- the two placeholder sliders became one
+      legacy_vertical = kind == 'vslider'
+      kind = 'slider'
+    end
     if id and CTL_TYPES[kind] and tonumber(f[3]) and tonumber(f[4]) and tonumber(f[5]) and tonumber(f[6]) then
       -- (controls saved before there were pages go on the first page)
       local c = { id = id, type = kind, col = tonumber(f[3]), row = tonumber(f[4]), cw = tonumber(f[5]), ch = tonumber(f[6]),
                   page = perf_page(f[7]) and f[7] or PERF_PAGES[1].id, params = perf_new_params(CTL_TYPES[kind].name) }
       if kind == 'line' then c.x2, c.y2, c.cw, c.ch = c.cw, c.ch, nil, nil end
+      if legacy_vertical then c.params.vertical = true end
       if f[8] and f[8] ~= '' and f[9] and f[9] ~= '' and tonumber(f[10]) then      -- the parameter it is linked to
         c.params.tr, c.params.fx, c.params.idx = f[8], f[9], tonumber(f[10])
         c.params.pname = perf_unesc(f[11])
@@ -267,6 +273,7 @@ function perf_load_if_needed()
       if f[13] and f[13] ~= '' then pm.caption = perf_unesc(f[13]) end
       if f[14] then                                -- (saved before these options existed: they keep their start values)
         pm.show_name, pm.show_value, pm.frame = f[14]:find('n') ~= nil, f[14]:find('v') ~= nil, f[14]:find('F') ~= nil
+        pm.vertical = f[14]:find('o') ~= nil
       end
       if f[15] and f[15] ~= '' then pm.color = tonumber(f[15], 16) end
       if pm.tr and f[16] and f[16] ~= '' then pm.row = param_row_decode(perf_unesc(f[16])) end
@@ -365,8 +372,31 @@ function cell_round(v) return math.floor(v + 0.5) end
 
 -- how a kind of control can be resized: 'hv' both ways, 'h' sideways only, 'v' up and down only,
 -- 'sq' keeping its shape (a square), 'ends' a line: each end moves on its own
-CTL_RESIZE = { encoder = 'sq', hslider = 'h', vslider = 'v', button = 'hv', xy = 'hv', label = 'hv', frame = 'hv',
+CTL_RESIZE = { encoder = 'sq', slider = 'orient', button = 'hv', xy = 'hv', label = 'hv', frame = 'hv',
                valuebox = 'hv', meter = 'v', line = 'ends' }
+
+-- how a control can be resized (a slider: along its own direction only)
+function perf_rmode(c)
+  local m = CTL_RESIZE[c.type]
+  if m == 'orient' then return c.params.vertical and 'v' or 'h' end
+  return m
+end
+
+-- the controls linked to a parameter (they have a parameter, a caption, options...)
+function perf_single(c) return c.type == 'encoder' or c.type == 'slider' end
+
+-- a slider turned the other way: its cells turn with it (4 x 1 becomes 1 x 4), kept inside the grid
+function perf_set_orientation(c, vertical)
+  if (c.params.vertical == true) == vertical then return end
+  c.params.vertical = vertical
+  c.col, c.row, c.cw, c.ch = c.col, c.row, c.ch, c.cw
+  local g = PERF_GRID
+  if g then
+    c.cw, c.ch = math.min(c.cw, g.cols), math.min(c.ch, g.rows)
+    c.col, c.row = clamp(c.col, 0, g.cols - c.cw), clamp(c.row, 0, g.rows - c.ch)
+  end
+  perf_save('Change a control')
+end
 
 function perf_find(id)
   if not id then return nil end
@@ -398,7 +428,7 @@ function perf_handles(c, g)
   end
   local x1, y1, x2, y2 = perf_bounds(c, g)
   local mx, my = (x1 + x2) / 2, (y1 + y2) / 2
-  local mode = CTL_RESIZE[c.type]
+  local mode = perf_rmode(c)
   if mode == 'hv' then
     return { { 'nw', x1, y1 }, { 'n', mx, y1 }, { 'ne', x2, y1 }, { 'e', x2, my },
              { 'se', x2, y2 }, { 's', mx, y2 }, { 'sw', x1, y2 }, { 'w', x1, my } }
@@ -466,7 +496,7 @@ function perf_resize(c, h, g, mx, my)
     return
   end
   local L, T, R, B = c.col, c.row, c.col + c.cw, c.row + c.ch
-  if CTL_RESIZE[c.type] == 'sq' then
+  if perf_rmode(c) == 'sq' then
     local west, north = h:find('w') ~= nil, h:find('n') ~= nil
     local ax, ay = west and R or L, north and B or T            -- the corner that stays
     local sx, sy = west and -1 or 1, north and -1 or 1
@@ -555,6 +585,15 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local kr = math.max(6, half / 1.4)
   local kcx, kcy = x + w / 2, y + 4 + (h - text_h - 8) / 2 + (rows > 0 and 0 or 0)
   local f = math.max(0.4, kr / 20)
+  -- a slider: a rectangle above the text, as long as the cells allow; its scale follows its thickness
+  local slider
+  if c.type == 'slider' then
+    local sx, sy, sw, sh = x + 4, y + 4, w - 8, h - text_h - 8
+    slider = { x = sx, y = sy, w = sw, h = sh, vertical = pm.vertical == true }
+    f = clamp(math.min(sw, sh) / 30, 0.4, 1.4)
+    kr = math.max(6, math.min(sw, sh) / 2 / 1.4)
+    kcx, kcy = sx + sw / 2, sy + sh / 2
+  end
   local norm, vtxt, kind = 0, '', nil
   if live then
     norm = reaper.TrackFX_GetParamNormalized(tr, fxi, pm.idx)
@@ -568,10 +607,11 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local on = live or pm.color
   local cl = { body = on and rc.sec_bg or (grey | 0x20), col = on and rc.border or (grey | 0x80), ptr = live and T.dots or T.dim }
   if live then
-    local newv = draw_param_ctl('pc' .. c.id, tr, fxi, r, kind, kind.kind, cm, norm, kcx, kcy, kr, f, cl, 'perfpanel', design)
+    local newv = draw_param_ctl('pc' .. c.id, tr, fxi, r, kind, kind.kind, cm, norm, kcx, kcy, kr, f, cl, 'perfpanel', design, slider)
     if newv then reaper.TrackFX_SetParamNormalized(tr, fxi, pm.idx, newv) end
   else
-    draw_encoder('pc' .. c.id, kcx, kcy, kr, 0, { body = cl.body, col = cl.col, ptr = cl.ptr, s = f, static = true })
+    if slider then draw_slider('pc' .. c.id, slider, 0, { body = cl.body, col = cl.col, ptr = cl.ptr, s = f, static = true })
+    else draw_encoder('pc' .. c.id, kcx, kcy, kr, 0, { body = cl.body, col = cl.col, ptr = cl.ptr, s = f, static = true }) end
   end
   local ty = y + h - text_h - 1 + 3
   if show_value then
@@ -745,11 +785,11 @@ function draw_perf_panel(w, h, M)
           else
             local cx, cy = gx + c.col * cs, gy + c.row * cs
             local cw, chh = c.cw * cs, c.ch * cs
-            if c.type ~= 'encoder' then
+            if not perf_single(c) then
               ig.DrawList_AddRectFilled(pdl, cx + 2, cy + 2, cx + cw - 2, cy + chh - 2, (ink & 0xFFFFFF00) | 0x18, 4)
               ig.DrawList_AddRect(pdl, cx + 2, cy + 2, cx + cw - 2, cy + chh - 2, col, 4, 0, selected and 2 or 1)
             end
-            if c.type == 'encoder' then
+            if perf_single(c) then
               perf_encoder(c, pdl, cx + 2, cy + 2, cw - 4, chh - 4, ink, S.design, T.glow, selected)
             else
               local ts = math.min(cw, chh, cs * 1.2) - 8

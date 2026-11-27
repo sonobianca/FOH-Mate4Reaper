@@ -252,6 +252,178 @@ function draw_encoder(id, cx, cy, r, norm, o)
   return changed
 end
 
+-- The slider: the encoder's linear twin, on a rectangle sl = { x, y, w, h, vertical }. It takes the encoder's options
+-- (draw_encoder): body, col, ptr, s, style ('line', 'pan', 'band'), steps, marks, def, range, joins, pos, travel,
+-- hand, jump, dot, show, narrow, static. The minimum is at the left (horizontal) or the bottom (vertical). On the
+-- track side away from the default mark: the min / max / step / extra marks, then the limits as brackets that reach
+-- out along the track; the default mark (yellow) points at the track from the other side; the pink dot, where the
+-- control itself is turned to when it can differ from the value, sits on the edge of the track. A pan fills from
+-- the center; a width band is a bar growing from the center on both sides.
+-- Returns the new position 0..1 when the user changed it.
+function draw_slider(id, sl, norm, o)
+  local s = o.s or 1
+  local dl = ig.GetWindowDrawList(ctx)
+  local vert = sl.vertical == true
+  local pad = 8 * s
+  local len = math.max(8, (vert and sl.h or sl.w) - 2 * pad)
+  local ax, ay, ux, uy, nx, ny
+  if vert then ax, ay, ux, uy, nx, ny = sl.x + sl.w / 2, sl.y + sl.h - pad, 0, -1, 1, 0
+  else ax, ay, ux, uy, nx, ny = sl.x + pad, sl.y + sl.h / 2, 1, 0, 0, 1 end
+  local function P(t, off) return ax + ux * len * t + nx * (off or 0), ay + uy * len * t + ny * (off or 0) end
+  local changed, hover = nil, false
+  local cpos = o.pos
+  if not o.static then
+    ig.SetCursorScreenPos(ctx, sl.x, sl.y)
+    ig.InvisibleButton(ctx, id, sl.w, sl.h)
+    hover = ig.IsItemHovered(ctx)
+    local st = ENC[id]
+    if not st then st = {}; ENC[id] = st end
+    local base = o.pos or norm
+    if ig.IsItemActivated(ctx) then st.raw = base end
+    if hover and ig.IsMouseDoubleClicked(ctx, 0) and o.def then
+      local d = o.def_pos or o.def
+      changed, st.raw, cpos = d, d, d
+    elseif ig.IsItemActive(ctx) then
+      local dx, dy = ig.GetMouseDelta(ctx)
+      local k = 1 / len
+      if has_mod('shift') then k = k * 0.25 end
+      local raw = (st.raw or base) + (vert and -dy or dx) * k
+      raw = math.max(0, math.min(1, raw))
+      if o.travel then raw = math.max(o.travel[1], math.min(o.travel[2], raw)) end
+      if o.jump then raw = o.jump(raw, st.raw or base) end
+      st.raw = raw
+      local v = raw
+      if o.steps and o.steps > 1 then v = math.floor(raw * (o.steps - 1) + 0.5) / (o.steps - 1) end
+      if v ~= base then changed = v end
+      cpos = v
+    end
+  end
+  local v = norm
+  if changed then v = o.hand and o.hand(changed) or changed end
+  local parts = o.range and o.range.parts and #o.range.parts > 1 and o.range.parts
+  local ds = o.show                                   -- the hand sweeps at most so far per frame (as the encoder's)
+  if ds then
+    local now = reaper.time_precise()
+    if ds.sv then
+      local step = math.max(0.02, (now - ds.st) * 6)
+      if math.abs(v - ds.sv) > step then
+        local sv = ds.sv + (v > ds.sv and step or -step)
+        local inside = not parts
+        if parts then
+          for _, p in ipairs(parts) do
+            if sv >= math.min(p[1], p[2]) - 1e-6 and sv <= math.max(p[1], p[2]) + 1e-6 then inside = true; break end
+          end
+        end
+        if inside then v = sv end
+      end
+    end
+    ds.sv, ds.st = v, now
+  end
+  local gh = 3.5 * s                                   -- half the thickness of the track
+  -- the track
+  local x1, y1 = P(0, -gh)
+  local x2, y2 = P(1, gh)
+  local padx, pady = vert and 0 or gh, vert and gh or 0       -- the round ends stick out along the track
+  ig.DrawList_AddRectFilled(dl, math.min(x1, x2) - padx, math.min(y1, y2) - pady,
+                            math.max(x1, x2) + padx, math.max(y1, y2) + pady, o.body, gh)
+  -- a bar's t as the track's own coordinates: a band's half length, from the middle
+  local function bhalf(x) return 0.5 * (o.narrow and 1 - x or x) end
+  local function bracket(a, b)                         -- a limit: out from the track, along it, and back
+    local ro = gh + 9 * s
+    local ax1, ay1 = P(a, gh + 2 * s)
+    local bx1, by1 = P(a, ro)
+    local bx2, by2 = P(b, ro)
+    local ax2, ay2 = P(b, gh + 2 * s)
+    ig.DrawList_PathLineTo(dl, ax1, ay1); ig.DrawList_PathLineTo(dl, bx1, by1)
+    ig.DrawList_PathLineTo(dl, bx2, by2); ig.DrawList_PathLineTo(dl, ax2, ay2)
+    ig.DrawList_PathStroke(dl, T.link, 0, 1.5 * s)
+  end
+  if o.range then
+    for _, p in ipairs(o.range.parts or { { o.range[1], o.range[2] } }) do
+      if o.style == 'band' then
+        local h1, h2 = bhalf(p[1]), bhalf(p[2])
+        if h1 > h2 then h1, h2 = h2, h1 end
+        bracket(0.5 - h2, 0.5 - h1)
+        bracket(0.5 + h1, 0.5 + h2)
+      else
+        bracket(p[1], p[2])
+      end
+    end
+  end
+  -- marks
+  local function tick(t, sc)
+    local tx1, ty1 = P(t, gh + 2.5 * s)
+    local tx2, ty2 = P(t, gh + (2.5 + 4 * (sc or 1)) * s)
+    ig.DrawList_AddLine(dl, tx1, ty1, tx2, ty2, o.col, 2 * s * math.min(1, (sc or 1) + 0.3))
+  end
+  tick(0); tick(1)
+  if o.steps and o.steps > 2 then for i = 1, o.steps - 2 do tick(i / (o.steps - 1), 0.6) end end
+  if o.marks then for _, m in ipairs(o.marks) do tick(m, 0.75) end end
+  if o.joins then
+    for _, m in ipairs(o.joins) do
+      local tx1, ty1 = P(m, gh + 2.5 * s)
+      local tx2, ty2 = P(m, gh + 6.5 * s)
+      ig.DrawList_AddLine(dl, tx1, ty1, tx2, ty2, T.link, 2 * s)
+    end
+  end
+  -- the default mark: a little arrow on the other side, pointing at the track
+  local function arrow(t, col)
+    local tipx, tipy = P(t, -(gh + 2 * s))
+    local bx, by = P(t, -(gh + 6.5 * s))
+    local px, py = -ny * 2.6 * s, nx * 2.6 * s
+    ig.DrawList_AddTriangleFilled(dl, tipx, tipy, bx + px, by + py, bx - px, by - py, col)
+  end
+  if o.def or o.style == 'pan' then
+    if o.style == 'band' then
+      local h = bhalf(o.def)
+      arrow(0.5 - h, ENC_DEFAULT_COL); arrow(0.5 + h, ENC_DEFAULT_COL)
+    else
+      arrow(o.style == 'pan' and 0.5 or o.def, ENC_DEFAULT_COL)
+    end
+  end
+  -- the value: a fill from the start (a pan: from the center; a band: both sides of the middle) and a thumb
+  local function fill(a, b)
+    local fx1, fy1 = P(a); local fx2, fy2 = P(b)
+    ig.DrawList_AddLine(dl, fx1, fy1, fx2, fy2, o.ptr, 3 * s)
+  end
+  local function thumb(t)
+    local tx, ty = P(t)
+    local aw, cw = 3 * s, 7.5 * s                      -- half along the track, half across it
+    local hx, hy = (vert and cw or aw), (vert and aw or cw)
+    ig.DrawList_AddRectFilled(dl, tx - hx, ty - hy, tx + hx, ty + hy, o.ptr, 2 * s)
+    ig.DrawList_AddRect(dl, tx - hx, ty - hy, tx + hx, ty + hy, hover and mix(o.col, WHITE, 0.3) or o.col, 2 * s, 0, 1.2 * s)
+  end
+  if o.style == 'pan' then
+    fill(0.5, v)
+    thumb(v)
+  elseif o.style == 'band' then
+    local h = bhalf(v)
+    fill(0.5 - h, 0.5 + h)
+    thumb(0.5 - h); thumb(0.5 + h)
+  else
+    fill(0, v)
+    thumb(v)
+  end
+  -- the pink dot, where the control is turned to when that can differ from the value
+  if o.dot and cpos then
+    local function dot(t)
+      local px, py = P(t, gh)
+      if S.daylight then
+        ig.DrawList_AddCircleFilled(dl, px, py, 2.2 * s, ENC_POS_COL_DAY, 0)
+        ig.DrawList_AddCircle(dl, px, py, 2.2 * s, ENC_POS_EDGE_DAY, 0, 1)
+      else
+        ig.DrawList_AddCircleFilled(dl, px, py, 2.2 * s, ENC_POS_COL, 0)
+      end
+    end
+    if o.style == 'band' then
+      local h = bhalf(cpos); dot(0.5 - h); dot(0.5 + h)
+    else
+      dot(cpos)
+    end
+  end
+  return changed
+end
+
 -- a circle with a small arrow pointing down; a click opens a menu of the values.
 -- items: { { label, norm }, ... }. Returns the norm of the one picked.
 function draw_dropdown(id, cx, cy, r, norm, items, o)
@@ -283,7 +455,8 @@ end
 -- (limit_map.lua; a quick access row, or a table of the module's own); o.memo: a table kept per control;
 -- o.list: a list of values to step through (param_list_view's { items, pos, def, show }), if any;
 -- o.wkey: the window it is in (it doesn't scroll under the control); o.ctrl_wheel(wv, wh) and o.ctrl_hint:
--- what Ctrl (Cmd) + the wheel does, if anything; o.static: draw only, no mouse. Returns the new value (0..1) when it was changed.
+-- what Ctrl (Cmd) + the wheel does, if anything; o.static: draw only, no mouse; o.slider: { x, y, w, h, vertical },
+-- draw the turning controls as a slider on that rectangle. Returns the new value (0..1) when it was changed.
 --
 -- The mouse wheel (or two fingers on a trackpad) over a control changes its value: a step at a time for a
 -- stepped encoder, a list or a drop-down, on / off for a toggle.
@@ -299,7 +472,15 @@ function draw_control(id, norm, o)
   local newv
   local m = kr + 6 * f
   local wv = 0
-  if not o.static and ig.IsWindowHovered(ctx) and mouse_in(kcx - m, kcy - m, kcx + m, kcy + m) then
+  -- o.slider ({ x, y, w, h, vertical }): the encoder-like controls are drawn as a slider on that rectangle
+  local sl = o.slider
+  local hx1, hy1, hx2, hy2 = kcx - m, kcy - m, kcx + m, kcy + m
+  if sl then hx1, hy1, hx2, hy2 = sl.x, sl.y, sl.x + sl.w, sl.y + sl.h end
+  local function dial(id_, nv, oo)
+    if sl then return draw_slider(id_, sl, nv, oo) end
+    return draw_encoder(id_, kcx, kcy, kr, nv, oo)
+  end
+  if not o.static and ig.IsWindowHovered(ctx) and mouse_in(hx1, hy1, hx2, hy2) then
     if wkey then CTL_HOVER_NOW[wkey] = true end
     local wh
     wv, wh = ig.GetMouseWheel(ctx)
@@ -340,7 +521,7 @@ function draw_control(id, norm, o)
     if not newv and wv ~= 0 then newv = step_item(lv.items, lv.pos) end
   elseif lv then
     local n_ = #lv.items
-    local c_ = draw_encoder(id, kcx, kcy, kr, (lv.pos - 1) / (n_ - 1), { body = cl.body, col = cl.col, ptr = cl.ptr, s = f, static = o.static,
+    local c_ = dial(id, (lv.pos - 1) / (n_ - 1), { body = cl.body, col = cl.col, ptr = cl.ptr, s = f, static = o.static,
                             style = 'line', steps = n_, def = lv.def })
     if c_ then newv = lv.items[math.floor(c_ * (n_ - 1) + 0.5) + 1].norm end
     if not newv and wv ~= 0 then newv = step_item(lv.items, lv.pos, WHEEL_STEPPED) end
@@ -389,7 +570,7 @@ function draw_control(id, norm, o)
       end
       local def_pos = def
       if def and M.dot then def_pos = param_map_flip(M, param_map_pos(M, r.def, param_map_flip(M, cpos))) end
-      newc = draw_encoder(id, kcx, kcy, kr, shown, { body = cl.body, col = cl.col, ptr = cl.ptr, s = f, static = o.static,
+      newc = dial(id, shown, { body = cl.body, col = cl.col, ptr = cl.ptr, s = f, static = o.static,
                           style = ekind == 'pan' and 'pan' or (ekind == 'band' or ekind == 'qband') and 'band' or 'line', narrow = ekind == 'qband', steps = kind.steps, marks = marks,
                           def = def, range = range, joins = joins, pos = cpos, def_pos = def_pos, travel = trv,
                           hand = mm.hand_fn, jump = M.jumps and mm.jump_fn or nil, dot = M.dot or outside, show = mm })

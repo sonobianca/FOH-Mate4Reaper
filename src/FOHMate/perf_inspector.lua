@@ -85,7 +85,7 @@ function draw_perf_cinsp()
       local pushed = push_bold(head_font, HEAD_FONT_SIZE)
       ig.Text(ctx, ('%s  %s'):format(CTL_TYPES[c.type].name, c.id))
       if pushed then ig.PopFont(ctx) end
-      if c.type == 'encoder' then
+      if perf_single(c) then
         -- the caption, shown under the control instead of the parameter's name
         ig.SetNextItemWidth(ctx, -1)
         local rvc, cap = ig.InputTextWithHint(ctx, '##capt', 'Caption (the parameter\'s name when empty)', pm.caption or '')
@@ -108,8 +108,8 @@ function draw_perf_cinsp()
         ig.EndPopup(ctx)
       end
       ig.Separator(ctx)
-      if c.type ~= 'encoder' then
-        ig.TextWrapped(ctx, 'This kind of control can not be linked to a parameter yet. For now only the Single Control can.')
+      if not perf_single(c) then
+        ig.TextWrapped(ctx, 'This kind of control can not be linked to a parameter yet. For now only the Single Control and the Slider can.')
       else
         ig.Text(ctx, 'Parameter')
         local txt, tr, fxi = nil, nil, nil
@@ -145,6 +145,15 @@ function draw_perf_cinsp()
             if ig.Selectable(ctx, o[2], o[1] == pm.kind) then pm.kind = o[1]; perf_save('Change a control') end
           end
           ig.EndCombo(ctx)
+        end
+
+        -- a slider: which way it lies
+        if c.type == 'slider' then
+          ig.Text(ctx, 'Orientation')
+          ig.SameLine(ctx)
+          if ig.RadioButton(ctx, 'Horizontal##orient', pm.vertical ~= true) then perf_set_orientation(c, false) end
+          ig.SameLine(ctx)
+          if ig.RadioButton(ctx, 'Vertical##orient', pm.vertical == true) then perf_set_orientation(c, true) end
         end
 
         -- what is shown, and how
