@@ -229,6 +229,7 @@ function draw_tree(P, D, o)
     local bgc = ig.GetStyleColor(ctx, ig.Col_WindowBg())
     local dark = ((bgc >> 24) & 255) * 0.3 + ((bgc >> 16) & 255) * 0.59 + ((bgc >> 8) & 255) * 0.11 < 128
     local order = {}
+    local picked = false                                  -- single: a parameter was double-clicked
     local box = lh - 6                                   -- the check boxes: this size whatever the text
     local function click(key, shift, ctrl)
       if o.single then P.sel = { [key] = true }; P.anchor = key; return end
@@ -307,6 +308,9 @@ function draw_tree(P, D, o)
         local ax = cx and (cx - aw - 4) or L
         local tx = cx and (cx + box + 8) or (L + aw + 6)
         if sp.tip and ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, sp.tip) end
+        if o.single and sp.sel and ig.IsItemHovered(ctx) and ig.IsMouseDoubleClicked(ctx, 0) then   -- same as the button
+          P.sel = { [sp.sel] = true }; P.anchor = sp.sel; picked = true
+        end
         if sp.menu and ig.BeginPopupContextItem(ctx, 'pph' .. sp.id) then sp.menu(); ig.EndPopup(ctx) end
         if clicked then
           local toggle = sp.arrow and mx >= ax - 3 and mx <= ax + aw + 3
@@ -500,7 +504,7 @@ function draw_tree(P, D, o)
     local any = next(P.sel) ~= nil
     if o.single then                                   -- one parameter to pick: one button
       if not any and ig.BeginDisabled then ig.BeginDisabled(ctx, true) end
-      if ig.Button(ctx, o.add_label) then
+      if ig.Button(ctx, o.add_label) or picked then
         local t = param_pick_targets(P, fxs)[1]
         if t then o.on_assign(t) end
       end
