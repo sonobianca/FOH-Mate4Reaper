@@ -421,40 +421,21 @@ function perf_tool_frame(dl, x, y, s, on, hov)
   ig.DrawList_AddRect(dl, x, y, x + s, y + s, hov and ink or ((ink & 0xFFFFFF00) | 0xB0), ROUNDING, 0, hov and 2 or 1)
 end
 
--- a cog: a round body with six teeth and a hole, drawn pixel by pixel (whole pixels only, no blur): each pixel is in
--- or out, so the shape is crisp and symmetric about the frame's centre; a row is drawn as a few runs (cheap)
+-- a cog: a ring with eight teeth and a dot, centred in its frame (frame and cog on whole pixels, the circles with a fixed
+-- number of sides so the teeth and the ring line up all around)
 function draw_cog_icon(dl, x, y, s, hov)
-  perf_tool_frame(dl, x, y, s, false, hov)
-  local ink = perf_ink()
   local X0, Y0, S = math.floor(x + 0.5), math.floor(y + 0.5), math.floor(s + 0.5)
-  local cx, cy = X0 + S / 2, Y0 + S / 2
-  -- six teeth: at this size eight run into each other; long teeth on a small body read clearly as a cog
-  local Rt, Rb, Rh = S * 0.4, S * 0.24, S * 0.1          -- tips of the teeth, body, hole
-  local tw = S * 0.17                                     -- width of a tooth
-  local step = math.pi / 3
-  for j = Y0, Y0 + S - 1 do
-    local run
-    for i = X0, X0 + S do
-      local inside = false
-      if i < X0 + S then
-        local dx, dy = i + 0.5 - cx, j + 0.5 - cy
-        local r = math.sqrt(dx * dx + dy * dy)
-        if r >= Rh and r <= Rt then
-          if r <= Rb then inside = true
-          else
-            local a = math.atan(dy, dx)
-            local k = math.floor(a / step + 0.5) * step            -- the nearest tooth's direction
-            inside = math.abs(r * math.sin(a - k)) <= tw / 2
-          end
-        end
-      end
-      if inside and not run then run = i
-      elseif not inside and run then
-        ig.DrawList_AddRectFilled(dl, run, j, i, j + 1, ink)
-        run = nil
-      end
-    end
+  perf_tool_frame(dl, X0, Y0, S, false, hov)
+  local ink = perf_ink()
+  local cx, cy, r = X0 + S / 2, Y0 + S / 2, S * 0.22
+  local w = math.max(2, S * 0.1)
+  for i = 0, 7 do
+    local a = i * math.pi / 4
+    local ca, sa = math.cos(a), math.sin(a)
+    ig.DrawList_AddLine(dl, cx + ca * r, cy + sa * r, cx + ca * (r + S * 0.13), cy + sa * (r + S * 0.13), ink, w)
   end
+  ig.DrawList_AddCircle(dl, cx, cy, r, ink, 32, w)
+  ig.DrawList_AddCircleFilled(dl, cx, cy, r * 0.35, ink, 16)
 end
 
 -- a horseshoe magnet pointing to the lower left (its two poles there, red and white), drawn on whole pixels: the U is a
