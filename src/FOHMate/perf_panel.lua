@@ -435,39 +435,50 @@ function draw_cog_icon(dl, x, y, s, hov)
   ig.DrawList_AddCircleFilled(dl, cx, cy, r * 0.35, ink, 0)
 end
 
--- a horseshoe magnet (a U, opening upward) with its two poles marked; on: sticking is active; accent: the other way of
--- sticking (to the other controls, with the grid hidden) in a color of its own
+-- a horseshoe magnet pointing to the lower left (its two poles there, red and white), drawn on whole pixels: the U is a
+-- thick arc and two legs, in the frame's middle; on: sticking is active; accent: sticking to the other controls (grid
+-- hidden), in a color of its own
 function draw_magnet_icon(dl, x, y, s, on, accent, hov)
   perf_tool_frame(dl, x, y, s, on, hov)
   local ink = perf_ink()
-  local body = accent and T.chk_dot or ink
   local a = on and 0xFF or 0x70
-  body = (body & 0xFFFFFF00) | a
-  local cx, cy = x + s / 2, y + s * 0.52
-  local rr = s * 0.2                                    -- the middle of the U's stroke
-  local th = s * 0.15
-  local top = y + s * 0.2
-  ig.DrawList_PathArcTo(dl, cx, cy, rr, 0, math.pi, 12)
+  local body = ((accent and T.chk_dot or ink) & 0xFFFFFF00) | a
+  local ox, oy = -0.70710678, 0.70710678                -- where it points (down and left)
+  local px_, py_ = 0.70710678, 0.70710678               -- across it
+  local th = math.max(3, math.floor(s * 0.16 + 0.5))    -- the thickness of the U
+  local rr = math.floor(s * 0.17 + 0.5)                 -- the middle of the U's bend
+  local leg = math.floor(s * 0.2 + 0.5)                 -- how far the legs reach out of the bend
+  local pole = math.max(2, math.floor(s * 0.11 + 0.5))  -- the colored ends
+  -- the bend's centre: the whole magnet centred in the frame, on a pixel's middle
+  local cx = math.floor(x + s / 2 - ox * (leg - rr) / 2) + 0.5
+  local cy = math.floor(y + s / 2 - oy * (leg - rr) / 2) + 0.5
+  local base = math.atan(py_, px_)                       -- the bend goes from one leg, round the back, to the other
+  ig.DrawList_PathArcTo(dl, cx, cy, rr, base - math.pi, base, 16)
   ig.DrawList_PathStroke(dl, body, 0, th)
-  ig.DrawList_AddLine(dl, cx - rr, top + s * 0.14, cx - rr, cy, body, th)
-  ig.DrawList_AddLine(dl, cx + rr, top + s * 0.14, cx + rr, cy, body, th)
-  -- the poles: the two ends
-  local pw = th
-  ig.DrawList_AddRectFilled(dl, cx - rr - pw / 2, top, cx - rr + pw / 2, top + s * 0.14, (0xE04040 << 8) | a)
-  ig.DrawList_AddRectFilled(dl, cx + rr - pw / 2, top, cx + rr + pw / 2, top + s * 0.14, (0xE8E8E8 << 8) | a)
+  local function quad(along0, along1, side, col)
+    local hx, hy = px_ * th / 2, py_ * th / 2
+    local sx, sy = cx + px_ * rr * side, cy + py_ * rr * side
+    local x0, y0 = sx + ox * along0, sy + oy * along0
+    local x1, y1 = sx + ox * along1, sy + oy * along1
+    ig.DrawList_AddQuadFilled(dl, x0 - hx, y0 - hy, x0 + hx, y0 + hy, x1 + hx, y1 + hy, x1 - hx, y1 - hy, col)
+  end
+  quad(0, leg - pole, 1, body)
+  quad(0, leg - pole, -1, body)
+  quad(leg - pole, leg, 1, (0xE04040 << 8) | a)
+  quad(leg - pole, leg, -1, (0xE8E8E8 << 8) | a)
 end
 
--- a little grid: a square with two lines each way
+-- a little grid: 3 x 3 even cells, 1 px lines on whole pixels
 function draw_grid_icon(dl, x, y, s, hov)
   perf_tool_frame(dl, x, y, s, false, hov)
   local ink = perf_ink()
-  local m = s * 0.24
-  local x1, y1, x2, y2 = x + m, y + m, x + s - m, y + s - m
-  ig.DrawList_AddRect(dl, x1, y1, x2, y2, ink, 1, 0, 1.5)
-  for i = 1, 2 do
-    local f = i / 3
-    ig.DrawList_AddLine(dl, x1 + (x2 - x1) * f, y1, x1 + (x2 - x1) * f, y2, ink, 1.2)
-    ig.DrawList_AddLine(dl, x1, y1 + (y2 - y1) * f, x2, y1 + (y2 - y1) * f, ink, 1.2)
+  local cell = math.max(2, math.floor((s * 0.56) / 3))
+  local tot = cell * 3
+  local x1 = math.floor(x + (s - tot) / 2)
+  local y1 = math.floor(y + (s - tot) / 2)
+  for i = 0, 3 do
+    ig.DrawList_AddRectFilled(dl, x1 + i * cell, y1, x1 + i * cell + 1, y1 + tot + 1, ink)
+    ig.DrawList_AddRectFilled(dl, x1, y1 + i * cell, x1 + tot + 1, y1 + i * cell + 1, ink)
   end
 end
 
@@ -481,8 +492,8 @@ function perf_snap(kind, mx, my)
     local col, row = cell_round((mx - g.x) / g.cs - def.cw / 2), cell_round((my - g.y) / g.cs)
     if perf_mode() == 'objects' then
       local xs, ys = perf_edges({})
-      col = col + perf_pull({ col, col + def.cw }, xs)
-      row = row + perf_pull({ row }, ys)
+      col = col + perf_stick('x', { col, col + def.cw }, xs, { col, row, col + def.cw, row })
+      row = row + perf_stick('y', { row }, ys, { col, row, col + def.cw, row })
     end
     return clamp(col, 0, g.cols - def.cw), clamp(row, 0, g.rows)
   end
@@ -490,8 +501,8 @@ function perf_snap(kind, mx, my)
   local row = cell_round((my - g.y) / g.cs - def.ch / 2)
   if perf_mode() == 'objects' then
     local xs, ys = perf_edges({})
-    col = col + perf_pull({ col, col + def.cw }, xs)
-    row = row + perf_pull({ row, row + def.ch }, ys)
+    col = col + perf_stick('x', { col, col + def.cw }, xs, { col, row, col + def.cw, row + def.ch })
+    row = row + perf_stick('y', { row, row + def.ch }, ys, { col, row, col + def.cw, row + def.ch })
   end
   return clamp(col, 0, g.cols - def.cw), clamp(row, 0, g.rows - def.ch)
 end
@@ -522,25 +533,40 @@ function perf_edges(skip)
   for _, c in ipairs(PERF_CTLS) do
     if c.page == PERF_PAGE_ID and not skip[c.id] then
       local l, t, r, b = perf_rect(c)
-      xs[#xs + 1], xs[#xs + 2] = l, r
-      ys[#ys + 1], ys[#ys + 2] = t, b
+      local rc = { l, t, r, b }
+      xs[#xs + 1], xs[#xs + 2] = { v = l, rc = rc }, { v = r, rc = rc }
+      ys[#ys + 1], ys[#ys + 2] = { v = t, rc = rc }, { v = b, rc = rc }
     end
   end
   return xs, ys
+end
+
+-- the guides shown while something sticks to another control: { axis 'x' / 'y', v (the line, in cells), me, to (rects) }
+PERF_GUIDES = {}
+
+-- perf_pull, and a guide drawn to what it sticks to; me: the rectangle of what moves (before the shift)
+function perf_stick(axis, mine, cands, me)
+  local d, e = perf_pull(mine, cands)
+  if e then
+    local m = { me[1], me[2], me[3], me[4] }
+    if axis == 'x' then m[1], m[3] = m[1] + d, m[3] + d else m[2], m[4] = m[2] + d, m[4] + d end
+    PERF_GUIDES[#PERF_GUIDES + 1] = { axis = axis, v = e.v, me = m, to = e.rc }
+  end
+  return d
 end
 
 -- how far to shift so that one of mine (edges) lands on one of the others' (cands), when one is within the snap distance;
 -- 0 when none is
 function perf_pull(mine, cands)
   local range = CFG.perf_snap_px / (PERF_GRID and PERF_GRID.cs or 48)
-  local best, bd = 0, range
+  local best, bd, be = 0, range, nil
   for _, m in ipairs(mine) do
     for _, c in ipairs(cands) do
-      local d = c - m
-      if math.abs(d) < bd then best, bd = d, math.abs(d) end
+      local d = c.v - m
+      if math.abs(d) < bd then best, bd, be = d, math.abs(d), c end
     end
   end
-  return best
+  return best, be
 end
 
 -- how a kind of control can be resized: 'hv' both ways, 'h' sideways only, 'v' up and down only,
@@ -739,7 +765,8 @@ function perf_resize(c, h, g, mx, my)
     local px, py = cell_round(fx), cell_round(fy)
     if perf_mode() == 'objects' then
       local xs, ys = perf_edges({ [c.id] = true })
-      px, py = px + perf_pull({ px }, xs), py + perf_pull({ py }, ys)
+      px = px + perf_stick('x', { px }, xs, { px, py, px, py })
+      py = py + perf_stick('y', { py }, ys, { px, py, px, py })
     end
     px, py = clamp(px, 0, g.cols), clamp(py, 0, g.rows)
     if h == 'p1' then
@@ -764,7 +791,8 @@ function perf_resize(c, h, g, mx, my)
     if perf_mode() == 'objects' then
       local xs, ys = perf_edges({ [c.id] = true })
       ex, ey = cell_round(fx), cell_round(fy)
-      ex, ey = ex + perf_pull({ ex }, xs), ey + perf_pull({ ey }, ys)
+      if h:find('w') or h:find('e') then ex = ex + perf_stick('x', { ex }, xs, { ex, T, ex, B }) end
+      if h:find('n') or h:find('s') then ey = ey + perf_stick('y', { ey }, ys, { L, ey, R, ey }) end
     else ex, ey = cell_round(fx), cell_round(fy) end
     if h:find('w') then L = clamp(ex, 0, R - ms) end
     if h:find('e') then R = clamp(ex, L + ms, g.cols) end
@@ -873,7 +901,7 @@ end
 -- the selection dragged to the pointer: everything keeps its size and its place relative to the others, and moves on the
 -- grid (as far as the one nearest an edge allows)
 function perf_move(mv, g, mx, my)
-  local dx, dy = cell_round((mx - g.x) / g.cs - mv.fx), cell_round((my - g.y) / g.cs - mv.fy)
+  local rdx, rdy = (mx - g.x) / g.cs - mv.fx, (my - g.y) / g.cs - mv.fy
   local l, t, r, b = math.huge, math.huge, -math.huge, -math.huge
   for _, e in ipairs(mv.mem) do
     local el, et, er, eb
@@ -881,12 +909,17 @@ function perf_move(mv, g, mx, my)
     else el, et, er, eb = e.col, e.row, e.col + e.m.cw, e.row + e.m.ch end
     l, t, r, b = math.min(l, el), math.min(t, et), math.max(r, er), math.max(b, eb)
   end
+  -- on the grid: the top left corner lands on a grid point (something placed off the grid comes back onto it);
+  -- otherwise it follows the pointer to the pixel
+  local dx, dy
+  if perf_mode() == 'grid' then dx, dy = cell_round(l + rdx) - l, cell_round(t + rdy) - t
+  else dx, dy = cell_round(rdx), cell_round(rdy) end
   if perf_mode() == 'objects' then                    -- the group's sides stick to the sides of the controls that stay
     local skip = {}
     for _, e in ipairs(mv.mem) do skip[e.m.id] = true end
     local xs, ys = perf_edges(skip)
-    dx = dx + perf_pull({ l + dx, r + dx }, xs)
-    dy = dy + perf_pull({ t + dy, b + dy }, ys)
+    dx = dx + perf_stick('x', { l + dx, r + dx }, xs, { l + dx, t + dy, r + dx, b + dy })
+    dy = dy + perf_stick('y', { t + dy, b + dy }, ys, { l + dx, t + dy, r + dx, b + dy })
   end
   dx, dy = clamp(dx, -l, g.cols - r), clamp(dy, -t, g.rows - b)
   for _, e in ipairs(mv.mem) do
@@ -1405,7 +1438,7 @@ function draw_perf_panel(w, h, M)
     local th = (name_font and (fs + 8) or (M.fh + 4))
     local can = not is_locked()                              -- Show mode: no pencil, the title box takes the whole width
     local bgap = pad                                         -- the pencil button sits beside the title box, as tall as it
-    local nbtn = 4                                           -- cog, magnet, grid, pencil
+    local nbtn = S.design and 4 or 1                         -- design mode: cog, magnet, grid, pencil; otherwise the pencil
     local tbw = can and (w - 2 * pad - nbtn * (th + bgap)) or (w - 2 * pad)
     ig.DrawList_AddRect(pdl, x + pad, y + pad, x + pad + tbw, y + pad + th, border, ROUNDING, 0, 1)
     local pushed = push_bold(name_font, fs)
@@ -1417,8 +1450,10 @@ function draw_perf_panel(w, h, M)
     -- the pencil button beside the title box: design mode (Edit mode only; hidden in Show mode)
     if can then
       local ps = th
-      -- the others, to its left: options (later), the magnet, the grid
+      -- in design mode, the others to its left: options (later), the magnet, the grid
       local bx0, by0 = x + pad + tbw + bgap, y + pad
+      local px, py = bx0, by0
+      if S.design then
       ig.SetCursorScreenPos(ctx, bx0, by0)
       ig.InvisibleButton(ctx, 'perf_cog', ps, ps)
       draw_cog_icon(pdl, bx0, by0, ps, ig.IsItemHovered(ctx))
@@ -1456,7 +1491,8 @@ function draw_perf_panel(w, h, M)
         end
         ig.EndPopup(ctx)
       end
-      local px, py = gx0 + ps + bgap, by0
+      px = gx0 + ps + bgap
+      end      -- (design mode)
       ig.SetCursorScreenPos(ctx, px, py)
       ig.InvisibleButton(ctx, 'perf_pencil', ps, ps)
       draw_pencil(pdl, px, py, ps, S.design, true, ig.IsItemHovered(ctx))
@@ -1473,6 +1509,7 @@ function draw_perf_panel(w, h, M)
     local cols, rows = math.floor(gw / cs), math.floor(gh / cs)
     if cols >= 1 and rows >= 1 then
       PERF_GRID = { x = gx, y = gy, w = cols * cs, h = rows * cs, cs = cs, cols = cols, rows = rows }
+      PERF_GUIDES = {}
 
       -- the area under everything: right-click for the panel menu; in design mode the mouse also selects and resizes
       ig.SetCursorScreenPos(ctx, gx, gy)
@@ -1725,6 +1762,27 @@ function draw_perf_panel(w, h, M)
           if ig.IsMouseReleased(ctx, 0) then perf_add_control(PERF_DRAG, col, row) end
         end
         if ig.IsMouseReleased(ctx, 0) then PERF_DRAG = nil end
+      end
+
+      -- what is sticking shows what it sticks to: a dotted line along the shared side, and the other control outlined
+      if S.design and #PERF_GUIDES > 0 and (PERF_MV or PERF_RS or PERF_DRAG) then
+        local gc = T.chk_dot
+        for _, gd in ipairs(PERF_GUIDES) do
+          local a, b = gd.me, gd.to
+          ig.DrawList_AddRect(pdl, gx + b[1] * cs, gy + b[2] * cs, gx + b[3] * cs, gy + b[4] * cs, (gc & 0xFFFFFF00) | 0x90, 3, 0, 1)
+          local p0, p1, fixed
+          if gd.axis == 'x' then p0, p1, fixed = math.min(a[2], b[2]), math.max(a[4], b[4]), gx + gd.v * cs
+          else p0, p1, fixed = math.min(a[1], b[1]), math.max(a[3], b[3]), gy + gd.v * cs end
+          local base = gd.axis == 'x' and gy or gx
+          local q = math.floor(base + p0 * cs) - 6
+          local q1 = base + p1 * cs + 6
+          fixed = math.floor(fixed)
+          while q <= q1 do
+            if gd.axis == 'x' then ig.DrawList_AddRectFilled(pdl, fixed, q, fixed + 1, q + 2, gc)
+            else ig.DrawList_AddRectFilled(pdl, q, fixed, q + 2, fixed + 1, gc) end
+            q = q + 4
+          end
+        end
       end
     end
 
