@@ -421,16 +421,17 @@ function perf_tool_frame(dl, x, y, s, on, hov)
   ig.DrawList_AddRect(dl, x, y, x + s, y + s, hov and ink or ((ink & 0xFFFFFF00) | 0xB0), ROUNDING, 0, hov and 2 or 1)
 end
 
--- a cog: a round body with eight teeth and a hole, drawn pixel by pixel (whole pixels only, no blur): each pixel is in
+-- a cog: a round body with six teeth and a hole, drawn pixel by pixel (whole pixels only, no blur): each pixel is in
 -- or out, so the shape is crisp and symmetric about the frame's centre; a row is drawn as a few runs (cheap)
 function draw_cog_icon(dl, x, y, s, hov)
   perf_tool_frame(dl, x, y, s, false, hov)
   local ink = perf_ink()
   local X0, Y0, S = math.floor(x + 0.5), math.floor(y + 0.5), math.floor(s + 0.5)
   local cx, cy = X0 + S / 2, Y0 + S / 2
-  local Rt, Rb, Rh = S * 0.34, S * 0.25, S * 0.1         -- tips of the teeth, body, hole
-  local tw = S * 0.15                                     -- width of a tooth
-  local step = math.pi / 4
+  -- six teeth: at this size eight run into each other; long teeth on a small body read clearly as a cog
+  local Rt, Rb, Rh = S * 0.4, S * 0.24, S * 0.1          -- tips of the teeth, body, hole
+  local tw = S * 0.17                                     -- width of a tooth
+  local step = math.pi / 3
   for j = Y0, Y0 + S - 1 do
     local run
     for i = X0, X0 + S do
