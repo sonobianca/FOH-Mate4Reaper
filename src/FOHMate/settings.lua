@@ -56,6 +56,8 @@ SCHEMA = {
 
   { group = 'Performance mode', key = 'perf_cell', label = 'Grid cell size', kind = 'i', min = 24, max = 120, def = 48, fmt = '%d px', proj = true,
     tip = 'The Performance panel grid: controls snap to square cells of this size.\nSaved with the project.' },
+  { group = 'Performance mode', key = 'perf_snap_px', label = 'Snap distance', kind = 'i', min = 2, max = 40, def = 8, fmt = '%d px',
+    tip = 'With the grid hidden and the magnet on, a control sticks to the sides of other controls (and aligns with them)\nwhen it gets this close.' },
   { group = 'Performance mode', key = 'perf_panel_col', label = 'Panel color', kind = 'color', def = 0x2A2A2A, proj = true,
     tip = 'The background of the Performance panel (not in Daylight mode).\nSaved with the project.' },
   { group = 'Performance mode', key = 'perf_panel_col_day', label = 'Panel color, Daylight', kind = 'color', def = 0xD6D6D6, proj = true,
@@ -266,6 +268,9 @@ function load_settings()
                     if v == 'rack' or v == 'quick' or v == 'perf' then return v end
                     return (reaper.GetExtState(EXT_SECTION, 'perfmode') == '1') and 'quick' or 'rack'
                   end)(),
+    perf_grid   = (function() local v = reaper.GetExtState(EXT_SECTION, 'perfgrid'); return (v == 'medium' or v == 'small') and v or 'large' end)(),
+    perf_hide   = reaper.GetExtState(EXT_SECTION, 'perfhide') == '1',      -- the Performance panel's grid is hidden (the magnet then sticks to controls)
+    perf_magnet = reaper.GetExtState(EXT_SECTION, 'perfmagnet') ~= '0',    -- the magnet: controls stick to the grid (or to each other)
     hide_dead   = reaper.GetExtState(EXT_SECTION, 'hidedead') == '1',  -- Performance rows not linked any more left out
     odd_even    = reaper.GetExtState(EXT_SECTION, 'oddeven') == '1',  -- stereo pairs start on odd channels
     show_settings = false,
