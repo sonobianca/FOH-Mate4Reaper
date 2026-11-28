@@ -1104,12 +1104,14 @@ function perf_frame_title(pm, x1, y1, x2, y2, dl, ink, col)
   if pm.title_in then by = pm.title_bottom and (y2 - 5 - bh) or (y1 + 5)
   else by = pm.title_bottom and (y2 + 3) or (y1 - 3 - bh) end
   local bx = x1 + 10 + (x2 - x1 - 20 - bw) * ((pm.title_ha or 0) / 2)
+  local ox, ow = bx, bw                                -- the box around the title: as wide as the whole frame
+  if pm.title_box then ox, ow = x1, x2 - x1 end
   if dl then
-    if pm.title_box then ig.DrawList_AddRect(dl, bx, by, bx + bw, by + bh, col, 3, 0, 1) end
+    if pm.title_box then ig.DrawList_AddRect(dl, ox, by, ox + ow, by + bh, col, 3, 0, 1) end
     ig.DrawList_AddText(dl, bx + pad, by + pad, ink, t)
   end
   if pushed then ig.PopFont(ctx) end
-  return bx, by, bx + bw, by + bh
+  return ox, by, ox + ow, by + bh
 end
 
 function perf_frame(c, dl, g, ink, selected)
