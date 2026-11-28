@@ -888,6 +888,28 @@ function perf_delete_selection(selection)
                   function() for _, id in ipairs(ids) do perf_remove(id, false) end end, 'Delete')
 end
 
+-- the selection moved by (dx, dy) cells with the keyboard, as a group kept inside the grid (a frame's controls go along)
+function perf_nudge(selection, g, dx, dy)
+  local mem = perf_move_set(selection)
+  local l, t, r, b = math.huge, math.huge, -math.huge, -math.huge
+  for _, e in ipairs(mem) do
+    local el, et, er, eb = perf_rect(e.m)
+    l, t, r, b = math.min(l, el), math.min(t, et), math.max(r, er), math.max(b, eb)
+  end
+  dx, dy = clamp(dx, -l, g.cols - r), clamp(dy, -t, g.rows - b)
+  if dx == 0 and dy == 0 then return end
+  for _, e in ipairs(mem) do
+    e.m.col, e.m.row = e.col + dx, e.row + dy
+    if e.x2 then e.m.x2, e.m.y2 = e.x2 + dx, e.y2 + dy end
+  end
+  for _, c in ipairs(selection) do                  -- (what moved along inside a selected frame keeps its owner)
+    local inside = false
+    for _, f in ipairs(selection) do if f.type == 'frame' and perf_owned_by(c, f.id) then inside = true end end
+    if not inside then perf_update_owner(c) end
+  end
+  perf_save('Move a control')
+end
+
 -- what moves when the selection is dragged: every selected control and what the selected frames hold (once each)
 function perf_move_set(selection)
   local mem, seen = {}, {}
@@ -1654,6 +1676,17 @@ function draw_perf_panel(w, h, M)
            and ig.IsWindowFocused(ctx, ig.FocusedFlags_RootAndChildWindows())
            and (ig.IsKeyPressed(ctx, ig.Key_Delete()) or ig.IsKeyPressed(ctx, ig.Key_Backspace())) then
           perf_delete_selection(selection)
+        end
+        -- the arrow keys move the selection: a pixel, or one division when the grid is shown; Shift: ten times that
+        if #selection > 0 and not PERF_MV and not PERF_RS and not PERF_BOX and not ig.IsAnyItemActive(ctx)
+           and ig.IsWindowFocused(ctx, ig.FocusedFlags_RootAndChildWindows()) then
+          local kx = (ig.IsKeyPressed(ctx, ig.Key_RightArrow()) and 1 or 0) - (ig.IsKeyPressed(ctx, ig.Key_LeftArrow()) and 1 or 0)
+          local ky = (ig.IsKeyPressed(ctx, ig.Key_DownArrow()) and 1 or 0) - (ig.IsKeyPressed(ctx, ig.Key_UpArrow()) and 1 or 0)
+          if kx ~= 0 or ky ~= 0 then
+            local st = S.perf_hide and (1 / g.cs) or (PERF_STEPS[S.perf_grid] or 1)
+            if has_mod('shift') then st = st * 10 end
+            perf_nudge(selection, g, kx * st, ky * st)
+          end
         end
       else
         if ig.IsItemClicked(ctx, 1) then ig.OpenPopup(ctx, 'perf_menu') end
