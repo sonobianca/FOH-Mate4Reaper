@@ -1047,6 +1047,15 @@ function perf_line_end(dl, shape, px, py, ux, uy, t, col)
   end
 end
 
+-- how far from the end of a line it stops, for the shape at that end (so the two always join): an outward arrow head
+-- starts where its base is; an inward one is narrow at its tip, so the line starts where it is as wide as the line
+function perf_line_trim(shape, t, spread)
+  local L = math.max(10, t * 3.5)
+  if shape == 'arrow' then return L - 1 end
+  if shape == 'arrow_in' then return math.max(0, L - 2 * spread) end
+  return 0
+end
+
 -- A line between two grid points: thickness, color, pattern (solid, dashed, dotted, double) and a shape at each end.
 function perf_line(c, dl, g, ink, selected)
   local pm = c.params
@@ -1064,28 +1073,37 @@ function perf_line(c, dl, g, ink, selected)
   local ux, uy = dx / len, dy / len
   local nx, ny = -uy, ux
   local pat = pm.pattern or 'solid'
-  if pat == 'dashed' then
-    local dash, gap = math.max(8, t * 4), math.max(5, t * 2.5)
-    local p = 0
-    while p < len do
-      local q = math.min(p + dash, len)
-      ig.DrawList_AddLine(dl, x1 + ux * p, y1 + uy * p, x1 + ux * q, y1 + uy * q, col, t)
-      p = p + dash + gap
+  -- the pattern's own measures: a double line is two thin lines close together
+  local th = pat == 'double' and math.max(1, t * 0.5) or t
+  local off = th / 2 + math.max(1, t * 0.4) / 2
+  local spread = pat == 'double' and (off + th / 2) or t / 2        -- how far the pattern reaches to each side
+  -- the line stops where an end shape begins, so it always joins it without showing through it
+  local tr1, tr2 = perf_line_trim(pm.end1 or 'none', t, spread), perf_line_trim(pm.end2 or 'none', t, spread)
+  local sx, sy = x1 + ux * tr1, y1 + uy * tr1
+  local ex, ey = x2 - ux * tr2, y2 - uy * tr2
+  local plen = len - tr1 - tr2
+  if plen > 0 then
+    if pat == 'dashed' then
+      local dash, gap = math.max(8, t * 4), math.max(5, t * 2.5)
+      local p = 0
+      while p < plen do
+        local q = math.min(p + dash, plen)
+        ig.DrawList_AddLine(dl, sx + ux * p, sy + uy * p, sx + ux * q, sy + uy * q, col, t)
+        p = p + dash + gap
+      end
+    elseif pat == 'dotted' then
+      local step = math.max(5, t * 2.4)
+      local p = 0
+      while p <= plen + 0.01 do
+        ig.DrawList_AddCircleFilled(dl, sx + ux * p, sy + uy * p, math.max(1, t / 2), col, 0)
+        p = p + step
+      end
+    elseif pat == 'double' then
+      ig.DrawList_AddLine(dl, sx + nx * off, sy + ny * off, ex + nx * off, ey + ny * off, col, th)
+      ig.DrawList_AddLine(dl, sx - nx * off, sy - ny * off, ex - nx * off, ey - ny * off, col, th)
+    else
+      ig.DrawList_AddLine(dl, sx, sy, ex, ey, col, t)
     end
-  elseif pat == 'dotted' then
-    local step = math.max(5, t * 2.4)
-    local p = 0
-    while p <= len + 0.01 do
-      ig.DrawList_AddCircleFilled(dl, x1 + ux * p, y1 + uy * p, math.max(1, t / 2), col, 0)
-      p = p + step
-    end
-  elseif pat == 'double' then
-    local off = t * 0.45 + 1
-    local th = math.max(1, t * 0.6)
-    ig.DrawList_AddLine(dl, x1 + nx * off, y1 + ny * off, x2 + nx * off, y2 + ny * off, col, th)
-    ig.DrawList_AddLine(dl, x1 - nx * off, y1 - ny * off, x2 - nx * off, y2 - ny * off, col, th)
-  else
-    ig.DrawList_AddLine(dl, x1, y1, x2, y2, col, t)
   end
   perf_line_end(dl, pm.end1 or 'none', x1, y1, -ux, -uy, t, col)
   perf_line_end(dl, pm.end2 or 'none', x2, y2, ux, uy, t, col)
