@@ -718,9 +718,11 @@ end
 -- deleting the selection (the Del / Backspace key)
 function perf_delete_selection(selection)
   if #selection == 1 then perf_delete_one(selection[1]); return end
-  local ids = {}
-  for _, c in ipairs(selection) do ids[#ids + 1] = c.id end
-  later[#later + 1] = function() for _, id in ipairs(ids) do perf_remove(id, false) end end   -- (a frame's controls stay)
+  local ids, frames = {}, 0
+  for _, c in ipairs(selection) do ids[#ids + 1] = c.id; if c.type == 'frame' then frames = frames + 1 end end
+  request_confirm(('Delete the %d selected controls?%s'):format(#ids,
+                    frames > 0 and '\n\nThe controls held by a selected frame, but not selected, stay on the panel.' or ''),
+                  function() for _, id in ipairs(ids) do perf_remove(id, false) end end, 'Delete')
 end
 
 -- what moves when the selection is dragged: every selected control and what the selected frames hold (once each)
@@ -1492,9 +1494,7 @@ function draw_perf_panel(w, h, M)
         local nsel = 0
         for _ in pairs(PERF_SELSET) do nsel = nsel + 1 end
         if c and nsel > 1 and PERF_SELSET[c.id] and ig.MenuItem(ctx, ('Remove the %d selected controls'):format(nsel)) then
-          local ids = {}
-          for id in pairs(PERF_SELSET) do ids[#ids + 1] = id end
-          later[#later + 1] = function() for _, id in ipairs(ids) do perf_remove(id, false) end end   -- (a frame's controls stay)
+          perf_delete_selection(perf_selection())
         elseif c and not (nsel > 1 and PERF_SELSET[c.id]) and ig.MenuItem(ctx, 'Remove ' .. c.id) then
           perf_delete_one(c)
         end
