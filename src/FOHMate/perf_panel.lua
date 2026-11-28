@@ -442,7 +442,10 @@ function draw_magnet_icon(dl, x, y, s, on, accent, hov)
   perf_tool_frame(dl, x, y, s, on, hov)
   local ink = perf_ink()
   local a = on and 0xFF or 0x70
-  local body = ((accent and T.chk_dot or ink) & 0xFFFFFF00) | a
+  -- red with silver ends while it sticks to the grid; the accent color, red and white ends, when it sticks to controls
+  local body = ((accent and T.chk_dot or 0xE04040FF) & 0xFFFFFF00) | a
+  local end1 = accent and ((0xE04040 << 8) | a) or ((0xD8D8D8 << 8) | a)
+  local end2 = (0xE8E8E8 << 8) | a
   local ox, oy = -0.70710678, 0.70710678                -- where it points (down and left)
   local px_, py_ = 0.70710678, 0.70710678               -- across it
   local th = math.max(3, math.floor(s * 0.16 + 0.5))    -- the thickness of the U
@@ -464,8 +467,8 @@ function draw_magnet_icon(dl, x, y, s, on, accent, hov)
   end
   quad(0, leg - pole, 1, body)
   quad(0, leg - pole, -1, body)
-  quad(leg - pole, leg, 1, (0xE04040 << 8) | a)
-  quad(leg - pole, leg, -1, (0xE8E8E8 << 8) | a)
+  quad(leg - pole, leg, 1, end1)
+  quad(leg - pole, leg, -1, end2)
 end
 
 -- a little grid: 3 x 3 even cells, 1 px lines on whole pixels
