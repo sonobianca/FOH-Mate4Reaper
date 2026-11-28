@@ -39,6 +39,7 @@ PERF_DRAG_SEEN = -10
 PERF_SEL  = nil     -- the identifier of the selected control (design mode); with several selected, the last one picked
 PERF_MULTI = {}     -- every selected control: id -> true (PERF_SEL is one of them)
 PERF_SELSET = {}    -- the same, as worked out this frame by perf_selection()
+PERF_BOX  = nil     -- a selection box being drawn on empty space: { x, y (where it started), add, on, touch (ids touched) }
 PERF_RS   = nil     -- a resize in progress: { h = the handle held }
 PERF_MV   = nil     -- a move in progress: { id, fx, fy (where it was grabbed, in cells), c0 (where it was) }
 PERF_MENU_ID = nil  -- the control the right-click menu is for
@@ -204,7 +205,7 @@ function perf_new_params(label, kind)
 end
 
 -- what only some kinds of control keep, as k=v pairs (values: s text, n number, b yes / no)
-PERF_EXTRA = { label = { 'text', 'multi', 'ha', 'va', 'size', 'font' }, frame = { 'title', 'title_bottom', 'title_ha', 'title_box', 'title_in' }, valuebox = { 'editable' }, line = { 'end1', 'end2', 'pattern', 'thick' } }
+PERF_EXTRA = { label = { 'text', 'multi', 'ha', 'va', 'size', 'font' }, frame = { 'title', 'title_bottom', 'title_ha', 'title_box', 'title_in', 'col', 'tcol', 'bg' }, valuebox = { 'editable' }, line = { 'end1', 'end2', 'pattern', 'thick', 'col' } }
 function perf_xesc(t) return ((t or ''):gsub('[%%,;=\n\r]', function(ch) return ('%%%02X'):format(ch:byte()) end)) end
 function perf_extra_encode(c)
   local keys, out = PERF_EXTRA[c.type], {}
@@ -666,6 +667,62 @@ function perf_selection()
   return out
 end
 
+-- does the segment (x1,y1)-(x2,y2) touch the rectangle?
+function perf_seg_rect(x1, y1, x2, y2, rx1, ry1, rx2, ry2)
+  local function inside(x, y) return x >= rx1 and x <= rx2 and y >= ry1 and y <= ry2 end
+  if inside(x1, y1) or inside(x2, y2) then return true end
+  local function orient(ax, ay, bx, by, cx, cy) return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) end
+  local function cross(cx, cy, dx, dy)
+    local o1, o2 = orient(x1, y1, x2, y2, cx, cy), orient(x1, y1, x2, y2, dx, dy)
+    local o3, o4 = orient(cx, cy, dx, dy, x1, y1), orient(cx, cy, dx, dy, x2, y2)
+    return (o1 > 0) ~= (o2 > 0) and (o3 > 0) ~= (o4 > 0)
+  end
+  return cross(rx1, ry1, rx2, ry1) or cross(rx2, ry1, rx2, ry2) or cross(rx2, ry2, rx1, ry2) or cross(rx1, ry2, rx1, ry1)
+end
+
+-- the controls a selection box (dragged from (x0, y0) to (x1, y1)) is touching; a frame only by its edge (a box drawn
+-- inside a frame does not take the frame)
+function perf_box_touch(g, x0, y0, x1, y1)
+  local bx1, by1, bx2, by2 = math.min(x0, x1), math.min(y0, y1), math.max(x0, x1), math.max(y0, y1)
+  local out = {}
+  for _, c in ipairs(PERF_CTLS) do
+    if perf_visible(c, g) then
+      local hit
+      if c.type == 'line' then
+        hit = perf_seg_rect(g.x + c.col * g.cs, g.y + c.row * g.cs, g.x + c.x2 * g.cs, g.y + c.y2 * g.cs, bx1, by1, bx2, by2)
+      else
+        local cx1, cy1, cx2, cy2 = perf_bounds(c, g)
+        hit = bx1 <= cx2 and bx2 >= cx1 and by1 <= cy2 and by2 >= cy1
+        if hit and c.type == 'frame' and bx1 > cx1 + 6 and bx2 < cx2 - 6 and by1 > cy1 + 6 and by2 < cy2 - 6 then hit = false end
+      end
+      if hit then out[#out + 1] = c.id end
+    end
+  end
+  return out
+end
+
+-- deleting one control: a frame with controls in it asks what to do with them
+function perf_delete_one(c)
+  local id = c.id
+  local n = c.type == 'frame' and #perf_members(c) or 0
+  if n > 0 then
+    request_confirm(('The frame %s holds %d control%s.\n\nDelete them with the frame, or delete only the frame and leave them on the panel?')
+                      :format(id, n, n == 1 and '' or 's'),
+                    function() perf_remove(id, true) end, 'Delete them too', nil,
+                    { label = 'Only the frame', fn = function() perf_remove(id, false) end })
+  else
+    later[#later + 1] = function() perf_remove(id, false) end
+  end
+end
+
+-- deleting the selection (the Del / Backspace key)
+function perf_delete_selection(selection)
+  if #selection == 1 then perf_delete_one(selection[1]); return end
+  local ids = {}
+  for _, c in ipairs(selection) do ids[#ids + 1] = c.id end
+  later[#later + 1] = function() for _, id in ipairs(ids) do perf_remove(id, false) end end   -- (a frame's controls stay)
+end
+
 -- what moves when the selection is dragged: every selected control and what the selected frames hold (once each)
 function perf_move_set(selection)
   local mem, seen = {}, {}
@@ -925,8 +982,39 @@ function perf_label(c, dl, x, y, w, h, ink, design, sel_col, selected)
 end
 
 -- the shapes a line's end can have, and its patterns (the inspector's choices)
+-- the colors of FOH-Mate's own interface a line or a frame can take (they follow Daylight), then a color of your own.
+-- A color is kept as a text: nothing (the default), "theme:key", or "rgb:RRGGBB" / "rgb:RRGGBBAA".
+PERF_THEME = {
+  { 'ink',    'Panel text',        function() return perf_ink() end },
+  { 'border', 'Panel border',      function() return S.daylight and 0x707070FF or 0xFFFFFFFF end },
+  { 'panel',  'Panel background',  function() return ((S.daylight and CFG.perf_panel_col_day or CFG.perf_panel_col) << 8) | 0xFF end },
+  { 'rack',   'Rack border',       function() return rack_colors(0x808080FF, false).border end },
+  { 'rackbg', 'Rack background',   function() return rack_colors(0x808080FF, false).bg end },
+  { 'accent', 'Accent',            function() return T.chk_dot end },
+  { 'glow',   'Highlight',         function() return T.glow end },
+  { 'dim',    'Dim text',          function() return T.dim end },
+  { 'byp',    'Bypass',            function() return T.byp end },
+  { 'mute',   'Mute',              function() return T.mute end },
+}
+
+function perf_spec_rgba(spec, default)
+  if not spec or spec == '' then return default end
+  local k = spec:match('^theme:(.+)$')
+  if k then
+    for _, t in ipairs(PERF_THEME) do if t[1] == k then return t[3]() end end
+    return default
+  end
+  local h = spec:match('^rgb:(%x+)$')
+  if h then
+    local v = tonumber(h, 16)
+    if #h == 6 then v = (v << 8) | 0xFF end
+    return v
+  end
+  return default
+end
+
 PERF_ENDS = { { 'none', 'None' }, { 'circle', 'Circle' }, { 'square', 'Square' }, { 'diamond', 'Diamond' },
-              { 'arrow', 'Arrow head' }, { 'bar', 'Bar' } }
+              { 'arrow', 'Arrow head (outward)' }, { 'arrow_in', 'Arrow head (inward)' }, { 'bar', 'Bar' } }
 PERF_PATTERNS = { { 'solid', 'Solid' }, { 'dashed', 'Dashed' }, { 'dotted', 'Dotted' }, { 'double', 'Double' } }
 
 -- a shape at the end P (px, py) of a line; (ux, uy) is the direction pointing out of the line there
@@ -942,6 +1030,10 @@ function perf_line_end(dl, shape, px, py, ux, uy, t, col)
     r = r * 1.4
     ig.DrawList_AddQuadFilled(dl, px + ux * r, py + uy * r, px + nx * r, py + ny * r,
                               px - ux * r, py - uy * r, px - nx * r, py - ny * r, col)
+  elseif shape == 'arrow_in' then
+    local L = math.max(10, t * 3.5)
+    ig.DrawList_AddTriangleFilled(dl, px - ux * L, py - uy * L, px + nx * L * 0.5, py + ny * L * 0.5,
+                                  px - nx * L * 0.5, py - ny * L * 0.5, col)
   elseif shape == 'arrow' then
     local L = math.max(10, t * 3.5)
     local bx, by = px - ux * L, py - uy * L
@@ -957,11 +1049,16 @@ end
 function perf_line(c, dl, g, ink, selected)
   local pm = c.params
   local x1, y1, x2, y2 = g.x + c.col * g.cs, g.y + c.row * g.cs, g.x + c.x2 * g.cs, g.y + c.y2 * g.cs
-  local col = selected and T.glow or (pm.color and ((pm.color << 8) | 0xFF) or ink)
+  local col = perf_spec_rgba(pm.col, pm.color and ((pm.color << 8) | 0xFF) or ink)
   local t = pm.thick or 3
   local dx, dy = x2 - x1, y2 - y1
   local len = math.sqrt(dx * dx + dy * dy)
   if len < 0.5 then return end
+  if selected then                          -- selected: a glow around it, so its own color still shows
+    ig.DrawList_AddLine(dl, x1, y1, x2, y2, (T.glow & 0xFFFFFF00) | 0x70, t + 8)
+    ig.DrawList_AddCircleFilled(dl, x1, y1, t / 2 + 4, (T.glow & 0xFFFFFF00) | 0x70, 0)
+    ig.DrawList_AddCircleFilled(dl, x2, y2, t / 2 + 4, (T.glow & 0xFFFFFF00) | 0x70, 0)
+  end
   local ux, uy = dx / len, dy / len
   local nx, ny = -uy, ux
   local pat = pm.pattern or 'solid'
@@ -981,7 +1078,7 @@ function perf_line(c, dl, g, ink, selected)
       p = p + step
     end
   elseif pat == 'double' then
-    local off = t * 0.8 + 1.5
+    local off = t * 0.45 + 1
     local th = math.max(1, t * 0.6)
     ig.DrawList_AddLine(dl, x1 + nx * off, y1 + ny * off, x2 + nx * off, y2 + ny * off, col, th)
     ig.DrawList_AddLine(dl, x1 - nx * off, y1 - ny * off, x2 - nx * off, y2 - ny * off, col, th)
@@ -1016,9 +1113,12 @@ end
 function perf_frame(c, dl, g, ink, selected)
   local pm = c.params
   local x1, y1, x2, y2 = perf_bounds(c, g)
-  local col = selected and T.glow or ((ink & 0xFFFFFF00) | 0x90)
-  ig.DrawList_AddRect(dl, x1, y1, x2, y2, col, 4, 0, selected and 2 or 1.5)
-  if pm.title and pm.title ~= '' then perf_frame_title(pm, x1, y1, x2, y2, dl, ink, col) end
+  local col = perf_spec_rgba(pm.col, (ink & 0xFFFFFF00) | 0x90)
+  local bg = perf_spec_rgba(pm.bg, nil)
+  if bg then ig.DrawList_AddRectFilled(dl, x1, y1, x2, y2, bg, 4) end
+  if selected then ig.DrawList_AddRect(dl, x1 - 2, y1 - 2, x2 + 2, y2 + 2, (T.glow & 0xFFFFFF00) | 0x90, 5, 0, 4) end
+  ig.DrawList_AddRect(dl, x1, y1, x2, y2, col, 4, 0, 1.5)
+  if pm.title and pm.title ~= '' then perf_frame_title(pm, x1, y1, x2, y2, dl, perf_spec_rgba(pm.tcol, ink), col) end
 end
 
 -- A value box: a box with a parameter's value and its name (the caption). Read only; when it is editable (inspector),
@@ -1230,6 +1330,22 @@ function draw_perf_panel(w, h, M)
             end
             PERF_MV = nil
           end
+        elseif PERF_BOX then                                      -- a selection box is being drawn
+          local b = PERF_BOX
+          if ig.IsMouseDown(ctx, 0) then
+            if b.on or math.abs(mx - b.x) + math.abs(my - b.y) > 3 then
+              b.on = true
+              b.touch = perf_box_touch(g, b.x, b.y, mx, my)
+            end
+          else                                                    -- let go: what it touches is selected
+            if b.on then
+              local set = b.add and PERF_MULTI or {}
+              local last = b.add and PERF_SEL or nil
+              for _, id in ipairs(b.touch or {}) do set[id] = true; last = id end
+              PERF_MULTI, PERF_SEL = set, last
+            end
+            PERF_BOX = nil
+          end
         elseif over and ig.IsMouseDoubleClicked(ctx, 0) and perf_find(perf_hit(g, mx, my)) then
           PERF_SEL = perf_hit(g, mx, my)                           -- double-click a control: its inspector
           PERF_MULTI = { [PERF_SEL] = true }
@@ -1251,6 +1367,8 @@ function draw_perf_panel(w, h, M)
                 end
               elseif hit then
                 PERF_MULTI[hit] = true; PERF_SEL = hit; start = true
+              else
+                PERF_BOX = { x = mx, y = my, add = true }
               end
             elseif hit then
               if PERF_SELSET[hit] and #selection > 1 then         -- one of several: dragging moves them all
@@ -1259,7 +1377,8 @@ function draw_perf_panel(w, h, M)
                 PERF_SEL, PERF_MULTI, start = hit, { [hit] = true }, true
               end
             else
-              PERF_SEL, PERF_MULTI = nil, {}                      -- (nothing there: unselected)
+              PERF_SEL, PERF_MULTI = nil, {}                      -- (nothing there: unselected; dragging draws a selection box)
+              PERF_BOX = { x = mx, y = my, add = false }
             end
             if start then                                         -- dragging moves the selection
               local now = perf_selection()
@@ -1285,7 +1404,13 @@ function draw_perf_panel(w, h, M)
             ig.SetMouseCursor(ctx, ig.MouseCursor_ResizeAll())      -- it can be dragged
           end
           hint_hovered(c and ('%s %s  \194\183  click: select  \194\183  %s+click: add to / take out of the selection  \194\183  drag: move  \194\183  double-click: its inspector  \194\183  right-click: more  \194\183  hold %s: play it'):format(c.params.label, c.id, mod_label('ctrl') .. ' or Shift', mod_label('alt'))
-                         or 'Click empty space: nothing selected  \194\183  right-click: the panel menu')
+                         or 'Click empty space: nothing selected  \194\183  drag: select the controls inside the box  \194\183  right-click: the panel menu')
+        end
+        -- Del / Backspace: delete the selected controls (not while typing somewhere)
+        if #selection > 0 and not PERF_MV and not PERF_RS and not PERF_BOX and not ig.IsAnyItemActive(ctx)
+           and ig.IsWindowFocused(ctx, ig.FocusedFlags_RootAndChildWindows())
+           and (ig.IsKeyPressed(ctx, ig.Key_Delete()) or ig.IsKeyPressed(ctx, ig.Key_Backspace())) then
+          perf_delete_selection(selection)
         end
       else
         if ig.IsItemClicked(ctx, 1) then ig.OpenPopup(ctx, 'perf_menu') end
@@ -1334,6 +1459,23 @@ function draw_perf_panel(w, h, M)
         end
       end
       -- the handles of the selected control, over everything
+      if S.design and PERF_BOX and PERF_BOX.on then            -- the selection box, over everything; what it touches glows
+        local mx, my = ig.GetMousePos(ctx)
+        for _, id in ipairs(PERF_BOX.touch or {}) do
+          local c = perf_find(id)
+          if c then
+            local x1, y1, x2, y2
+            if c.type == 'line' then
+              x1, y1, x2, y2 = g.x + math.min(c.col, c.x2) * g.cs, g.y + math.min(c.row, c.y2) * g.cs,
+                               g.x + math.max(c.col, c.x2) * g.cs, g.y + math.max(c.row, c.y2) * g.cs
+            else x1, y1, x2, y2 = perf_bounds(c, g) end
+            ig.DrawList_AddRectFilled(pdl, x1, y1, x2, y2, (T.glow & 0xFFFFFF00) | 0x28, 4)
+            ig.DrawList_AddRect(pdl, x1, y1, x2, y2, T.glow, 4, 0, 2)
+          end
+        end
+        ig.DrawList_AddRectFilled(pdl, PERF_BOX.x, PERF_BOX.y, mx, my, (T.glow & 0xFFFFFF00) | 0x14)
+        ig.DrawList_AddRect(pdl, PERF_BOX.x, PERF_BOX.y, mx, my, (T.glow & 0xFFFFFF00) | 0xA0, 0, 0, 1)
+      end
       if S.design then
         for _, sel in ipairs(perf_selection()) do
           if perf_visible(sel, g) then
@@ -1354,16 +1496,7 @@ function draw_perf_panel(w, h, M)
           for id in pairs(PERF_SELSET) do ids[#ids + 1] = id end
           later[#later + 1] = function() for _, id in ipairs(ids) do perf_remove(id, false) end end   -- (a frame's controls stay)
         elseif c and not (nsel > 1 and PERF_SELSET[c.id]) and ig.MenuItem(ctx, 'Remove ' .. c.id) then
-          local id = c.id
-          local n = c.type == 'frame' and #perf_members(c) or 0
-          if n > 0 then                                  -- a frame with controls in it: what to do with them?
-            request_confirm(('The frame %s holds %d control%s.\n\nDelete them with the frame, or delete only the frame and leave them on the panel?')
-                              :format(id, n, n == 1 and '' or 's'),
-                            function() perf_remove(id, true) end, 'Delete them too', nil,
-                            { label = 'Only the frame', fn = function() perf_remove(id, false) end })
-          else
-            later[#later + 1] = function() perf_remove(id, false) end
-          end
+          perf_delete_one(c)
         end
         ig.EndPopup(ctx)
       end

@@ -200,13 +200,8 @@ function perf_line_options(c)
   local rv, th = ig.InputInt(ctx, '##lthick', pm.thick or 3, 1, 2)
   if rv then pm.thick = clamp(th, 1, 20); perf_save('Change a control') end
   field_unit('px')
-  local rvc, v = ig.Checkbox(ctx, 'Color (the panel\'s text color when off)', pm.color ~= nil)
-  if rvc then if v then pm.color = 0xFFFFFF else pm.color = nil end; perf_save('Change a control') end
-  if pm.color then
-    ig.SameLine(ctx)
-    local rvk, col = ig.ColorEdit3(ctx, '##lncol', pm.color, ig.ColorEditFlags_NoInputs())
-    if rvk then pm.color = col; perf_save('Change a control') end
-  end
+  if pm.color and not pm.col then pm.col, pm.color = ('rgb:%06X'):format(pm.color), nil end     -- (a color picked before the list existed)
+  perf_color_field('Color', '##lncol', pm, 'col', 'Panel text', perf_ink(), false)
 end
 
 -- the options of a frame: a title (none by default), at the top or the bottom
@@ -241,9 +236,52 @@ function perf_frame_options(c, several)
   local rvb, vb = ig.Checkbox(ctx, 'Frame around the title', pm.title_box == true)
   if rvb then pm.title_box = vb; perf_save('Change a control') end
   if not has and ig.EndDisabled then ig.EndDisabled(ctx) end
+  perf_color_field('Border', '##fcol', pm, 'col', 'Panel text', (perf_ink() & 0xFFFFFF00) | 0x90, false)
+  perf_color_field('Title color', '##ftcol', pm, 'tcol', 'Panel text', perf_ink(), false)
+  perf_color_field('Background', '##fbg', pm, 'bg', 'None', (perf_ink() & 0xFFFFFF00) | 0x20, true)
   local n = #perf_members(c)
   ig.TextDisabled(ctx, n == 0 and 'Controls dropped inside this frame belong to it: they move with it.'
                               or ('It holds %d control%s: they move with it.'):format(n, n == 1 and '' or 's'))
+end
+
+-- A color picked from FOH-Mate's own colors (PERF_THEME) or a custom one (the color picker). The color is pm[key]: nothing
+-- (default_name), "theme:key" or "rgb:..."; alpha: the custom color can be see-through.
+function perf_color_field(caption, id, pm, key, default_name, default_rgba, alpha)
+  local spec = pm[key]
+  local cur = default_name
+  if spec and spec:match('^theme:') then
+    local k = spec:sub(7)
+    for _, t in ipairs(PERF_THEME) do if t[1] == k then cur = t[2] end end
+  elseif spec and spec:match('^rgb:') then cur = 'Custom...' end
+  ig.AlignTextToFramePadding(ctx)
+  ig.Text(ctx, caption)
+  ig.SameLine(ctx)
+  ig.SetNextItemWidth(ctx, 150)
+  if ig.BeginCombo(ctx, id, cur) then
+    if ig.Selectable(ctx, default_name, spec == nil) then pm[key] = nil; perf_save('Change a control') end
+    for _, t in ipairs(PERF_THEME) do
+      if ig.Selectable(ctx, t[2], spec == 'theme:' .. t[1]) then pm[key] = 'theme:' .. t[1]; perf_save('Change a control') end
+    end
+    if ig.Selectable(ctx, 'Custom...', spec ~= nil and spec:match('^rgb:') ~= nil) then
+      pm[key] = ('rgb:%08X'):format(perf_spec_rgba(spec, default_rgba or 0xFFFFFFFF))
+      perf_save('Change a control')
+    end
+    ig.EndCombo(ctx)
+  end
+  -- the color it is now, next to the list (the picker for a custom one)
+  ig.SameLine(ctx)
+  local now = perf_spec_rgba(spec, default_rgba or 0xFFFFFFFF)
+  if spec and spec:match('^rgb:') then
+    local rv, c2
+    if alpha then rv, c2 = ig.ColorEdit4(ctx, id .. 'pick', now, ig.ColorEditFlags_NoInputs())
+    else rv, c2 = ig.ColorEdit3(ctx, id .. 'pick', now >> 8, ig.ColorEditFlags_NoInputs()) end
+    if rv then
+      pm[key] = alpha and ('rgb:%08X'):format(c2) or ('rgb:%06X'):format(c2)
+      perf_save('Change a control')
+    end
+  else
+    ig.ColorButton(ctx, id .. 'sw', now, ig.ColorEditFlags_NoTooltip() | ig.ColorEditFlags_NoAlpha(), 18, 18)
+  end
 end
 
 -- what is not copied to the other selected controls when one is changed (each has its own)
@@ -270,16 +308,15 @@ end
 function perf_multi_banner(n)
   local x, y = ig.GetCursorScreenPos(ctx)
   local w = ig.GetContentRegionAvail(ctx)
+  local pushed = push_bold(sect_font, SECT_FONT_SIZE)
   local lh = ig.GetTextLineHeight(ctx)
-  local h = HEAD_FONT_SIZE + lh * 2 + 18
+  local h = lh + 10
   local dl = ig.GetWindowDrawList(ctx)
-  ig.DrawList_AddRectFilled(dl, x, y, x + w, y + h, 0xE08A00FF, 6)
-  local pushed = push_bold(head_font, HEAD_FONT_SIZE)
-  ig.DrawList_AddText(dl, x + 10, y + 6, 0x000000FF, ('%d CONTROLS SELECTED'):format(n))
+  ig.DrawList_AddRectFilled(dl, x, y, x + w, y + h, 0xE08A00FF, 5)
+  ig.DrawList_AddText(dl, x + 8, y + 5, 0x000000FF, ('%d CONTROLS SELECTED'):format(n))
   if pushed then ig.PopFont(ctx) end
-  ig.DrawList_AddText(dl, x + 10, y + 10 + HEAD_FONT_SIZE, 0x000000FF, 'What you change here changes all of them.')
-  ig.DrawList_AddText(dl, x + 10, y + 10 + HEAD_FONT_SIZE + lh, 0x000000FF, 'Only the options they have in common are shown.')
-  ig.Dummy(ctx, w, h + 4)
+  ig.Dummy(ctx, w, h + 2)
+  ig.TextDisabled(ctx, 'Changes apply to all of them; only shared options are shown.')
 end
 
 function draw_perf_cinsp()
