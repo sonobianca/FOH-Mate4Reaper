@@ -3,11 +3,11 @@
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are not kept here: they go to `docs/archive/TESTING-done-YYYY-MM-DD.md` at the end of each day
 (one file per day, never read at the start of a session).
-New items get the next free number (next: 308).
+New items get the next free number (next: 309).
 
 ## Open
 
-- [ ] 307. (0.15.75) Design mode, controls selected: the arrow keys move the selection by one pixel when the grid is hidden, by one division of the grid when it is shown (a cell, half or a quarter, as picked); Shift + arrow moves ten times that. Several selected move together (a frame's controls too) and stay inside the grid. Holding the key repeats. Not while typing in a box. Each press can be undone.
+- [ ] 308. (0.15.76) Design mode: a trash button left of the + on the page tabs. Click it: "Delete the page \"name\" and the N controls on it?" (Delete / Cancel). Delete removes the page shown and its controls and shows the page next to it; Cancel keeps everything. With only one page left the trash is dimmed and does nothing (tooltip says so). Undo brings the page and its controls back.
 - [ ] 287. (0.15.46) A horizontal slider in a single row of cells (4 x 1) is visible: its track gets the room, and the value, then the name, are left out when there is not enough height for them (a taller one, 4 x 2, shows both). A vertical slider (1 x 4) keeps its text.
 - [ ] 286. (0.15.46) Slider orientation always fits its cells: a slider whose cells are taller than wide is vertical, wider than tall is horizontal (also one saved by an earlier version in the wrong direction: it corrects itself when the project loads). Orientation > Vertical turns a 4 x 1 into 1 x 4, Horizontal turns it back; picking the one it already is does nothing.
 - [ ] 285. (0.15.45) Horizontal and vertical were swapped on the sliders placed in earlier versions (a vertical placeholder came up horizontal inside its tall cells). Now an old vertical slider is vertical and an old horizontal one is horizontal. Also check a new Slider: dropped it is horizontal (4 x 1); Orientation > Vertical turns it vertical (1 x 4); Horizontal turns it back; after closing and reopening the project it is as you left it.

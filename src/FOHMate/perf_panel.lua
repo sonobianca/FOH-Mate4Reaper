@@ -488,6 +488,37 @@ function draw_grid_icon(dl, x, y, s, hov)
   end
 end
 
+-- a trash can, on whole pixels: a lid with its handle, and the can with two grooves
+function draw_trash_icon(dl, x, y, s, col)
+  local X0, Y0, S = math.floor(x + 0.5), math.floor(y + 0.5), math.floor(s + 0.5)
+  local w = math.max(6, math.floor(S * 0.4) // 2 * 2)        -- the can's width (even, so it centres)
+  local cx = X0 + S // 2
+  local top = Y0 + math.floor(S * 0.24)
+  local bot = Y0 + S - math.floor(S * 0.22)
+  local hw = w // 2
+  ig.DrawList_AddRectFilled(dl, cx - 2, top, cx + 2, top + 2, col)                       -- the handle
+  ig.DrawList_AddRectFilled(dl, cx - hw - 2, top + 2, cx + hw + 2, top + 4, col)         -- the lid
+  local c0 = top + 5
+  ig.DrawList_AddRectFilled(dl, cx - hw, c0, cx + hw, c0 + 2, col)                      -- the can: top edge
+  ig.DrawList_AddRectFilled(dl, cx - hw, bot - 2, cx + hw, bot, col)                    -- bottom
+  ig.DrawList_AddRectFilled(dl, cx - hw, c0, cx - hw + 2, bot, col)                     -- sides
+  ig.DrawList_AddRectFilled(dl, cx + hw - 2, c0, cx + hw, bot, col)
+  ig.DrawList_AddRectFilled(dl, cx - 1, c0 + 3, cx + 1, bot - 3, col)                   -- a groove in the middle
+end
+
+-- deletes a page and the controls on it; the page next to it is shown
+function perf_delete_page(pid)
+  if #PERF_PAGES <= 1 then return end
+  local at
+  for i, pg in ipairs(PERF_PAGES) do if pg.id == pid then at = i end end
+  if not at then return end
+  table.remove(PERF_PAGES, at)
+  for i = #PERF_CTLS, 1, -1 do if PERF_CTLS[i].page == pid then table.remove(PERF_CTLS, i) end end
+  if PERF_PAGE_ID == pid then PERF_PAGE_ID = PERF_PAGES[math.min(at, #PERF_PAGES)].id end
+  PERF_SEL, PERF_MULTI, PERF_RS, PERF_MV = nil, {}, nil, nil
+  perf_save('Delete a page')
+end
+
 -- the cell under a dragged control of w x h cells, kept inside the grid; nil when the pointer is outside
 function perf_snap(kind, mx, my)
   local g = PERF_GRID
@@ -1892,6 +1923,29 @@ function draw_perf_panel(w, h, M)
         ig.DrawList_AddLine(pdl, cx, cy - 5, cx, cy + 5, (ink & 0xFFFFFF00) | (hov and 0xD0 or 0x80), 2)
         if hov then ig.SetTooltip(ctx, 'New page') end
         hint_hovered('Add a page')
+
+        -- the trash, left of the +: deletes the page shown (and its controls), after asking; not the last page
+        local dx0 = ax - pad - tab_h
+        local can_del = #PERF_PAGES > 1
+        ig.SetCursorScreenPos(ctx, dx0, ty)
+        ig.InvisibleButton(ctx, 'perf_tab_del', tab_h, tab_h)
+        local dhov = ig.IsItemHovered(ctx)
+        if ig.IsItemClicked(ctx, 0) and can_del then
+          local pg = perf_page(PERF_PAGE_ID)
+          if pg then
+            local n = 0
+            for _, c in ipairs(PERF_CTLS) do if c.page == pg.id then n = n + 1 end end
+            local pid = pg.id
+            request_confirm(('Delete the page "%s"%s?'):format(pg.name,
+                              n > 0 and (' and the %d control%s on it'):format(n, n == 1 and '' or 's') or ''),
+                            function() perf_delete_page(pid) end, 'Delete')
+          end
+        end
+        local dcol = (ink & 0xFFFFFF00) | (not can_del and 0x30 or (dhov and 0xD0 or 0x80))
+        ig.DrawList_AddRect(pdl, dx0, ty, dx0 + tab_h, ty + tab_h, (ink & 0xFFFFFF00) | ((dhov and can_del) and 0xA0 or 0x50), ROUNDING, 0, (dhov and can_del) and 1.5 or 1)
+        draw_trash_icon(pdl, dx0, ty, tab_h, dcol)
+        if dhov then ig.SetTooltip(ctx, can_del and 'Delete this page' or 'The last page can not be deleted') end
+        hint_hovered(can_del and 'Delete the page shown, and the controls on it (asks first)' or 'The last page can not be deleted')
       end
 
       -- a tab being dragged
