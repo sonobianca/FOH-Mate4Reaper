@@ -201,15 +201,31 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
 
   -- the pad
   ig.DrawList_AddRectFilled(dl, px, py, px + side, py + side, clp.body, 4)
-  -- two parameters from different racks: a color gradient over the pad (one quad, four corner colors): black in the bottom
-  -- left corner (both at their lowest), the X rack's color on the right, the Y rack's color on the top, and the sum of the two
-  -- in the top right corner
+  -- two parameters from different racks: a color gradient over the pad (one quad, four corner colors). It follows the
+  -- values, not the places: where both are at their lowest it is black (white in Daylight), where X is highest the X rack's
+  -- color, where Y is highest the Y rack's, and where both are highest the sum of the two (Daylight: the colors mixed
+  -- as paints, so their product). An axis with its direction reversed has its lowest value on the other side.
   if X.live and Y.live and pm.color == nil and X.pm.tr ~= Y.pm.tr and ig.DrawList_AddRectFilledMultiColor then
+    local day = S.daylight
     local function ch(c, sh) return (c >> sh) & 255 end
-    local function add(sh) return math.min(255, ch(basex, sh) + ch(basey, sh)) end
-    local top_right = (add(24) << 24) | (add(16) << 16) | (add(8) << 8) | 0xFF
+    local function corner(xhigh, yhigh)
+      local out = 0
+      for _, sh in ipairs({ 24, 16, 8 }) do
+        local v
+        if day then
+          v = 255
+          if xhigh then v = v * ch(basex, sh) / 255 end
+          if yhigh then v = v * ch(basey, sh) / 255 end
+        else
+          v = math.min(255, (xhigh and ch(basex, sh) or 0) + (yhigh and ch(basey, sh) or 0))
+        end
+        out = (out << 8) | math.floor(v + 0.5)
+      end
+      return (out << 8) | 0xFF
+    end
+    local ix, iy = X.M.inv == true, Y.M.inv == true
     ig.DrawList_AddRectFilledMultiColor(dl, px + 1, py + 1, px + side - 1, py + side - 1,
-      (basey & 0xFFFFFF00) | 0xFF, top_right, (basex & 0xFFFFFF00) | 0xFF, 0x000000FF)
+      corner(ix, not iy), corner(not ix, not iy), corner(not ix, iy), corner(ix, iy))
   end
   local gcol = grey | 0x24
   local function vline(u, col) local lx = math.floor(px + u * side) + 0.5; ig.DrawList_AddLine(dl, lx, py + 1, lx, py + side - 1, col, 1) end
