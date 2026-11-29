@@ -1029,7 +1029,7 @@ end
 ---------------------------------------------------------------- the encoder (linked to one parameter)
 
 PERF_TRMAP, PERF_TRMAP_F = {}, -1
-PERF_SEL_PAD = 3     -- a selected control's box is this many pixels outside the control, so it does not hide it
+PERF_SEL_PAD = 4     -- a selected control's box is this many pixels outside the control, so it does not hide it
 PERF_MM = {}        -- per control: what draw_control keeps between frames
 
 -- the rack's track from its guid (the racks of the project, worked out once a frame)
