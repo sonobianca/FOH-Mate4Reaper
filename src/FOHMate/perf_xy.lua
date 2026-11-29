@@ -304,7 +304,54 @@ PERF_DRAW.xy = perf_xy
 PERF_XY_KINDS = { { nil, 'Automatic' }, { 'knob', 'Encoder' }, { 'band', 'Width band' }, { 'qband', 'Q band' }, { 'pan', 'Pan' } }
 CINSP_PX, CINSP_PY = {}, {}
 
--- the options of one axis: its parameter, caption, control, default, and what the default does on the pad
+-- the two parameters, at the top of the inspector: a square (the pad) with the Y parameter's button centered on its left
+-- and the X parameter's centered below it; a button that has its parameter becomes "Unlink"; the names sit in the square
+-- the way they sit on the pad
+function perf_xy_params_box(c)
+  local W = ig.GetContentRegionAvail(ctx)
+  local fh = ig.GetFrameHeight(ctx)
+  local bw = 96
+  local sq = clamp(math.floor(W - bw - 12), 80, 150)
+  local x0, y0 = ig.GetCursorScreenPos(ctx)
+  local sx = x0 + bw + 8
+  local dl = ig.GetWindowDrawList(ctx)
+  local lh = ig.GetTextLineHeight(ctx)
+  local ink = ig.GetStyleColor(ctx, ig.Col_Text())
+  ig.DrawList_AddRect(dl, sx, y0, sx + sq, y0 + sq, (ink & 0xFFFFFF00) | 0x60, 4, 0, 1)
+  local function name_of(ax)
+    local p = ax.params
+    if p.tr and not perf_link_text(p) then return (p.pname or '?') .. ' (gone)', 0xFF6060FF end
+    if p.tr then return (p.caption and p.caption ~= '' and p.caption) or p.pname or '?', (ink & 0xFFFFFF00) | 0xB0 end
+    return 'none yet', (ink & 0xFFFFFF00) | 0x60
+  end
+  local ay, ax_ = perf_axis(c, 'y'), perf_axis(c, 'x')
+  local ny, cy = name_of(ay)
+  local nx, cx = name_of(ax_)
+  ig.DrawList_PushClipRect(dl, sx + 2, y0 + 2, sx + sq - 2, y0 + sq - 2, true)
+  ig.DrawList_AddText(dl, sx + 6, y0 + 5, cy, fit_text(ny, sq - 12))
+  local tx = fit_text(nx, sq - 12)
+  ig.DrawList_AddText(dl, sx + sq - 6 - ig.CalcTextSize(ctx, tx), y0 + sq - 5 - lh, cx, tx)
+  ig.DrawList_PopClipRect(dl)
+  local function button(ax, id, label_free, px, py)
+    local p = ax.params
+    ig.SetCursorScreenPos(ctx, px, py)
+    ig.PushID(ctx, id)
+    if p.tr then
+      if ig.Button(ctx, 'Unlink##u', bw, 0) then
+        p.tr, p.fx, p.idx, p.pname, p.row = nil, nil, nil, nil, nil
+        perf_save('Unlink a control')
+      end
+    elseif ig.Button(ctx, label_free .. '##p', bw, 0) then perf_open_cpick(ax) end
+    ig.PopID(ctx)
+  end
+  button(ay, 'xyy', 'Y parameter', x0, y0 + sq / 2 - fh / 2)
+  button(ax_, 'xyx', 'X parameter', sx + sq / 2 - bw / 2, y0 + sq + 4)
+  ig.SetCursorScreenPos(ctx, x0, y0)
+  ig.Dummy(ctx, W, sq + 4 + fh + 2)
+end
+
+-- the options of one axis, in its section: the parameter (its name and where it is now), its name along the axis, its
+-- control, then (invert, the default and what it does on the pad, limits, curve)
 function perf_xy_axis_options(c, a)
   local ax = perf_axis(c, a)
   local pm = ax.params
@@ -318,19 +365,13 @@ function perf_xy_axis_options(c, a)
   elseif pm.tr then
     ig.TextColored(ctx, 0xFF6060FF, ('%s: not there any more (the FX or the rack was removed or changed).'):format(pm.pname or ''))
   else
-    ig.TextDisabled(ctx, 'No parameter linked yet.')
+    ig.TextDisabled(ctx, 'No parameter linked yet (use its button above).')
   end
-  if ig.Button(ctx, 'Choose parameter...') then perf_open_cpick(ax) end
+  ig.AlignTextToFramePadding(ctx)
+  ig.Text(ctx, 'Name')
   ig.SameLine(ctx)
-  local unlinked = not pm.tr
-  if unlinked and ig.BeginDisabled then ig.BeginDisabled(ctx, true) end
-  if ig.Button(ctx, 'Unlink') then
-    pm.tr, pm.fx, pm.idx, pm.pname, pm.row = nil, nil, nil, nil, nil
-    perf_save('Unlink a control')
-  end
-  if unlinked and ig.EndDisabled then ig.EndDisabled(ctx) end
   ig.SetNextItemWidth(ctx, -1)
-  local rvc, cap = ig.InputTextWithHint(ctx, '##xycap', 'Name along the axis (the parameter\'s name when empty)', pm.caption or '')
+  local rvc, cap = ig.InputTextWithHint(ctx, '##xycap', 'the parameter\'s name when empty', pm.caption or '')
   if rvc then pm.caption = (cap ~= '') and cap or nil; perf_save('Change a control') end
   if txt then
     ig.AlignTextToFramePadding(ctx)
@@ -393,6 +434,16 @@ PERF_XY_PADS = { { 'basic', 'Basic' } }          -- the kinds of pad (more to co
 
 function perf_xy_options(c, multi)
   local pm = c.params
+  -- 1. the two parameters
+  if not multi then
+    perf_xy_params_box(c)
+    -- 2. the axes
+    if section_header('X axis (horizontal)', true, true) then perf_xy_axis_options(c, 'x') end
+    if section_header('Y axis (vertical)', true, true) then perf_xy_axis_options(c, 'y') end
+    section_close()
+    ig.Separator(ctx)
+  end
+  -- 3. the pad: its type and its color
   ig.AlignTextToFramePadding(ctx)
   ig.Text(ctx, 'Pad type')
   ig.SameLine(ctx)
@@ -405,15 +456,7 @@ function perf_xy_options(c, multi)
     end
     ig.EndCombo(ctx)
   end
-  local rv, v = ig.Checkbox(ctx, 'Show the names along the axes', pm.show_name == true)
-  if rv then pm.show_name = v; perf_save('Change a control') end
-  rv, v = ig.Checkbox(ctx, 'Show the values with the names', pm.show_value == true)
-  if rv then pm.show_value = v; perf_save('Change a control') end
-  rv, v = ig.Checkbox(ctx, 'Show the marks (the default, on the tracks and the pad)', pm.marks == true)
-  if rv then pm.marks = v; perf_save('Change a control') end
-  rv, v = ig.Checkbox(ctx, 'Show the grid on the pad', pm.grid == true)
-  if rv then pm.grid = v; perf_save('Change a control') end
-  rv, v = ig.Checkbox(ctx, 'Color of the rack', pm.color == nil)
+  local rv, v = ig.Checkbox(ctx, 'Color of the rack', pm.color == nil)
   if rv then
     if v then pm.color = nil else pm.color = 0x6FB4FF end
     perf_save('Change a control')
@@ -423,10 +466,15 @@ function perf_xy_options(c, multi)
     local rvk, col = ig.ColorEdit3(ctx, '##xycol', pm.color, ig.ColorEditFlags_NoInputs())
     if rvk then pm.color = col; perf_save('Change a control') end
   end
-  if not multi then
-    ig.Separator(ctx)
-    if section_header('X axis (horizontal)', true, true) then perf_xy_axis_options(c, 'x') end
-    if section_header('Y axis (vertical)', true, true) then perf_xy_axis_options(c, 'y') end
-    section_close()
-  end
+  -- 4. what the pad shows
+  ig.Spacing(ctx)
+  ig.TextDisabled(ctx, 'Show on the pad')
+  rv, v = ig.Checkbox(ctx, 'The names along the axes', pm.show_name == true)
+  if rv then pm.show_name = v; perf_save('Change a control') end
+  rv, v = ig.Checkbox(ctx, 'The values with the names', pm.show_value == true)
+  if rv then pm.show_value = v; perf_save('Change a control') end
+  rv, v = ig.Checkbox(ctx, 'The marks (the default, on the tracks and the pad)', pm.marks == true)
+  if rv then pm.marks = v; perf_save('Change a control') end
+  rv, v = ig.Checkbox(ctx, 'The grid on the pad', pm.grid == true)
+  if rv then pm.grid = v; perf_save('Change a control') end
 end
