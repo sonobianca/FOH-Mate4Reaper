@@ -1759,9 +1759,15 @@ function draw_perf_panel(w, h, M)
           end
         end
       else
-        if ig.IsItemClicked(ctx, 1) then
+        -- (Alt / Option held in design mode: the controls take the mouse, so the click is looked for on the area itself)
+        local rclick = ig.IsItemClicked(ctx, 1)
+        if alt and not rclick and ig.IsWindowHovered(ctx) and ig.IsMouseClicked(ctx, 1) then
+          local mx, my = ig.GetMousePos(ctx)
+          rclick = mx >= gx and mx <= gx + gw and my >= gy and my <= gy + gh
+        end
+        if rclick then
           local id
-          if alt then                                  -- (Alt / Option held in design mode: a control still has its menu)
+          if alt then
             local mx, my = ig.GetMousePos(ctx)
             id = perf_hit(g, mx, my)
           end

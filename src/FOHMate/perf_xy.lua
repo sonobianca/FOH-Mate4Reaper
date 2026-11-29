@@ -57,14 +57,15 @@ function perf_xy_axis(c, a)
   A.dot = M.dot or A.outside
   -- the default in the middle of the axis: the two halves are stretched (a warp), when asked for and there is a default
   A.cen = pm.cen == true and r.def ~= nil and A.def_pos ~= nil
-  A.dpos = A.def_pos and clamp(A.def_pos, 0.001, 0.999) or 0.5
+  A.dpos = A.def_pos and clamp(A.def_pos, 0.001, 0.999) or 0.5      -- (where the handle is at the default)
+  A.vdpos = A.def and clamp(A.def, 0.001, 0.999) or A.dpos         -- (where the value shows at the default: the pink dot)
   return A
 end
 
 -- control position (0..1 of the axis) <-> place on the pad / track (0..1); the identity unless the default is centered
-function perf_xy_warp(A, c)
+function perf_xy_warp(A, c, value)
   if not A.cen then return c end
-  local d = A.dpos
+  local d = value and A.vdpos or A.dpos       -- (value: a place of the value, the pink dot; else of the handle)
   if c <= d then return 0.5 * c / d end
   return 0.5 + 0.5 * (c - d) / (1 - d)
 end
@@ -97,7 +98,7 @@ function perf_xy_track(c, A, vertical, sl, cl, s)
               narrow = A.live and A.ekind == 'qband' }
   local norm = 0
   if A.live then
-    norm = wp(A.shown)
+    norm = perf_xy_warp(A, A.shown, true)
     o.pos = wp(A.cpos)
     if A.marks then o.marks = {}; for _, m in ipairs(A.marks) do o.marks[#o.marks + 1] = wp(m) end end
     if pm.marks and A.def then o.def = wp(A.def) end
@@ -149,6 +150,14 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local ytr = { x = px - 2 * c0, y = py - lead, w = 2 * c0, h = side + 2 * lead + 0.01 }
   local xtr = { x = px - lead, y = py + side, w = side + 2 * lead + 0.01, h = 2 * c0 }
 
+  -- an axis that goes back to its default when released: with Alt / Option held at that moment it stays, and goes back
+  -- when the key is let go
+  if st.latched and not mod_down('alt') then
+    st.latched = false
+    if X.live and X.pm.ret and X.def_pos then perf_xy_apply(X, X.def_pos) end
+    if Y.live and Y.pm.ret and Y.def_pos then perf_xy_apply(Y, Y.def_pos) end
+  end
+
   -- the pointer on the pad
   local hov = false
   local hot_fx = (X.live and X.pm.fx) or (Y.live and Y.pm.fx)
@@ -177,7 +186,8 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
       if Y.live then perf_xy_apply(Y, perf_xy_unwarp(Y, st.uy)) end
       st.moved = true
     end
-    if ig.IsItemDeactivated(ctx) and not has_mod('alt') then       -- let go: an axis that goes back to its default does (not while Alt / Option is held)
+    if ig.IsItemDeactivated(ctx) and mod_down('alt') then st.latched = true      -- (waits for the key)
+    elseif ig.IsItemDeactivated(ctx) then                          -- let go: an axis that goes back to its default does
       if X.live and X.pm.ret and X.def_pos then perf_xy_apply(X, X.def_pos) end
       if Y.live and Y.pm.ret and Y.def_pos then perf_xy_apply(Y, Y.def_pos) end
     end
@@ -214,22 +224,27 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
   -- the names, inside the pad (X bottom right, Y top left), under the handle
   if pm.show_name then
     local function label(A)
-      local nm = (A.pm.caption and A.pm.caption ~= '') and A.pm.caption
-                 or (A.live and A.pm.pname) or (A.pm.tr and 'Parameter missing' or 'No parameter')
-      if pm.show_value and A.live then nm = nm .. '  ' .. A.vtxt end
-      return nm
+      return (A.pm.caption and A.pm.caption ~= '') and A.pm.caption
+             or (A.live and A.pm.pname) or (A.pm.tr and 'Parameter missing' or 'No parameter')
     end
     local ncol = grey | 0x70
+    -- (the value, when asked for, is under the name)
     local ty = fit_text(label(Y), side - 12)
     ig.DrawList_AddText(dl, px + 6, py + 5, ncol, ty)
+    if pm.show_value and Y.live then ig.DrawList_AddText(dl, px + 6, py + 5 + lh, ncol, fit_text(Y.vtxt, side - 12)) end
     local tx = fit_text(label(X), side - 12)
-    ig.DrawList_AddText(dl, px + side - 6 - ig.CalcTextSize(ctx, tx), py + side - 5 - lh, ncol, tx)
+    local xy0 = py + side - 5 - lh * ((pm.show_value and X.live) and 2 or 1)
+    ig.DrawList_AddText(dl, px + side - 6 - ig.CalcTextSize(ctx, tx), xy0, ncol, tx)
+    if pm.show_value and X.live then
+      local vt = fit_text(X.vtxt, side - 12)
+      ig.DrawList_AddText(dl, px + side - 6 - ig.CalcTextSize(ctx, vt), xy0 + lh, ncol, vt)
+    end
   end
   -- the handle: where the control is turned to; the pink dot: where the values really are, when that differs
   local function place(A)
     if not A.live then return 0.5, 0.5 end
     local hp = (A.dot and A.cpos) or A.shown
-    return perf_xy_warp(A, hp), perf_xy_warp(A, A.shown)
+    return perf_xy_warp(A, hp), perf_xy_warp(A, A.shown, true)
   end
   local hxu, vxu = place(X)
   local hyu, vyu = place(Y)
