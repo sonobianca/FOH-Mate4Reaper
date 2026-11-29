@@ -186,10 +186,11 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
       st.uy = Y.live and perf_xy_warp(Y, Y.cpos) or 0.5
       st.moved = false
     end
-    if hov and ig.IsMouseDoubleClicked(ctx, 0) then                -- the defaults
+    if hov and ig.IsMouseDoubleClicked(ctx, 0) then                -- the defaults (and no dragging until the button is let go:
+      st.dbl = true                                                -- the handle would jump back to where the click was)
       if X.live and X.def_pos then perf_xy_apply(X, X.def_pos) end
       if Y.live and Y.def_pos then perf_xy_apply(Y, Y.def_pos) end
-    elseif ig.IsItemActive(ctx) then
+    elseif ig.IsItemActive(ctx) and not st.dbl then
       local mx, my = ig.GetMousePos(ctx)
       if has_mod('shift') then                                      -- finer, from where it is
         local dx, dy = ig.GetMouseDelta(ctx)
@@ -202,6 +203,7 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
       if Y.live then perf_xy_apply(Y, perf_xy_unwarp(Y, st.uy)) end
       st.moved = true
     end
+    if ig.IsItemDeactivated(ctx) then st.dbl = false end
     if ig.IsItemDeactivated(ctx) and mod_down('alt') then st.latched = true      -- (waits for the key)
     elseif ig.IsItemDeactivated(ctx) then                          -- let go: an axis that goes back to its default does
       if X.live and X.pm.ret and X.def_pos then perf_xy_apply(X, X.def_pos) end
@@ -430,8 +432,9 @@ function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
     hov = ig.IsItemHovered(ctx)
     if ig.IsItemActivated(ctx) then st.ux, st.uy = derived() end
     if hov and ig.IsMouseDoubleClicked(ctx, 0) then
+      st.dbl = true                                -- (no dragging until the button is let go: the handle would jump back to the click)
       defaults(false)
-    elseif ig.IsItemActive(ctx) then
+    elseif ig.IsItemActive(ctx) and not st.dbl then
       local mx, my = ig.GetMousePos(ctx)
       if has_mod('shift') then
         local dx, dy = ig.GetMouseDelta(ctx)
@@ -442,6 +445,7 @@ function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
       st.ux, st.uy = clamp(st.ux, 0, 1), clamp(st.uy, 0, 1)
       apply(st.ux, st.uy)
     end
+    if ig.IsItemDeactivated(ctx) then st.dbl = false end
     if ig.IsItemDeactivated(ctx) and mod_down('alt') then st.latched = true
     elseif ig.IsItemDeactivated(ctx) and not corners then defaults(true) end
     if hov and ig.IsWindowHovered(ctx) then
@@ -563,7 +567,6 @@ function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
 
   -- the handle
   local ux, uy = derived()
-  if st.ux and live_n > 0 and ig.IsMouseDown(ctx, 0) and hov then ux, uy = st.ux, st.uy end
   local hx, hy = px + ux * side, py + (1 - uy) * side
   local hr = clamp(6 * s, 5, 9)
   ig.DrawList_AddCircle(dl, hx, hy, hr + 2, 0xFFFFFFA0, 0, 1)
