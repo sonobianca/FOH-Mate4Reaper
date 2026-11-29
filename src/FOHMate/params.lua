@@ -602,6 +602,7 @@ function param_list_ok(kind) return kind ~= nil and kind ~= 'toggle' end
 -- a last word that repeats the one before it is dropped.
 function param_fmt(tr, fxi, idx, v)
   local ok, t = reaper.TrackFX_FormatParamValueNormalized(tr, fxi, idx, v, '')
+  t = t:gsub('\194\160', ' '):gsub('\226\128[\137\175]', ' ')       -- (a no-break or thin space is a space)
   local head, w1, w2 = t:match('^(.-)(%S+)%s+(%S+)%s*$')
   if w1 and not w1:find('%d') and w1:lower() == w2:lower() then t = head .. w1 end
   -- a "%" left after a unit by some FX ("12.0dB/oct %"): dropped ("50 %" stays)
@@ -1487,7 +1488,9 @@ function draw_param_row_settings(P, tr, fxi, first, row, k, o)
     row.upd_ = update
   end
   local function snap_list(vals) if not o.control then param_list_snap(tr, fxi, first.idx, vals) end end
-  if o.control and section_header('Direction and default', false, true, o.level) then
+  -- o.flat: the invert, default and its options are not in a section of their own (an XY pad's axis); o.after_default():
+  -- what goes under the default value
+  if o.control and (o.flat or section_header('Direction and default', false, true, o.level)) then
     local rvi, vi = ig.Checkbox(ctx, 'Invert (turns the other way)', row.inv == true)
     if rvi then update({ inv = vi }) end
     -- the default value: where double-click puts the control, a mark on it. A box with the plug-in's number and,
@@ -1525,6 +1528,7 @@ function draw_param_row_settings(P, tr, fxi, first, row, k, o)
       ig.SameLine(ctx)
       if ig.Button(ctx, 'No default') then update({ def = false }) end
     end
+    if o.after_default then o.after_default() end
     ig.Spacing(ctx)
   end
   if not o.control and section_header('Direction and default', false, true, o.level) then

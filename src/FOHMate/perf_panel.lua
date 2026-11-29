@@ -1843,6 +1843,16 @@ function draw_perf_panel(w, h, M)
       if ig.BeginPopup(ctx, 'perf_ctl_menu') then
         local c = perf_find(PERF_MENU_ID)
         if c and ig.MenuItem(ctx, 'Control inspector...') then perf_open_cinsp() end
+        if c and c.type == 'xy' then
+          local function linked(ax) local p = perf_axis(c, ax).params; local t = p.tr and perf_track(p.tr); return t and fx_guid_map(t)[p.fx] ~= nil end
+          local lx, ly = linked('x'), linked('y')
+          if ig.MenuItem(ctx, 'Make the current X value its default', nil, false, lx) then perf_xy_set_default(c, 'x') end
+          if ig.MenuItem(ctx, 'Make the current Y value its default', nil, false, ly) then perf_xy_set_default(c, 'y') end
+          if ig.MenuItem(ctx, 'Make both current values the defaults', nil, false, lx and ly) then
+            perf_xy_set_default(c, 'x'); perf_xy_set_default(c, 'y')
+          end
+          ig.Separator(ctx)
+        end
         local nsel = 0
         for _ in pairs(PERF_SELSET) do nsel = nsel + 1 end
         if c and nsel > 1 and PERF_SELSET[c.id] and ig.MenuItem(ctx, ('Remove the %d selected controls'):format(nsel)) then

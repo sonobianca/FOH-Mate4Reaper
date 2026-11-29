@@ -258,7 +258,7 @@ end
 
 -- The slider: the encoder's linear twin, on a rectangle sl = { x, y, w, h, vertical }. It takes the encoder's options
 -- (draw_encoder): body, col, ptr, s, style ('line', 'pan', 'band'), steps, marks, def, range, joins, pos, travel,
--- hand, jump, dot, show, narrow, static. The minimum is at the left (horizontal) or the bottom (vertical). On the
+-- hand, jump, dot, show, narrow, static, flip (the marks, the limits and the pink dot on the other side). The minimum is at the left (horizontal) or the bottom (vertical). On the
 -- track side away from the default mark: the min / max / step / extra marks, then the limits as brackets that reach
 -- out along the track; the default mark (yellow) points at the track from the other side. The handle is where the
 -- control is turned to; the pink dot on the edge of the track is the value, shown when the two can differ. A pan fills from
@@ -340,7 +340,8 @@ function draw_slider(id, sl, norm, o)
     end
     ds.sv, ds.st = v, now
   end
-  local gt = odd((o.slim and 5 or 7) * s)             -- the track's thickness (odd: centered on its line); slim: a thinner one
+  local gt = odd((o.slim and 3.5 or 7) * s)           -- the track's thickness (odd: centered on its line); slim: a thinner one
+  local sg = o.flip and -1 or 1                       -- (the side of the marks and brackets: 1 right / below, -1 left / above)
   local gh = gt / 2
   local lw = odd(1.5 * s)                              -- a thin line (brackets)
   -- A thin halo, a dark line and a light one side by side, around the track and the handle, so they show on any
@@ -368,10 +369,10 @@ function draw_slider(id, sl, norm, o)
   local function bhalf(x) return 0.5 * (o.narrow and 1 - x or x) end
   local function bracket(a, b)                         -- a limit: out from the track, along it, and back
     local ro = gh + 9 * s
-    local ax1, ay1 = P(a, gh + 2 * s)
-    local bx1, by1 = P(a, ro)
-    local bx2, by2 = P(b, ro)
-    local ax2, ay2 = P(b, gh + 2 * s)
+    local ax1, ay1 = P(a, sg * (gh + 2 * s))
+    local bx1, by1 = P(a, sg * ro)
+    local bx2, by2 = P(b, sg * ro)
+    local ax2, ay2 = P(b, sg * (gh + 2 * s))
     ig.DrawList_PathLineTo(dl, ax1, ay1); ig.DrawList_PathLineTo(dl, bx1, by1)
     ig.DrawList_PathLineTo(dl, bx2, by2); ig.DrawList_PathLineTo(dl, ax2, ay2)
     ig.DrawList_PathStroke(dl, T.link, 0, lw)
@@ -392,7 +393,9 @@ function draw_slider(id, sl, norm, o)
   local function tick(t, sc, col)
     local d = rnd(len * t)
     local w = odd(2 * s * math.min(1, (sc or 1) + 0.3) * 0.8)
-    RR(d - (w - 1) / 2, d + (w + 1) / 2, gh + 2.5 * s, gh + (2.5 + 4 * (sc or 1)) * s, col or o.col, 0)
+    local c1, c2 = gh + 2.5 * s, gh + (2.5 + 4 * (sc or 1)) * s
+    if sg < 0 then c1, c2 = -c2, -c1 end
+    RR(d - (w - 1) / 2, d + (w + 1) / 2, c1, c2, col or o.col, 0)
   end
   tick(0); tick(1)
   if o.steps and o.steps > 2 then for i = 1, o.steps - 2 do tick(i / (o.steps - 1), 0.6) end end
@@ -400,8 +403,8 @@ function draw_slider(id, sl, norm, o)
   if o.joins then for _, m in ipairs(o.joins) do tick(m, 1, T.link) end end
   -- the default mark: a little arrow on the other side, pointing at the track
   local function arrow(t, col)
-    local tipx, tipy = P(t, -(gh + 2 * s))
-    local bx, by = P(t, -(gh + 6.5 * s))
+    local tipx, tipy = P(t, -sg * (gh + 2 * s))
+    local bx, by = P(t, -sg * (gh + 6.5 * s))
     local px, py = -ny * 2.6 * s, nx * 2.6 * s
     ig.DrawList_AddTriangleFilled(dl, tipx, tipy, bx + px, by + py, bx - px, by - py, col)
   end
@@ -449,7 +452,7 @@ function draw_slider(id, sl, norm, o)
   end
   if (o.dot and cpos) or o.slim then
     local function dot(t)
-      local px, py = P(t, gh)
+      local px, py = P(t, sg * gh)
       if S.daylight then
         ig.DrawList_AddCircleFilled(dl, px, py, 2.2 * s, ENC_POS_COL_DAY, 0)
         ig.DrawList_AddCircle(dl, px, py, 2.2 * s, ENC_POS_EDGE_DAY, 0, 1)

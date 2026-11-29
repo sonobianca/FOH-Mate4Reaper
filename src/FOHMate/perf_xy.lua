@@ -92,7 +92,7 @@ end
 function perf_xy_track(c, A, vertical, sl, cl, s)
   local pm = c.params
   local function wp(v) return perf_xy_warp(A, v) end
-  local o = { body = cl.body, col = cl.col, ptr = cl.ptr, s = s, static = true, slim = true, dot = true, show = nil,
+  local o = { body = cl.body, col = cl.col, ptr = cl.ptr, s = s, static = true, slim = true, dot = true, show = nil, flip = vertical,
               style = A.live and (A.ekind == 'pan' and 'pan' or ((A.ekind == 'band' or A.ekind == 'qband') and 'band' or 'line')) or 'line',
               narrow = A.live and A.ekind == 'qband' }
   local norm = 0
@@ -133,8 +133,8 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local nameW = pm.show_name and math.floor(lh + 8) or 0
   local nameH = pm.show_name and math.floor(lh + 4) or 0
   local s = clamp(math.min(w, h) / 150, 0.5, 1.1)
-  local tw = math.floor(34 * s)
-  local gap = 2
+  local tw = math.floor(22 * s)                            -- (a track and its marks: close to the pad)
+  local gap = 1
   local side = math.floor(math.min(w - nameW - tw - gap, h - nameH - tw - gap))
   if selected then ig.DrawList_AddRect(dl, x, y, x + w, y + h, sel_col, 6, 0, 2) end
   if side < 24 then
@@ -145,9 +145,9 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local bw, bh = nameW + tw + gap + side, side + gap + tw + nameH
   local bx, by = math.floor(x + (w - bw) / 2), math.floor(y + (h - bh) / 2)
   local px, py = bx + nameW + tw + gap, by
-  local lead = math.floor(8 * s)                           -- (a slider's track starts this far inside its rectangle)
-  local ytr = { x = bx + nameW, y = py - lead, w = tw, h = side + 2 * lead }
-  local xtr = { x = px - lead, y = py + side + gap, w = side + 2 * lead, h = tw }
+  local lead = 8 * s                                       -- (a slider's track starts this far inside its rectangle: its length is then the pad's side)
+  local ytr = { x = bx + nameW, y = py - lead, w = tw, h = side + 2 * lead + 0.01 }
+  local xtr = { x = px - lead, y = py + side + gap, w = side + 2 * lead + 0.01, h = tw }
 
   -- the pointer on the pad
   local hov = false
@@ -310,20 +310,35 @@ function perf_xy_axis_options(c, a)
     if not (k.kind == 'knob' or k.kind == 'band' or k.kind == 'qband' or k.kind == 'pan') then
       ig.TextColored(ctx, 0xFFB040FF, 'This parameter is not a continuous one (a list, an on / off or a stepped one): it can not be on the pad.')
     else
+      -- invert and the default right under the parameter, then what the default does on the pad; the limits and the
+      -- curve are sections of this axis
       draw_param_row_settings(a == 'x' and CINSP_PX or CINSP_PY, tr, fxi, { guid = pm.fx, idx = pm.idx, name = pm.pname }, row, k,
-                              { update = pm.upd, find = function() return pm.row end, control = true, level = 2 })
-      -- what a default value does on the pad
-      if row.def ~= nil then
-        local rv, v = ig.Checkbox(ctx, 'Center the default on the pad (stretches each half)', pm.cen == true)
-        if rv then pm.cen = v; perf_save('Change a control') end
-        rv, v = ig.Checkbox(ctx, 'Go back to the default when released', pm.ret == true)
-        if rv then pm.ret = v; perf_save('Change a control') end
-      else
-        ig.TextDisabled(ctx, 'Set a default value to get the options that center it and go back to it.')
-      end
+                              { update = pm.upd, find = function() return pm.row end, control = true, level = 2, flat = true,
+                                after_default = function()
+                                  if row.def ~= nil then
+                                    local rv, v = ig.Checkbox(ctx, 'Center the default on the pad (stretches each half)', pm.cen == true)
+                                    if rv then pm.cen = v; perf_save('Change a control') end
+                                    rv, v = ig.Checkbox(ctx, 'Go back to the default when released', pm.ret == true)
+                                    if rv then pm.ret = v; perf_save('Change a control') end
+                                  else
+                                    ig.TextDisabled(ctx, 'Set a default value to get the options that center it and go back to it.')
+                                  end
+                                end })
     end
   end
   ig.PopID(ctx)
+end
+
+-- design mode, right-click: the current value of an axis (or both) becomes its default. Returns true when it did.
+function perf_xy_set_default(c, a)
+  local ax = perf_axis(c, a)
+  local pm = ax.params
+  local tr = pm.tr and perf_track(pm.tr)
+  local fxi = tr and fx_guid_map(tr)[pm.fx]
+  if not fxi then return false end
+  perf_row(ax)
+  pm.upd({ def = reaper.TrackFX_GetParamNormalized(tr, fxi, pm.idx) })
+  return true
 end
 
 -- the options of an XY pad (several selected: only the ones they share)
