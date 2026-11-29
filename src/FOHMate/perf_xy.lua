@@ -438,18 +438,10 @@ PERF_XY_PADS = { { 'basic', 'Basic' } }          -- the kinds of pad (more to co
 
 function perf_xy_options(c, multi)
   local pm = c.params
-  -- 1. the two parameters
-  if not multi then
-    perf_xy_params_box(c)
-    -- 2. the axes
-    if section_header('X axis (horizontal)', true, true) then perf_xy_axis_options(c, 'x') end
-    if section_header('Y axis (vertical)', true, true) then perf_xy_axis_options(c, 'y') end
-    section_close()
-    ig.Separator(ctx)
-  end
-  -- 3. the pad: its type and its color
+  -- 1. the pad: its type, its color and what it shows
+  frame_begin('Pad')
   ig.AlignTextToFramePadding(ctx)
-  ig.Text(ctx, 'Pad type')
+  ig.Text(ctx, 'Type')
   ig.SameLine(ctx)
   ig.SetNextItemWidth(ctx, 160)
   local curp = 'Basic'
@@ -470,7 +462,6 @@ function perf_xy_options(c, multi)
     local rvk, col = ig.ColorEdit3(ctx, '##xycol', pm.color, ig.ColorEditFlags_NoInputs())
     if rvk then pm.color = col; perf_save('Change a control') end
   end
-  -- 4. what the pad shows
   ig.Spacing(ctx)
   ig.TextDisabled(ctx, 'Show on the pad')
   rv, v = ig.Checkbox(ctx, 'The names along the axes', pm.show_name == true)
@@ -481,4 +472,13 @@ function perf_xy_options(c, multi)
   if rv then pm.marks = v; perf_save('Change a control') end
   rv, v = ig.Checkbox(ctx, 'The grid on the pad', pm.grid == true)
   if rv then pm.grid = v; perf_save('Change a control') end
+  frame_end()
+  -- 2. the two parameters, then 3. the axes
+  if not multi then
+    ig.Spacing(ctx)
+    perf_xy_params_box(c)
+    if section_header('X axis (horizontal)', true, true) then perf_xy_axis_options(c, 'x') end
+    if section_header('Y axis (vertical)', true, true) then perf_xy_axis_options(c, 'y') end
+    section_close()
+  end
 end
