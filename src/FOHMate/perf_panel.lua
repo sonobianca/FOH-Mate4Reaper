@@ -1868,6 +1868,7 @@ function draw_perf_panel(w, h, M)
           if ig.MenuItem(ctx, 'Make both current values the defaults', nil, false, lx and ly) then
             perf_xy_set_default(c, 'x'); perf_xy_set_default(c, 'y')
           end
+          ig.Separator(ctx)
           for _, ax in ipairs({ 'x', 'y' }) do
             local p = perf_axis(c, ax).params
             local on = p.tr and perf_track(p.tr) and p.row and p.row.def ~= nil
