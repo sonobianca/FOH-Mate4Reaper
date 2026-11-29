@@ -1861,6 +1861,7 @@ function draw_perf_panel(w, h, M)
         local c = perf_find(PERF_MENU_ID)
         if c and ig.MenuItem(ctx, 'Control inspector...') then perf_open_cinsp() end
         if c and c.type == 'xy' then
+          ig.Separator(ctx)
           local function linked(ax) local p = perf_axis(c, ax).params; local t = p.tr and perf_track(p.tr); return t and fx_guid_map(t)[p.fx] ~= nil end
           local lx, ly = linked('x'), linked('y')
           if ig.MenuItem(ctx, 'Make the current X value its default', nil, false, lx) then perf_xy_set_default(c, 'x') end
