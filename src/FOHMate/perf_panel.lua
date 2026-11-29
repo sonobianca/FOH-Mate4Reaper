@@ -213,14 +213,27 @@ end
 -- what only some kinds of control keep, as k=v pairs (values: s text, n number, b yes / no)
 PERF_EXTRA = { label = { 'text', 'multi', 'ha', 'va', 'size', 'font' }, frame = { 'title', 'title_bottom', 'title_ha', 'title_box', 'title_in', 'col', 'tcol', 'bg' }, valuebox = { 'editable' }, xy = { 'pad', 'cen', 'ret', 'marks', 'grid', 'ycap', 'ycen', 'yret', 'ytr', 'yfx', 'yidx', 'ypname', 'ykind', 'yrow' }, line = { 'end1', 'end2', 'pattern', 'thick', 'col' } }
 function perf_xesc(t) return ((t or ''):gsub('[%%,;=\n\r]', function(ch) return ('%%%02X'):format(ch:byte()) end)) end
+PERF_XY_SLOTS = { 'x', 'y', 'x2', 'y2' }          -- the parameters of an XY pad: x is the pad's own params, the others pm.y, pm.x2, pm.y2
+PERF_XY_SUF = { 'cap', 'cen', 'ret', 'tr', 'fx', 'idx', 'pname', 'kind', 'row' }
+for _, pre in ipairs({ 'x2', 'y2' }) do         -- (the names the second pair is kept under; y's are in the list above)
+  for _, suf in ipairs(PERF_XY_SUF) do PERF_EXTRA.xy[#PERF_EXTRA.xy + 1] = pre .. suf end
+end
+PERF_EXTRA.xy[#PERF_EXTRA.xy + 1] = 'fall'
+
 function perf_extra_encode(c)
   local keys, out = PERF_EXTRA[c.type], {}
   local src = c.params
-  if c.type == 'xy' then              -- the Y axis (pm.y) is kept under names of its own
-    local y = c.params.y or {}
-    src = setmetatable({ ycap = y.caption, ycen = y.cen, yret = y.ret, ytr = y.tr, yfx = y.fx, yidx = y.idx, ypname = y.pname,
-                         ykind = y.kind, yrow = (y.tr and y.row) and param_row_encode(perf_row(perf_axis(c, 'y'))) or nil },
-                       { __index = c.params })
+  if c.type == 'xy' then              -- the other axes (pm.y, pm.x2, pm.y2) are kept under names of their own
+    local t = {}
+    for _, a in ipairs({ 'y', 'x2', 'y2' }) do
+      local y = c.params[a]
+      if y then
+        t[a .. 'cap'], t[a .. 'cen'], t[a .. 'ret'], t[a .. 'tr'], t[a .. 'fx'], t[a .. 'idx'], t[a .. 'pname'] = y.caption, y.cen, y.ret, y.tr, y.fx, y.idx, y.pname
+        t[a .. 'kind'] = y.kind
+        t[a .. 'row'] = (y.tr and y.row) and param_row_encode(perf_row(perf_axis(c, a))) or nil
+      end
+    end
+    src = setmetatable(t, { __index = c.params })
   end
   for _, k in ipairs(keys or {}) do
     local v = src[k]
@@ -236,16 +249,21 @@ function perf_extra_decode(c, str)
     local t, v = tv:sub(1, 1), tv:sub(2)
     if t == 'b' then c.params[k] = (v == '1') elseif t == 'n' then c.params[k] = tonumber(v) else c.params[k] = perf_unesc(v) end
   end
-  if c.type == 'xy' then              -- the Y axis: back into pm.y
+  if c.type == 'xy' then              -- the other axes: back into pm.y, pm.x2, pm.y2
     local pm = c.params
-    local y = pm.y or {}
-    if pm.ytr and pm.ytr ~= '' and pm.yfx and pm.yidx then y.tr, y.fx, y.idx, y.pname = pm.ytr, pm.yfx, pm.yidx, pm.ypname end
-    if pm.ykind and pm.ykind ~= '' and PERF_FORCE_OK[pm.ykind] then y.kind = pm.ykind end
-    if y.tr and pm.yrow and pm.yrow ~= '' then y.row = param_row_decode(pm.yrow) end
-    if pm.ycap and pm.ycap ~= '' then y.caption = pm.ycap end
-    y.cen, y.ret = pm.ycen == true, pm.yret == true
-    pm.y = y
-    pm.ytr, pm.yfx, pm.yidx, pm.ypname, pm.ykind, pm.yrow, pm.ycap, pm.ycen, pm.yret = nil, nil, nil, nil, nil, nil, nil, nil, nil
+    for _, a in ipairs({ 'y', 'x2', 'y2' }) do
+      local y = pm[a] or {}
+      if pm[a .. 'tr'] and pm[a .. 'tr'] ~= '' and pm[a .. 'fx'] and pm[a .. 'idx'] then
+        y.tr, y.fx, y.idx, y.pname = pm[a .. 'tr'], pm[a .. 'fx'], pm[a .. 'idx'], pm[a .. 'pname']
+      end
+      if pm[a .. 'kind'] and pm[a .. 'kind'] ~= '' and PERF_FORCE_OK[pm[a .. 'kind']] then y.kind = pm[a .. 'kind'] end
+      if y.tr and pm[a .. 'row'] and pm[a .. 'row'] ~= '' then y.row = param_row_decode(pm[a .. 'row']) end
+      if pm[a .. 'cap'] and pm[a .. 'cap'] ~= '' then y.caption = pm[a .. 'cap'] end
+      y.cen, y.ret = pm[a .. 'cen'] == true, pm[a .. 'ret'] == true
+      pm[a] = y
+      for _, suf in ipairs(PERF_XY_SUF) do pm[a .. suf] = nil end
+    end
+    if not pm.y then pm.y = { cen = false, ret = false } end
   end
 end
 
@@ -732,19 +750,20 @@ end
 function perf_find(id)
   if not id then return nil end
   for _, c in ipairs(PERF_CTLS) do if c.id == id then return c end end
-  local pid, a = id:match('^(.-):([xy])$')            -- one axis of an XY pad ("c7:x"): it acts like a control of its own
+  local pid, a = id:match('^(.-):([xy]2?)$')          -- one axis of an XY pad ("c7:x", "c7:y2"): it acts like a control of its own
   if pid then
     for _, c in ipairs(PERF_CTLS) do if c.id == pid then return perf_axis(c, a) end end
   end
 end
 
 -- One axis of an XY pad, as a control-like thing ({ id, type = 'axis', params }) so the parameter picker, the link text
--- and the row settings (limits, curve, default) work on it as on any control. X is the pad's own params, Y is pm.y.
+-- and the row settings (limits, curve, default) work on it as on any control. X is the pad's own params, Y is pm.y; the
+-- pad types with four parameters also have pm.x2 and pm.y2 (PERF_XY_SLOTS).
 function perf_axis(c, a)
   if not c.axes then c.axes = {} end
   local ax = c.axes[a]
-  local pm = (a == 'x') and c.params or c.params.y
-  if not pm then c.params.y = { cen = false, ret = false }; pm = c.params.y end
+  local pm = (a == 'x') and c.params or c.params[a]
+  if not pm then c.params[a] = { cen = false, ret = false }; pm = c.params[a] end
   if not ax or ax.params ~= pm then ax = { id = c.id .. ':' .. a, type = 'axis', params = pm, parent = c, page = c.page }; c.axes[a] = ax end
   return ax
 end
@@ -1861,7 +1880,29 @@ function draw_perf_panel(w, h, M)
       if ig.BeginPopup(ctx, 'perf_ctl_menu') then
         local c = perf_find(PERF_MENU_ID)
         if c and ig.MenuItem(ctx, 'Control inspector...') then perf_open_cinsp() end
-        if c and c.type == 'xy' then
+        if c and c.type == 'xy' and (c.params.pad == 'pairs' or c.params.pad == 'corners') then
+          ig.Separator(ctx)
+          local any = false
+          for _, a in ipairs(PERF_XY_SLOTS) do
+            local p = perf_axis(c, a).params
+            local t = p.tr and perf_track(p.tr)
+            if t and fx_guid_map(t)[p.fx] ~= nil then any = true end
+          end
+          if ig.MenuItem(ctx, 'Make the current values the defaults', nil, false, any) then
+            for _, a in ipairs(PERF_XY_SLOTS) do perf_xy_set_default(c, a) end
+          end
+          if c.params.pad == 'pairs' then
+            ig.Separator(ctx)
+            for _, a in ipairs({ 'x', 'y' }) do
+              local p = perf_axis(c, a).params
+              local on = p.tr and perf_track(p.tr) and p.row and p.row.def ~= nil
+              if ig.MenuItem(ctx, ('Center the %s1 default on the pad'):format(a:upper()), nil, p.cen == true, on and true or false) then
+                perf_xy_toggle_center(c, a)
+              end
+            end
+          end
+          ig.Separator(ctx)
+        elseif c and c.type == 'xy' then
           ig.Separator(ctx)
           local function linked(ax) local p = perf_axis(c, ax).params; local t = p.tr and perf_track(p.tr); return t and fx_guid_map(t)[p.fx] ~= nil end
           local lx, ly = linked('x'), linked('y')

@@ -92,9 +92,9 @@ end
 
 -- A track beside the pad: the axis' limits, marks and a pink dot for its value (no handle). Positions are warped when the
 -- default is centered. vertical: the Y axis. (x, y, w, h): the track's strip, a whole pad long plus the ends.
-function perf_xy_track(c, A, vertical, sl, cl, s)
+function perf_xy_track(c, A, vertical, sl, cl, s, mirror)
   local pm = c.params
-  local function wp(v) return perf_xy_warp(A, v) end
+  local function wp(v) local u = perf_xy_warp(A, v); return mirror and 1 - u or u end     -- (mirror: the second parameter of a pair, rising the other way)
   local o = { body = cl.body, col = cl.col, ptr = cl.ptr, s = s, static = true, slim = true, dot = true, show = nil, flip = vertical,
               style = A.live and (A.ekind == 'pan' and 'pan' or ((A.ekind == 'band' or A.ekind == 'qband') and 'band' or 'line')) or 'line',
               narrow = A.live and A.ekind == 'qband' }
@@ -110,12 +110,13 @@ function perf_xy_track(c, A, vertical, sl, cl, s)
     end
     if A.joins then o.joins = {}; for _, m in ipairs(A.joins) do o.joins[#o.joins + 1] = wp(m) end end
   end
-  draw_slider('xyt' .. c.id .. (vertical and 'y' or 'x'), { x = sl.x, y = sl.y, w = sl.w, h = sl.h, vertical = vertical }, norm, o)
+  draw_slider('xyt' .. c.id .. (vertical and 'y' or 'x') .. (mirror and '2' or ''), { x = sl.x, y = sl.y, w = sl.w, h = sl.h, vertical = vertical }, norm, o)
 end
 
 -- the XY pad, drawn in the area (x, y, w, h); the same call as the other controls of the panel
 function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local pm = c.params
+  if pm.pad == 'pairs' or pm.pad == 'corners' then return perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected) end
   local X, Y = perf_xy_axis(c, 'x'), perf_xy_axis(c, 'y')
   local st = PERF_MM[c.id .. ':xy']
   if not st then st = {}; PERF_MM[c.id .. ':xy'] = st end
@@ -297,55 +298,363 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
   perf_xy_track(c, X, false, xtr, clx, s)
 end
 
+---------------------------------------------------------------- the pad types with four parameters
+-- 'pairs': two parameters on each axis, going in opposite directions (X1 rises to the right, X2 to the left, Y1 upward, Y2
+-- downward). 'corners': one parameter per corner (top left, top right, bottom left, bottom right: the slots x, y, x2, y2); all
+-- at their minimum in the middle, a parameter at its maximum when the handle is in its corner, and in between
+-- (projection on the diagonal) ^ fall-off.
+
+PERF_XY_CORNERS = { { 'x', -1, 1 }, { 'y', 1, 1 }, { 'x2', -1, -1 }, { 'y2', 1, -1 } }
+function perf_xy_fall(pm) return clamp(pm.fall or 1, 0.25, 4) end
+
+-- the color of an axis' rack (nil: nothing linked and no color of its own)
+function perf_xy_base(c, A)
+  if c.params.color then return (c.params.color << 8) | 0xFF end
+  if A.live then return param_row_color(fx_color(A.tr, A.pm.fx, track_color(A.tr)), A.r) end
+end
+
+-- colors added together (Daylight: mixed as paints, white being nothing). parts: { { base color, weight } }
+function perf_xy_mixcolor(parts, day)
+  local out = 0
+  for _, sh in ipairs({ 24, 16, 8 }) do
+    local v = day and 255 or 0
+    for _, pt in ipairs(parts) do
+      local ch = (pt[1] >> sh) & 255
+      if day then v = v - pt[2] * (255 - ch) else v = v + pt[2] * ch end
+    end
+    out = (out << 8) | math.floor(clamp(v, 0, 255) + 0.5)
+  end
+  return (out << 8) | 0xFF
+end
+
+function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
+  local pm = c.params
+  local corners = pm.pad == 'corners'
+  local A4 = {}
+  local live_n, first, hot_fx = 0, nil, nil
+  for _, a in ipairs(PERF_XY_SLOTS) do
+    local A = perf_xy_axis(c, a)
+    A4[a] = A
+    if A.live then live_n = live_n + 1; first = first or A; hot_fx = hot_fx or A.pm.fx end
+  end
+  local st = PERF_MM[c.id .. ':xy']
+  if not st then st = {}; PERF_MM[c.id .. ':xy'] = st end
+  local grey = (ink & 0xFFFFFF00)
+  local padbase = (first and perf_xy_base(c, first)) or (pm.color and ((pm.color << 8) | 0xFF)) or 0x808080FF
+  local base4, cl4 = {}, {}
+  for _, a in ipairs(PERF_XY_SLOTS) do
+    local A = A4[a]
+    local base = perf_xy_base(c, A) or padbase
+    local rc = rack_colors(base, false)
+    local on = A.live or pm.color
+    base4[a] = base
+    cl4[a] = { body = on and rc.sec_bg or (grey | 0x20), col = on and rc.border or (grey | 0x80), ptr = A.live and T.dots or T.dim }
+  end
+  local padrc = rack_colors(padbase, false)
+  local clp = { body = (first or pm.color) and padrc.sec_bg or (grey | 0x20), col = (first or pm.color) and padrc.border or (grey | 0x80),
+                ptr = first and T.dots or T.dim }
+  local lh = ig.GetTextLineHeight(ctx)
+  local s = clamp(math.min(w, h) / 150, 0.5, 1.1)
+  local c0, step = 4 * s, 13 * s
+  local tw = corners and 0 or math.floor(c0 + step + 9 * s)
+  local side = math.floor(math.min(w - tw, h - tw))
+  if selected then ig.DrawList_AddRect(dl, x - PERF_SEL_PAD, y - PERF_SEL_PAD, x + w + PERF_SEL_PAD, y + h + PERF_SEL_PAD, sel_col, 8, 0, 2) end
+  if side < 24 then
+    ig.DrawList_AddText(dl, x + 4, y + 4, (grey | 0x90), 'Too small')
+    return
+  end
+  local bw, bh = tw + side, side + tw
+  local bx, by = math.floor(x + (w - bw) / 2), math.floor(y + (h - bh) / 2)
+  local px, py = bx + tw, by
+  local lead = 8 * s
+  local mid_x, mid_y = px + side / 2, py + side / 2
+
+  -- where the handle is (0..1 across, 0..1 up), from the values; and putting the parameters where it is moved to
+  local function derived()
+    if corners then
+      local fall = perf_xy_fall(pm)
+      local function p(a) local A = A4[a]; if not A.live then return 0 end; return clamp(A.cpos or 0, 0, 1) ^ (1 / fall) end
+      local s1, s2 = p('y') - p('x2'), p('x') - p('y2')                -- (top right - bottom left, top left - bottom right)
+      return (clamp(s1 - s2, -1, 1) + 1) / 2, (clamp(s1 + s2, -1, 1) + 1) / 2
+    end
+    local X1, X2, Y1, Y2 = A4.x, A4.x2, A4.y, A4.y2
+    local ux = X1.live and perf_xy_warp(X1, X1.cpos) or (X2.live and 1 - perf_xy_warp(X2, X2.cpos)) or 0.5
+    local uy = Y1.live and perf_xy_warp(Y1, Y1.cpos) or (Y2.live and 1 - perf_xy_warp(Y2, Y2.cpos)) or 0.5
+    return ux, uy
+  end
+  local function apply(ux, uy)
+    if corners then
+      local hx, hy, fall = 2 * ux - 1, 2 * uy - 1, perf_xy_fall(pm)
+      for _, d in ipairs(PERF_XY_CORNERS) do
+        local A = A4[d[1]]
+        if A.live then perf_xy_apply(A, math.max(0, (d[2] * hx + d[3] * hy) / 2) ^ fall) end
+      end
+      return
+    end
+    if A4.x.live then perf_xy_apply(A4.x, perf_xy_unwarp(A4.x, ux)) end
+    if A4.x2.live then perf_xy_apply(A4.x2, perf_xy_unwarp(A4.x2, 1 - ux)) end
+    if A4.y.live then perf_xy_apply(A4.y, perf_xy_unwarp(A4.y, uy)) end
+    if A4.y2.live then perf_xy_apply(A4.y2, perf_xy_unwarp(A4.y2, 1 - uy)) end
+  end
+  local function defaults(only_ret)               -- every axis to its default (a corner without one: to its minimum)
+    for _, a in ipairs(PERF_XY_SLOTS) do
+      local A = A4[a]
+      if A.live and (not only_ret or A.pm.ret) then
+        if A.def_pos then perf_xy_apply(A, A.def_pos) elseif corners and not only_ret then perf_xy_apply(A, A.ta) end
+      end
+    end
+  end
+
+  if st.latched and not mod_down('alt') then st.latched = false; if not corners then defaults(true) end end
+
+  local hov = false
+  if live_n > 0 and not design then
+    ig.SetCursorScreenPos(ctx, px, py)
+    ig.InvisibleButton(ctx, '##xy' .. c.id, side, side)
+    hov = ig.IsItemHovered(ctx)
+    if ig.IsItemActivated(ctx) then st.ux, st.uy = derived() end
+    if hov and ig.IsMouseDoubleClicked(ctx, 0) then
+      defaults(false)
+    elseif ig.IsItemActive(ctx) then
+      local mx, my = ig.GetMousePos(ctx)
+      if has_mod('shift') then
+        local dx, dy = ig.GetMouseDelta(ctx)
+        st.ux, st.uy = st.ux + dx / side * 0.25, st.uy - dy / side * 0.25
+      else
+        st.ux, st.uy = (mx - px) / side, 1 - (my - py) / side
+      end
+      st.ux, st.uy = clamp(st.ux, 0, 1), clamp(st.uy, 0, 1)
+      apply(st.ux, st.uy)
+    end
+    if ig.IsItemDeactivated(ctx) and mod_down('alt') then st.latched = true
+    elseif ig.IsItemDeactivated(ctx) and not corners then defaults(true) end
+    if hov and ig.IsWindowHovered(ctx) then
+      row_hot_now, row_hot_col_now = hot_fx, padbase
+      hint_hovered('Drag: move the handle  \194\183  Shift: finer  \194\183  double-click: the defaults')
+    end
+  end
+
+  -- the pad
+  ig.DrawList_AddRectFilled(dl, px, py, px + side, py + side, clp.body, 4)
+  -- a color gradient when the parameters come from different racks (one rack, or a color of its own: flat)
+  local tracks, n_tr = {}, 0
+  for _, a in ipairs(PERF_XY_SLOTS) do
+    local A = A4[a]
+    if A.live and not tracks[A.pm.tr] then tracks[A.pm.tr] = true; n_tr = n_tr + 1 end
+  end
+  if n_tr > 1 and pm.color == nil and ig.DrawList_AddRectFilledMultiColor then
+    local day = S.daylight
+    local x1, y1, x2, y2 = px + 1, py + 1, px + side - 1, py + side - 1
+    local function wc(list)                        -- list: { slot = weight } of the live axes
+      local parts = {}
+      for a, wgt in pairs(list) do if A4[a].live then parts[#parts + 1] = { base4[a], wgt } end end
+      return perf_xy_mixcolor(parts, day)
+    end
+    if corners then
+      local mx, my = math.floor(mid_x), math.floor(mid_y)
+      local nothing, mt, ml, mr, mb = wc({}), wc({ x = .5, y = .5 }), wc({ x = .5, x2 = .5 }), wc({ y = .5, y2 = .5 }), wc({ x2 = .5, y2 = .5 })
+      ig.DrawList_AddRectFilledMultiColor(dl, x1, y1, mx, my, wc({ x = 1 }), mt, nothing, ml)
+      ig.DrawList_AddRectFilledMultiColor(dl, mx, y1, x2, my, mt, wc({ y = 1 }), mr, nothing)
+      ig.DrawList_AddRectFilledMultiColor(dl, x1, my, mx, y2, ml, nothing, mb, wc({ x2 = 1 }))
+      ig.DrawList_AddRectFilledMultiColor(dl, mx, my, x2, y2, nothing, mr, wc({ y2 = 1 }), mb)
+    else
+      local inv = {}
+      for _, a in ipairs(PERF_XY_SLOTS) do inv[a] = A4[a].live and A4[a].M.inv == true end
+      local function corner(u, v)                  -- (u: 1 right, v: 1 top) which parameters are at their highest there
+        local list = {}
+        if (u == 1) ~= inv.x then list.x = 1 end
+        if (u == 0) ~= inv.x2 then list.x2 = 1 end
+        if (v == 1) ~= inv.y then list.y = 1 end
+        if (v == 0) ~= inv.y2 then list.y2 = 1 end
+        return wc(list)
+      end
+      ig.DrawList_AddRectFilledMultiColor(dl, x1, y1, x2, y2, corner(0, 1), corner(1, 1), corner(1, 0), corner(0, 0))
+    end
+  end
+  local gcol = grey | 0x24
+  if pm.grid then
+    ig.DrawList_AddLine(dl, math.floor(mid_x) + 0.5, py + 1, math.floor(mid_x) + 0.5, py + side - 1, gcol, 1)
+    ig.DrawList_AddLine(dl, px + 1, math.floor(mid_y) + 0.5, px + side - 1, math.floor(mid_y) + 0.5, gcol, 1)
+    if corners then
+      ig.DrawList_AddLine(dl, px + 1, py + 1, px + side - 1, py + side - 1, gcol, 1)
+      ig.DrawList_AddLine(dl, px + side - 1, py + 1, px + 1, py + side - 1, gcol, 1)
+    end
+  end
+  if not corners and pm.marks then                 -- the defaults of the first parameters, as lines
+    local function vline(u) local lx = math.floor(px + u * side) + 0.5; ig.DrawList_AddLine(dl, lx, py + 1, lx, py + side - 1, grey | 0x38, 1) end
+    local function hline(u) local ly = math.floor(py + (1 - u) * side) + 0.5; ig.DrawList_AddLine(dl, px + 1, ly, px + side - 1, ly, grey | 0x38, 1) end
+    if A4.x.live and A4.x.def_pos then vline(perf_xy_warp(A4.x, A4.x.def_pos)) end
+    if A4.y.live and A4.y.def_pos then hline(perf_xy_warp(A4.y, A4.y.def_pos)) end
+  end
+  ig.DrawList_AddRect(dl, px + 0.5, py + 0.5, px + side - 0.5, py + side - 0.5, hov and mix(clp.col, WHITE, 0.3) or clp.col, 4, 0, 1)
+
+  -- the names (and values), inside the pad, under the handle
+  local function label(A)
+    return (A.pm.caption and A.pm.caption ~= '') and A.pm.caption or (A.live and A.pm.pname) or (A.pm.tr and 'Parameter missing' or 'No parameter')
+  end
+  if pm.show_name then
+    local ncol = grey | 0x70
+    local half = corners and (side / 2 - 8) or (side - 12)
+    local function put(A, left, top)               -- the name, and under it the value; returns the lines used
+      local lines = { fit_text(label(A), half) }
+      if pm.show_value and A.live then lines[2] = fit_text(A.vtxt, half) end
+      local yy = top
+      for _, t in ipairs(lines) do
+        ig.DrawList_AddText(dl, left and (px + 6) or (px + side - 6 - ig.CalcTextSize(ctx, t)), yy, ncol, t)
+        yy = yy + lh
+      end
+      return #lines
+    end
+    local function lines_of(A) return (pm.show_value and A.live) and 2 or 1 end
+    if corners then
+      put(A4.x, true, py + 5)
+      put(A4.y, false, py + 5)
+      put(A4.x2, true, py + side - 5 - lh * lines_of(A4.x2))
+      put(A4.y2, false, py + side - 5 - lh * lines_of(A4.y2))
+    else
+      local top = py + 5
+      top = top + lh * put(A4.y, true, top)
+      put(A4.y2, true, top)
+      local bottom = py + side - 5 - lh * (lines_of(A4.x) + lines_of(A4.x2))
+      bottom = bottom + lh * put(A4.x2, false, bottom)
+      put(A4.x, false, bottom)
+    end
+  end
+
+  -- corners: the way to each corner, and a dot of the parameter's color at its value on it
+  if corners then
+    for _, d in ipairs(PERF_XY_CORNERS) do
+      local A = A4[d[1]]
+      local ex, ey = mid_x + d[2] * side / 2, mid_y - d[3] * side / 2
+      local col = base4[d[1]]
+      ig.DrawList_AddLine(dl, mid_x, mid_y, ex, ey, (col & 0xFFFFFF00) | 0x40, 1)
+      if A.live then
+        local v = clamp(A.shown, 0, 1)
+        local dx, dy = mid_x + (ex - mid_x) * v, mid_y + (ey - mid_y) * v
+        local r = 3.2 * s + 0.6
+        ig.DrawList_AddCircleFilled(dl, dx, dy, r + 1.2, 0x000000A0, 0)
+        ig.DrawList_AddCircleFilled(dl, dx, dy, r, col, 0)
+        ig.DrawList_AddCircle(dl, dx, dy, r, 0xFFFFFFC0, 0, 1)
+      end
+    end
+  end
+
+  -- the handle
+  local ux, uy = derived()
+  if st.ux and live_n > 0 and ig.IsMouseDown(ctx, 0) and hov then ux, uy = st.ux, st.uy end
+  local hx, hy = px + ux * side, py + (1 - uy) * side
+  local hr = clamp(6 * s, 5, 9)
+  ig.DrawList_AddCircle(dl, hx, hy, hr + 2, 0xFFFFFFA0, 0, 1)
+  ig.DrawList_AddCircle(dl, hx, hy, hr + 1, 0x000000B0, 0, 1)
+  ig.DrawList_AddCircleFilled(dl, hx, hy, hr, clp.ptr, 0)
+  ig.DrawList_AddCircle(dl, hx, hy, hr, hov and mix(clp.col, WHITE, 0.3) or clp.col, 0, 1.5)
+
+  -- pairs: two tracks side by side along the left (Y1 next to the pad, Y2 outside it) and below (X1, X2); the second of
+  -- each pair is drawn the other way round, as it rises the other way
+  if not corners then
+    local function vtr(k) return { x = px - 2 * c0 - (k - 1) * step, y = py - lead, w = 2 * c0, h = side + 2 * lead + 0.01 } end
+    local function htr(k) return { x = px - lead, y = py + side + (k - 1) * step, w = side + 2 * lead + 0.01, h = 2 * c0 } end
+    perf_xy_track(c, A4.y, true, vtr(1), cl4.y, s)
+    perf_xy_track(c, A4.y2, true, vtr(2), cl4.y2, s, true)
+    perf_xy_track(c, A4.x, false, htr(1), cl4.x, s)
+    perf_xy_track(c, A4.x2, false, htr(2), cl4.x2, s, true)
+  end
+end
+
 PERF_DRAW.xy = perf_xy
 
 ---------------------------------------------------------------- inspector
 
 PERF_XY_KINDS = { { nil, 'Automatic' }, { 'knob', 'Encoder' }, { 'band', 'Width band' }, { 'qband', 'Q band' }, { 'pan', 'Pan' } }
 CINSP_PX, CINSP_PY = {}, {}
+PERF_XY_P = { x = CINSP_PX, y = CINSP_PY, x2 = {}, y2 = {} }        -- (what the row settings keep between frames, per parameter)
 
--- the two parameters, at the top of the inspector: a square (the pad) with the Y parameter's chain centered on its left and
--- the X parameter's centered below it (a chain that is hooked unlinks, one that is apart chooses a parameter); the names sit
--- in the square the way they sit on the pad
+-- the names of the parameters of a pad type: for the tooltips of the chains and the titles of the sections
+PERF_XY_NAMES = {
+  basic   = { x = 'X', y = 'Y' },
+  pairs   = { x = 'X1 (rises to the right)', x2 = 'X2 (rises to the left)', y = 'Y1 (rises upward)', y2 = 'Y2 (rises downward)' },
+  corners = { x = 'top left', y = 'top right', x2 = 'bottom left', y2 = 'bottom right' },
+}
+PERF_XY_ORDER = { basic = { 'x', 'y' }, pairs = { 'x', 'x2', 'y', 'y2' }, corners = { 'x', 'y', 'x2', 'y2' } }
+
+-- the parameters, at the top of the inspector: a square (the pad) with a chain for each parameter where its side or corner
+-- is (a chain that is hooked unlinks, one that is apart chooses a parameter). Basic: Y centered on the left, X centered below.
+-- Opposite pairs: two on the left (Y1 up, Y2 down) and two below (X1 left, X2 right). Corners: one outside each corner. The
+-- names sit in the square the way they sit on the pad; for corners the fall-off curve is drawn in it.
 function perf_xy_params_box(c)
+  local pm = c.params
+  local ptype = pm.pad or 'basic'
+  local corners = ptype == 'corners'
   local W = ig.GetContentRegionAvail(ctx)
   local sz = math.floor(ig.GetFrameHeight(ctx))
   local bw = sz + 4
-  local sq = clamp(math.floor(W - bw - 12), 80, 150)
+  local sq = clamp(math.floor(W - bw - 12 - (corners and bw or 0)), 80, 150)
   local x0, y0 = ig.GetCursorScreenPos(ctx)
   local sx = x0 + bw + 4
   local dl = ig.GetWindowDrawList(ctx)
   local lh = ig.GetTextLineHeight(ctx)
   local ink = ig.GetStyleColor(ctx, ig.Col_Text())
   ig.DrawList_AddRect(dl, sx, y0, sx + sq, y0 + sq, (ink & 0xFFFFFF00) | 0x60, 4, 0, 1)
+  if corners then                                    -- the fall-off: how far a parameter is when the handle has gone this far toward its corner
+    local fall, n = perf_xy_fall(pm), 24
+    for k = 0, n - 1 do
+      local t0, t1 = k / n, (k + 1) / n
+      ig.DrawList_AddLine(dl, sx + 5 + t0 * (sq - 10), y0 + sq - 5 - (t0 ^ fall) * (sq - 10),
+                          sx + 5 + t1 * (sq - 10), y0 + sq - 5 - (t1 ^ fall) * (sq - 10), (ink & 0xFFFFFF00) | 0x55, 1.5)
+    end
+  end
   local function name_of(ax)
     local p = ax.params
     if p.tr and not perf_link_text(p) then return (p.pname or '?') .. ' (gone)', 0xFF6060FF end
     if p.tr then return (p.caption and p.caption ~= '' and p.caption) or p.pname or '?', (ink & 0xFFFFFF00) | 0xB0 end
     return 'none yet', (ink & 0xFFFFFF00) | 0x60
   end
-  local ay, ax_ = perf_axis(c, 'y'), perf_axis(c, 'x')
-  local ny, cy = name_of(ay)
-  local nx, cx = name_of(ax_)
+  local axes, names = {}, {}
+  for _, a in ipairs(PERF_XY_SLOTS) do
+    local ax = perf_axis(c, a)
+    axes[a] = ax
+    local nm, col = name_of(ax)
+    names[a] = { nm, col }
+  end
+  -- where each chain goes (its center) and where its name goes in the square: { chain x, y, text x, y, how (l left, r right, c centered) }
+  local lay, below = {}, y0 + sq + 4 + sz / 2
+  local lx = x0 + 2 + sz / 2
+  if ptype == 'basic' then
+    lay.y = { lx, y0 + sq / 2, sx + 6, y0 + 5, 'l' }
+    lay.x = { sx + sq / 2, below, sx + sq - 6, y0 + sq - 5 - lh, 'r' }
+  elseif ptype == 'pairs' then
+    lay.y  = { lx, y0 + sq * 0.25, sx + 6, y0 + sq * 0.25 - lh / 2, 'l' }
+    lay.y2 = { lx, y0 + sq * 0.75, sx + 6, y0 + sq * 0.75 - lh / 2, 'l' }
+    lay.x  = { sx + sq * 0.25, below, sx + sq * 0.25, y0 + sq - 5 - lh, 'c' }
+    lay.x2 = { sx + sq * 0.75, below, sx + sq * 0.75, y0 + sq - 5 - lh, 'c' }
+  else
+    local rx = sx + sq + 4 + sz / 2
+    lay.x  = { lx, y0 + sz / 2, sx + 6, y0 + 5, 'l' }
+    lay.y  = { rx, y0 + sz / 2, sx + sq - 6, y0 + 5, 'r' }
+    lay.x2 = { lx, y0 + sq - sz / 2, sx + 6, y0 + sq - 5 - lh, 'l' }
+    lay.y2 = { rx, y0 + sq - sz / 2, sx + sq - 6, y0 + sq - 5 - lh, 'r' }
+  end
   ig.DrawList_PushClipRect(dl, sx + 2, y0 + 2, sx + sq - 2, y0 + sq - 2, true)
-  ig.DrawList_AddText(dl, sx + 6, y0 + 5, cy, fit_text(ny, sq - 12))
-  local tx = fit_text(nx, sq - 12)
-  ig.DrawList_AddText(dl, sx + sq - 6 - ig.CalcTextSize(ctx, tx), y0 + sq - 5 - lh, cx, tx)
+  local tw_max = (ptype == 'basic') and (sq - 12) or (sq / 2 - 8)
+  for a, l in pairs(lay) do
+    local t = fit_text(names[a][1], tw_max)
+    local tx = l[5] == 'l' and l[3] or (l[5] == 'r' and l[3] - ig.CalcTextSize(ctx, t) or l[3] - ig.CalcTextSize(ctx, t) / 2)
+    ig.DrawList_AddText(dl, tx, l[4], names[a][2], t)
+  end
   ig.DrawList_PopClipRect(dl)
-  local function link(ax, id, axis, px, py)
-    local p = ax.params
-    ig.SetCursorScreenPos(ctx, px, py)
-    if chain_button('##' .. id, p.tr ~= nil, sz, p.tr and ('Unlink the %s parameter'):format(axis) or ('Choose the %s parameter...'):format(axis)) then
+  for a, l in pairs(lay) do
+    local p = axes[a].params
+    local nm = PERF_XY_NAMES[ptype][a]
+    ig.SetCursorScreenPos(ctx, l[1] - sz / 2, l[2] - sz / 2)
+    if chain_button('##xylink' .. a, p.tr ~= nil, sz, p.tr and ('Unlink the %s parameter'):format(nm) or ('Choose the %s parameter...'):format(nm)) then
       if p.tr then
         p.tr, p.fx, p.idx, p.pname, p.row = nil, nil, nil, nil, nil
         perf_save('Unlink a control')
-      else perf_open_cpick(ax) end
+      else perf_open_cpick(axes[a]) end
     end
   end
-  link(ay, 'xylink', 'Y', x0 + 2, y0 + sq / 2 - sz / 2)
-  link(ax_, 'xylinkx', 'X', sx + sq / 2 - sz / 2, y0 + sq + 4)
   ig.SetCursorScreenPos(ctx, x0, y0)
-  ig.Dummy(ctx, W, sq + 4 + sz + 2)
+  ig.Dummy(ctx, W, sq + 4 + (corners and 0 or (sz + 2)))
 end
 
 -- the options of one axis, in its section: the parameter (its name and where it is now), its name along the axis, its
@@ -391,13 +700,14 @@ function perf_xy_axis_options(c, a)
     else
       -- invert and the default right under the parameter, then what the default does on the pad; the limits and the
       -- curve are sections of this axis
-      draw_param_row_settings(a == 'x' and CINSP_PX or CINSP_PY, tr, fxi, { guid = pm.fx, idx = pm.idx, name = pm.pname }, row, k,
+      draw_param_row_settings(PERF_XY_P[a], tr, fxi, { guid = pm.fx, idx = pm.idx, name = pm.pname }, row, k,
                               { update = pm.upd, find = function() return pm.row end, control = true, level = 2, flat = true,
                                 before_default = function()
                                   local _, v = reaper.TrackFX_GetFormattedParamValue(tr, fxi, pm.idx)
                                   ig.TextDisabled(ctx, ('Value now: %s'):format(v or ''))
                                 end,
                                 after_default = function()
+                                  if c.params.pad == 'corners' then return end      -- (no centering or going back on corners)
                                   if row.def ~= nil then
                                     local rv, v = ig.Checkbox(ctx, 'Center the default on the pad (stretches each half)', pm.cen == true)
                                     if rv then pm.cen = v; perf_save('Change a control') end
@@ -432,7 +742,7 @@ function perf_xy_toggle_center(c, a)
 end
 
 -- the options of an XY pad (several selected: only the ones they share)
-PERF_XY_PADS = { { 'basic', 'Basic' } }          -- the kinds of pad (more to come)
+PERF_XY_PADS = { { 'basic', 'Basic' }, { 'pairs', 'Opposite pairs' }, { 'corners', 'Corners' } }          -- the kinds of pad
 
 function perf_xy_options(c, multi)
   local pm = c.params
@@ -460,6 +770,16 @@ function perf_xy_options(c, multi)
     local rvk, col = ig.ColorEdit3(ctx, '##xycol', pm.color, ig.ColorEditFlags_NoInputs())
     if rvk then pm.color = col; perf_save('Change a control') end
   end
+  if (pm.pad or 'basic') == 'corners' then
+    ig.AlignTextToFramePadding(ctx)
+    ig.Text(ctx, 'Fall-off')
+    ig.SameLine(ctx)
+    ig.SetNextItemWidth(ctx, 160)
+    local rvf, fv = ig.SliderDouble(ctx, '##xyfall', perf_xy_fall(pm), 0.25, 4, '%.2f')
+    if rvf then pm.fall = fv end
+    if ig.IsItemDeactivatedAfterEdit(ctx) then perf_save('Change a control') end
+    if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, '1: straight (halfway to a corner = half way up). Below 1 a parameter rises sooner, above 1 later.\nThe curve is drawn in the square below.') end
+  end
   ig.Spacing(ctx)
   ig.TextDisabled(ctx, 'Show on the pad')
   rv, v = ig.Checkbox(ctx, 'The names along the axes', pm.show_name == true)
@@ -475,8 +795,13 @@ function perf_xy_options(c, multi)
   if not multi then
     ig.Spacing(ctx)
     perf_xy_params_box(c)
-    if section_header('X axis (horizontal)', true, true) then perf_xy_axis_options(c, 'x') end
-    if section_header('Y axis (vertical)', true, true) then perf_xy_axis_options(c, 'y') end
+    local ptype = pm.pad or 'basic'
+    for _, a in ipairs(PERF_XY_ORDER[ptype] or PERF_XY_ORDER.basic) do
+      local title = PERF_XY_NAMES[ptype][a]
+      if ptype == 'basic' then title = (a == 'x') and 'X axis (horizontal)' or 'Y axis (vertical)'
+      elseif ptype == 'corners' then title = title:sub(1, 1):upper() .. title:sub(2) end
+      if section_header(title, ptype == 'basic', true) then perf_xy_axis_options(c, a) end
+    end
     section_close()
   end
 end
