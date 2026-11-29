@@ -277,8 +277,9 @@ function draw_slider(id, sl, norm, o)
   local function odd(v) local n = math.floor(v + 0.5); if n % 2 == 0 then n = n - 1 end; return math.max(1, n) end
   local function rnd(v) return v >= 0 and math.floor(v + 0.5) or -math.floor(-v + 0.5) end
   local ax, ay, ux, uy, nx, ny
-  if vert then ax, ay, ux, uy, nx, ny = snap(sl.x + sl.w / 2), snap(sl.y + sl.h - pad), 0, -1, 1, 0
-  else ax, ay, ux, uy, nx, ny = snap(sl.x + pad), snap(sl.y + sl.h / 2), 1, 0, 0, 1 end
+  local rev = o.reverse == true                       -- (the minimum at the other end: the top / the right)
+  if vert then ax, ay, ux, uy, nx, ny = snap(sl.x + sl.w / 2), snap(rev and (sl.y + pad) or (sl.y + sl.h - pad)), 0, rev and 1 or -1, 1, 0
+  else ax, ay, ux, uy, nx, ny = snap(rev and (sl.x + sl.w - pad) or (sl.x + pad)), snap(sl.y + sl.h / 2), rev and -1 or 1, 0, 0, 1 end
   local function P(t, off)
     local d, c = rnd(len * t), rnd(off or 0)
     return ax + ux * d + nx * c, ay + uy * d + ny * c
@@ -289,6 +290,7 @@ function draw_slider(id, sl, norm, o)
     local x1, y1, x2, y2
     if vert then x1, x2, y1, y2 = ax + c1, ax + c2, ay - a2, ay - a1
     else x1, x2, y1, y2 = ax + a1, ax + a2, ay + c1, ay + c2 end
+    if rev then if vert then y1, y2 = ay + a1, ay + a2 else x1, x2 = ax - a2, ax - a1 end end
     ig.DrawList_AddRectFilled(dl, math.floor(x1 + 0.5), math.floor(y1 + 0.5), math.floor(x2 + 0.5), math.floor(y2 + 0.5), col, rounding or 0)
   end
   local changed, hover = nil, false
@@ -355,6 +357,7 @@ function draw_slider(id, sl, norm, o)
     local x1, y1, x2, y2
     if vert then x1, x2, y1, y2 = ax + c1, ax + c2, ay - a2, ay - a1
     else x1, x2, y1, y2 = ax + a1, ax + a2, ay + c1, ay + c2 end
+    if rev then if vert then y1, y2 = ay + a1, ay + a2 else x1, x2 = ax - a2, ax - a1 end end
     return math.floor(x1 + 0.5), math.floor(y1 + 0.5), math.floor(x2 + 0.5), math.floor(y2 + 0.5)
   end
   -- the track, its round ends a half thickness beyond the minimum and the maximum
@@ -368,11 +371,12 @@ function draw_slider(id, sl, norm, o)
   -- a width band's half length as a position, from the middle
   local function bhalf(x) return 0.5 * (o.narrow and 1 - x or x) end
   local function bracket(a, b)                         -- a limit: out from the track, along it, and back
-    local ro = gh + (o.slim and 5 or 9) * s              -- (a slim track: shorter brackets)
-    local ax1, ay1 = P(a, sg * (gh + 2 * s))
+    local ro = gh + (o.slim and 3.5 or 9) * s            -- (a slim track: shorter brackets)
+    local r0 = gh + (o.slim and 1.5 or 2) * s
+    local ax1, ay1 = P(a, sg * r0)
     local bx1, by1 = P(a, sg * ro)
     local bx2, by2 = P(b, sg * ro)
-    local ax2, ay2 = P(b, sg * (gh + 2 * s))
+    local ax2, ay2 = P(b, sg * r0)
     ig.DrawList_PathLineTo(dl, ax1, ay1); ig.DrawList_PathLineTo(dl, bx1, by1)
     ig.DrawList_PathLineTo(dl, bx2, by2); ig.DrawList_PathLineTo(dl, ax2, ay2)
     ig.DrawList_PathStroke(dl, T.link, 0, o.slim and 0.75 or lw)
@@ -394,6 +398,7 @@ function draw_slider(id, sl, norm, o)
     local d = rnd(len * t)
     local w = odd(2 * s * math.min(1, (sc or 1) + 0.3) * 0.8)
     local c1, c2 = gh + 2.5 * s, gh + (2.5 + 4 * (sc or 1)) * s
+    if o.slim then c1, c2 = gh + 1.5 * s, gh + (1.5 + 3 * (sc or 1)) * s end      -- (a slim track: shorter marks)
     if sg < 0 then c1, c2 = -c2, -c1 end
     RR(d - (w - 1) / 2, d + (w + 1) / 2, c1, c2, col or o.col, 0)
   end

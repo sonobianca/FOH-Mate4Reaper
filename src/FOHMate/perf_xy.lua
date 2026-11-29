@@ -92,10 +92,10 @@ end
 
 -- A track beside the pad: the axis' limits, marks and a pink dot for its value (no handle). Positions are warped when the
 -- default is centered. vertical: the Y axis. (x, y, w, h): the track's strip, a whole pad long plus the ends.
-function perf_xy_track(c, A, vertical, sl, cl, s, mirror)
+function perf_xy_track(c, A, vertical, sl, cl, s, mirror, flip)
   local pm = c.params
-  local function wp(v) local u = perf_xy_warp(A, v); return mirror and 1 - u or u end     -- (mirror: the second parameter of a pair, rising the other way)
-  local o = { body = cl.body, col = cl.col, ptr = cl.ptr, s = s, static = true, slim = true, dot = true, show = nil, flip = vertical,
+  local function wp(v) return perf_xy_warp(A, v) end            -- (mirror: the second parameter of a pair: its minimum is at the other end)
+  local o = { body = cl.body, col = cl.col, ptr = cl.ptr, s = s, static = true, slim = true, dot = true, show = nil, flip = (flip == nil) and vertical or flip, reverse = mirror,
               style = A.live and (A.ekind == 'pan' and 'pan' or ((A.ekind == 'band' or A.ekind == 'qband') and 'band' or 'line')) or 'line',
               narrow = A.live and A.ekind == 'qband' }
   local norm = 0
@@ -111,6 +111,19 @@ function perf_xy_track(c, A, vertical, sl, cl, s, mirror)
     if A.joins then o.joins = {}; for _, m in ipairs(A.joins) do o.joins[#o.joins + 1] = wp(m) end end
   end
   draw_slider('xyt' .. c.id .. (vertical and 'y' or 'x') .. (mirror and '2' or ''), { x = sl.x, y = sl.y, w = sl.w, h = sl.h, vertical = vertical }, norm, o)
+end
+
+-- text on the pad that can be read on any background (a gradient included): the text in the panel's ink with a thin halo of
+-- the opposite tone around it
+function perf_xy_text(dl, x, y, text, ink)
+  local lum = (((ink >> 24) & 255) * 0.3 + ((ink >> 16) & 255) * 0.59 + ((ink >> 8) & 255) * 0.11)
+  local halo = lum > 128 and 0x000000D0 or 0xFFFFFFD0
+  x, y = math.floor(x), math.floor(y)
+  ig.DrawList_AddText(dl, x - 1, y, halo, text)
+  ig.DrawList_AddText(dl, x + 1, y, halo, text)
+  ig.DrawList_AddText(dl, x, y - 1, halo, text)
+  ig.DrawList_AddText(dl, x, y + 1, halo, text)
+  ig.DrawList_AddText(dl, x, y, (ink & 0xFFFFFF00) | 0xF2, text)
 end
 
 -- the XY pad, drawn in the area (x, y, w, h); the same call as the other controls of the panel
@@ -256,17 +269,16 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
       return (A.pm.caption and A.pm.caption ~= '') and A.pm.caption
              or (A.live and A.pm.pname) or (A.pm.tr and 'Parameter missing' or 'No parameter')
     end
-    local ncol = grey | 0x70
     -- (the value, when asked for, is under the name)
     local ty = fit_text(label(Y), side - 12)
-    ig.DrawList_AddText(dl, px + 6, py + 5, ncol, ty)
-    if pm.show_value and Y.live then ig.DrawList_AddText(dl, px + 6, py + 5 + lh, ncol, fit_text(Y.vtxt, side - 12)) end
+    perf_xy_text(dl, px + 6, py + 5, ty, ink)
+    if pm.show_value and Y.live then perf_xy_text(dl, px + 6, py + 5 + lh, fit_text(Y.vtxt, side - 12), ink) end
     local tx = fit_text(label(X), side - 12)
     local xy0 = py + side - 5 - lh * ((pm.show_value and X.live) and 2 or 1)
-    ig.DrawList_AddText(dl, px + side - 6 - ig.CalcTextSize(ctx, tx), xy0, ncol, tx)
+    perf_xy_text(dl, px + side - 6 - ig.CalcTextSize(ctx, tx), xy0, tx, ink)
     if pm.show_value and X.live then
       local vt = fit_text(X.vtxt, side - 12)
-      ig.DrawList_AddText(dl, px + side - 6 - ig.CalcTextSize(ctx, vt), xy0 + lh, ncol, vt)
+      perf_xy_text(dl, px + side - 6 - ig.CalcTextSize(ctx, vt), xy0 + lh, vt, ink)
     end
   end
   -- the handle: where the control is turned to; the pink dot: where the values really are, when that differs
@@ -355,8 +367,12 @@ function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
                 ptr = first and T.dots or T.dim }
   local lh = ig.GetTextLineHeight(ctx)
   local s = clamp(math.min(w, h) / 150, 0.5, 1.1)
-  local c0, step = 4 * s, 13 * s
-  local tw = corners and 0 or math.floor(c0 + step + 9 * s)
+  -- two tracks back to back, as compact as can be: a slim margin for the marks of the one next to the pad, and one outside the
+  -- other for its marks
+  local function odd(v) local n = math.floor(v + 0.5); if n % 2 == 0 then n = n - 1 end; return math.max(1, n) end
+  local gt = odd(3.5 * s)
+  local mk = gt / 2 + 4.5 * s
+  local tw = corners and 0 or math.floor(2 * mk + gt)
   local side = math.floor(math.min(w - tw, h - tw))
   if selected then ig.DrawList_AddRect(dl, x - PERF_SEL_PAD, y - PERF_SEL_PAD, x + w + PERF_SEL_PAD, y + h + PERF_SEL_PAD, sel_col, 8, 0, 2) end
   if side < 24 then
@@ -460,13 +476,20 @@ function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
     else
       local inv = {}
       for _, a in ipairs(PERF_XY_SLOTS) do inv[a] = A4[a].live and A4[a].M.inv == true end
-      local function corner(u, v)                  -- (u: 1 right, v: 1 top) which parameters are at their highest there
-        local list = {}
-        if (u == 1) ~= inv.x then list.x = 1 end
-        if (u == 0) ~= inv.x2 then list.x2 = 1 end
-        if (v == 1) ~= inv.y then list.y = 1 end
-        if (v == 0) ~= inv.y2 then list.y2 = 1 end
-        return wc(list)
+      local function corner(u, v)                  -- (u: 1 right, v: 1 top) the average of the racks of the parameters at their highest there
+        local hi = {}
+        if A4.x.live and (u == 1) ~= inv.x then hi[#hi + 1] = 'x' end
+        if A4.x2.live and (u == 0) ~= inv.x2 then hi[#hi + 1] = 'x2' end
+        if A4.y.live and (v == 1) ~= inv.y then hi[#hi + 1] = 'y' end
+        if A4.y2.live and (v == 0) ~= inv.y2 then hi[#hi + 1] = 'y2' end
+        if #hi == 0 then return 0 end
+        local out = 0
+        for _, sh in ipairs({ 24, 16, 8 }) do
+          local sum = 0
+          for _, a in ipairs(hi) do sum = sum + ((base4[a] >> sh) & 255) end
+          out = (out << 8) | math.floor(sum / #hi + 0.5)
+        end
+        return (out << 8) | 0xA0                   -- (not the whole strength: the pad's own color and the texts stay readable)
       end
       ig.DrawList_AddRectFilledMultiColor(dl, x1, y1, x2, y2, corner(0, 1), corner(1, 1), corner(1, 0), corner(0, 0))
     end
@@ -493,14 +516,13 @@ function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
     return (A.pm.caption and A.pm.caption ~= '') and A.pm.caption or (A.live and A.pm.pname) or (A.pm.tr and 'Parameter missing' or 'No parameter')
   end
   if pm.show_name then
-    local ncol = grey | 0x70
     local half = corners and (side / 2 - 8) or (side - 12)
     local function put(A, left, top)               -- the name, and under it the value; returns the lines used
       local lines = { fit_text(label(A), half) }
       if pm.show_value and A.live then lines[2] = fit_text(A.vtxt, half) end
       local yy = top
       for _, t in ipairs(lines) do
-        ig.DrawList_AddText(dl, left and (px + 6) or (px + side - 6 - ig.CalcTextSize(ctx, t)), yy, ncol, t)
+        perf_xy_text(dl, left and (px + 6) or (px + side - 6 - ig.CalcTextSize(ctx, t)), yy, t, ink)
         yy = yy + lh
       end
       return #lines
@@ -552,12 +574,12 @@ function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
   -- pairs: two tracks side by side along the left (Y1 next to the pad, Y2 outside it) and below (X1, X2); the second of
   -- each pair is drawn the other way round, as it rises the other way
   if not corners then
-    local function vtr(k) return { x = px - 2 * c0 - (k - 1) * step, y = py - lead, w = 2 * c0, h = side + 2 * lead + 0.01 } end
-    local function htr(k) return { x = px - lead, y = py + side + (k - 1) * step, w = side + 2 * lead + 0.01, h = 2 * c0 } end
-    perf_xy_track(c, A4.y, true, vtr(1), cl4.y, s)
-    perf_xy_track(c, A4.y2, true, vtr(2), cl4.y2, s, true)
-    perf_xy_track(c, A4.x, false, htr(1), cl4.x, s)
-    perf_xy_track(c, A4.x2, false, htr(2), cl4.x2, s, true)
+    local function vtr(k) local cx = px - mk - (k - 1) * gt; return { x = cx - gt, y = py - lead, w = 2 * gt, h = side + 2 * lead + 0.01 } end
+    local function htr(k) local cy = py + side + mk + (k - 1) * gt; return { x = px - lead, y = cy - gt, w = side + 2 * lead + 0.01, h = 2 * gt } end
+    perf_xy_track(c, A4.y, true, vtr(1), cl4.y, s, false, false)            -- (marks: toward the pad for the track next to it, outside for the other)
+    perf_xy_track(c, A4.y2, true, vtr(2), cl4.y2, s, true, true)
+    perf_xy_track(c, A4.x, false, htr(1), cl4.x, s, false, true)
+    perf_xy_track(c, A4.x2, false, htr(2), cl4.x2, s, true, false)
   end
 end
 
