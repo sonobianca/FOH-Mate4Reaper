@@ -531,3 +531,36 @@ function draw_pin(dl, cx, cy, col)
   ig.DrawList_AddRectFilled(dl, cx - 6, cy + 1, cx + 6, cy + 3, col, 1)                                          -- the plate
   ig.DrawList_AddLine(dl, cx, cy + 3, cx, cy + 8, col, 1.8)                                                      -- the needle
 end
+
+-- A link button drawn as a chain: two links hooked together when the parameter is linked (a click unlinks it), apart
+-- when it is not (a click chooses one). Placed at the cursor, sz pixels square; id must be unique in the window.
+-- tip: the tooltip. Returns true when clicked.
+function chain_button(id, linked, sz, tip)
+  local x, y = ig.GetCursorScreenPos(ctx)
+  ig.InvisibleButton(ctx, id, sz, sz)
+  local hov = ig.IsItemHovered(ctx)
+  local dl = ig.GetWindowDrawList(ctx)
+  local ink = ig.GetStyleColor(ctx, ig.Col_Text())
+  local col = hov and ink or ((ink & 0xFFFFFF00) | (linked and 0xD0 or 0x80))
+  local cx, cy = x + sz / 2, y + sz / 2
+  local dx, dy = 0.7071, -0.7071                       -- the chain runs from the bottom left to the top right
+  local L, r = 0.17 * sz, 0.15 * sz                    -- a link: half its straight part, the radius of its ends
+  local off = (linked and 0.16 or 0.36) * sz           -- how far each link is from the middle (apart: a gap)
+  local phi = math.atan(dy, dx)
+  local function link(mx, my)
+    for end_i = 1, 2 do
+      local sgn = end_i == 1 and 1 or -1
+      local ex, ey = mx + dx * L * sgn, my + dy * L * sgn
+      local a0 = phi + (end_i == 1 and math.pi / 2 or -math.pi / 2)
+      for k = 0, 6 do
+        local a = a0 - math.pi * k / 6                 -- (a half turn around the end, from one side to the other)
+        ig.DrawList_PathLineTo(dl, ex + math.cos(a) * r, ey + math.sin(a) * r)
+      end
+    end
+    ig.DrawList_PathStroke(dl, col, 1, math.max(1.3, sz * 0.07))      -- (1: closed)
+  end
+  link(cx - dx * off, cy - dy * off)
+  link(cx + dx * off, cy + dy * off)
+  if tip and hov then ig.SetTooltip(ctx, tip) end
+  return ig.IsItemClicked(ctx, 0)
+end

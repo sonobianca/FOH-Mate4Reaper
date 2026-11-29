@@ -304,16 +304,16 @@ PERF_DRAW.xy = perf_xy
 PERF_XY_KINDS = { { nil, 'Automatic' }, { 'knob', 'Encoder' }, { 'band', 'Width band' }, { 'qband', 'Q band' }, { 'pan', 'Pan' } }
 CINSP_PX, CINSP_PY = {}, {}
 
--- the two parameters, at the top of the inspector: a square (the pad) with the Y parameter's button centered on its left
--- and the X parameter's centered below it; a button that has its parameter becomes "Unlink"; the names sit in the square
--- the way they sit on the pad
+-- the two parameters, at the top of the inspector: a square (the pad) with the Y parameter's chain centered on its left and
+-- the X parameter's centered below it (a chain that is hooked unlinks, one that is apart chooses a parameter); the names sit
+-- in the square the way they sit on the pad
 function perf_xy_params_box(c)
   local W = ig.GetContentRegionAvail(ctx)
-  local fh = ig.GetFrameHeight(ctx)
-  local bw = 96
+  local sz = math.floor(ig.GetFrameHeight(ctx))
+  local bw = sz + 4
   local sq = clamp(math.floor(W - bw - 12), 80, 150)
   local x0, y0 = ig.GetCursorScreenPos(ctx)
-  local sx = x0 + bw + 8
+  local sx = x0 + bw + 4
   local dl = ig.GetWindowDrawList(ctx)
   local lh = ig.GetTextLineHeight(ctx)
   local ink = ig.GetStyleColor(ctx, ig.Col_Text())
@@ -332,22 +332,20 @@ function perf_xy_params_box(c)
   local tx = fit_text(nx, sq - 12)
   ig.DrawList_AddText(dl, sx + sq - 6 - ig.CalcTextSize(ctx, tx), y0 + sq - 5 - lh, cx, tx)
   ig.DrawList_PopClipRect(dl)
-  local function button(ax, id, label_free, px, py)
+  local function link(ax, id, axis, px, py)
     local p = ax.params
     ig.SetCursorScreenPos(ctx, px, py)
-    ig.PushID(ctx, id)
-    if p.tr then
-      if ig.Button(ctx, 'Unlink##u', bw, 0) then
+    if chain_button('##' .. id, p.tr ~= nil, sz, p.tr and ('Unlink the %s parameter'):format(axis) or ('Choose the %s parameter...'):format(axis)) then
+      if p.tr then
         p.tr, p.fx, p.idx, p.pname, p.row = nil, nil, nil, nil, nil
         perf_save('Unlink a control')
-      end
-    elseif ig.Button(ctx, label_free .. '##p', bw, 0) then perf_open_cpick(ax) end
-    ig.PopID(ctx)
+      else perf_open_cpick(ax) end
+    end
   end
-  button(ay, 'xyy', 'Y parameter', x0, y0 + sq / 2 - fh / 2)
-  button(ax_, 'xyx', 'X parameter', sx + sq / 2 - bw / 2, y0 + sq + 4)
+  link(ay, 'xylink', 'Y', x0 + 2, y0 + sq / 2 - sz / 2)
+  link(ax_, 'xylinkx', 'X', sx + sq / 2 - sz / 2, y0 + sq + 4)
   ig.SetCursorScreenPos(ctx, x0, y0)
-  ig.Dummy(ctx, W, sq + 4 + fh + 2)
+  ig.Dummy(ctx, W, sq + 4 + sz + 2)
 end
 
 -- the options of one axis, in its section: the parameter (its name and where it is now), its name along the axis, its

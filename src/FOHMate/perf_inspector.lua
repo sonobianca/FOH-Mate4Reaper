@@ -396,15 +396,12 @@ function draw_perf_cinsp()
         else
           ig.TextDisabled(ctx, 'No parameter linked yet.')
         end
-        if ig.Button(ctx, 'Choose parameter...') then perf_open_cpick(c) end
-        ig.SameLine(ctx)
-        local unlinked = not pm.tr
-        if unlinked and ig.BeginDisabled then ig.BeginDisabled(ctx, true) end
-        if ig.Button(ctx, 'Unlink') then
-          pm.tr, pm.fx, pm.idx, pm.pname = nil, nil, nil, nil
-          perf_save('Unlink a control')
+        if chain_button('##lnk', pm.tr ~= nil, math.floor(ig.GetFrameHeight(ctx)), pm.tr and 'Unlink the parameter' or 'Choose the parameter...') then
+          if pm.tr then
+            pm.tr, pm.fx, pm.idx, pm.pname = nil, nil, nil, nil
+            perf_save('Unlink a control')
+          else perf_open_cpick(c) end
         end
-        if unlinked and ig.EndDisabled then ig.EndDisabled(ctx) end
         ig.Separator(ctx)
         end      -- (not with several selected)
 
