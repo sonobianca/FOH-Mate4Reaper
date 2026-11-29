@@ -57,15 +57,17 @@ function perf_xy_axis(c, a)
   A.dot = M.dot or A.outside
   -- the default in the middle of the axis: the two halves are stretched (a warp), when asked for and there is a default
   A.cen = pm.cen == true and r.def ~= nil and A.def_pos ~= nil
-  A.dpos = A.def_pos and clamp(A.def_pos, 0.001, 0.999) or 0.5      -- (where the handle is at the default)
-  A.vdpos = A.def and clamp(A.def, 0.001, 0.999) or A.dpos         -- (where the value shows at the default: the pink dot)
+  A.dpos = A.def_pos and clamp(A.def_pos, 0.001, 0.999) or 0.5
+  -- centered default: with the parameter at its default, the handle is at the default's place (in the middle), whatever
+  -- the curve and wherever it was turned to (the pink dot does not have to be there)
+  if A.cen and math.abs(A.norm - r.def) < 1e-4 then A.cpos = A.def_pos end
   return A
 end
 
 -- control position (0..1 of the axis) <-> place on the pad / track (0..1); the identity unless the default is centered
-function perf_xy_warp(A, c, value)
+function perf_xy_warp(A, c)
   if not A.cen then return c end
-  local d = value and A.vdpos or A.dpos       -- (value: a place of the value, the pink dot; else of the handle)
+  local d = A.dpos
   if c <= d then return 0.5 * c / d end
   return 0.5 + 0.5 * (c - d) / (1 - d)
 end
@@ -98,7 +100,7 @@ function perf_xy_track(c, A, vertical, sl, cl, s)
               narrow = A.live and A.ekind == 'qband' }
   local norm = 0
   if A.live then
-    norm = perf_xy_warp(A, A.shown, true)
+    norm = wp(A.shown)
     o.pos = wp(A.cpos)
     if A.marks then o.marks = {}; for _, m in ipairs(A.marks) do o.marks[#o.marks + 1] = wp(m) end end
     if pm.marks and A.def then o.def = wp(A.def) end
@@ -244,7 +246,7 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local function place(A)
     if not A.live then return 0.5, 0.5 end
     local hp = (A.dot and A.cpos) or A.shown
-    return perf_xy_warp(A, hp), perf_xy_warp(A, A.shown, true)
+    return perf_xy_warp(A, hp), perf_xy_warp(A, A.shown)
   end
   local hxu, vxu = place(X)
   local hyu, vyu = place(Y)
@@ -361,13 +363,21 @@ function perf_xy_toggle_center(c, a)
 end
 
 -- the options of an XY pad (several selected: only the ones they share)
+PERF_XY_PADS = { { 'basic', 'Basic' } }          -- the kinds of pad (more to come)
+
 function perf_xy_options(c, multi)
   local pm = c.params
-  if not multi then
-    if section_header('X axis (horizontal)', true, true) then perf_xy_axis_options(c, 'x') end
-    if section_header('Y axis (vertical)', true, true) then perf_xy_axis_options(c, 'y') end
-    section_close()
-    ig.Separator(ctx)
+  ig.AlignTextToFramePadding(ctx)
+  ig.Text(ctx, 'Pad type')
+  ig.SameLine(ctx)
+  ig.SetNextItemWidth(ctx, 160)
+  local curp = 'Basic'
+  for _, o in ipairs(PERF_XY_PADS) do if o[1] == (pm.pad or 'basic') then curp = o[2] end end
+  if ig.BeginCombo(ctx, '##xypad', curp) then
+    for _, o in ipairs(PERF_XY_PADS) do
+      if ig.Selectable(ctx, o[2], o[1] == (pm.pad or 'basic')) then pm.pad = o[1]; perf_save('Change a control') end
+    end
+    ig.EndCombo(ctx)
   end
   local rv, v = ig.Checkbox(ctx, 'Show the names along the axes', pm.show_name == true)
   if rv then pm.show_name = v; perf_save('Change a control') end
@@ -386,5 +396,11 @@ function perf_xy_options(c, multi)
     ig.SameLine(ctx)
     local rvk, col = ig.ColorEdit3(ctx, '##xycol', pm.color, ig.ColorEditFlags_NoInputs())
     if rvk then pm.color = col; perf_save('Change a control') end
+  end
+  if not multi then
+    ig.Separator(ctx)
+    if section_header('X axis (horizontal)', true, true) then perf_xy_axis_options(c, 'x') end
+    if section_header('Y axis (vertical)', true, true) then perf_xy_axis_options(c, 'y') end
+    section_close()
   end
 end
