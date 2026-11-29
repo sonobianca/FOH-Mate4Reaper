@@ -139,7 +139,7 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local c0 = 4 * s
   local tw = math.floor(c0 + 9 * s)
   local side = math.floor(math.min(w - tw, h - tw))
-  if selected then ig.DrawList_AddRect(dl, x, y, x + w, y + h, sel_col, 6, 0, 2) end
+  if selected then ig.DrawList_AddRect(dl, x - PERF_SEL_PAD, y - PERF_SEL_PAD, x + w + PERF_SEL_PAD, y + h + PERF_SEL_PAD, sel_col, 8, 0, 2) end
   if side < 24 then
     ig.DrawList_AddText(dl, x + 4, y + 4, (grey | 0x90), 'Too small')
     return

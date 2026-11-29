@@ -1029,6 +1029,7 @@ end
 ---------------------------------------------------------------- the encoder (linked to one parameter)
 
 PERF_TRMAP, PERF_TRMAP_F = {}, -1
+PERF_SEL_PAD = 3     -- a selected control's box is this many pixels outside the control, so it does not hide it
 PERF_MM = {}        -- per control: what draw_control keeps between frames
 
 -- the rack's track from its guid (the racks of the project, worked out once a frame)
@@ -1068,7 +1069,7 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
     ig.DrawList_AddRectFilled(dl, x, y, x + w, y + h, (live or pm.color) and rc.bg or (grey | 0x18), 6)
     ig.DrawList_AddRect(dl, x, y, x + w, y + h, (live or pm.color) and rc.border or (grey | 0x60), 6, 0, 1)
   end
-  if selected then ig.DrawList_AddRect(dl, x, y, x + w, y + h, sel_col, 6, 0, 2) end
+  if selected then ig.DrawList_AddRect(dl, x - PERF_SEL_PAD, y - PERF_SEL_PAD, x + w + PERF_SEL_PAD, y + h + PERF_SEL_PAD, sel_col, 8, 0, 2) end
   local lh = ig.GetTextLineHeight(ctx)
   local tiny = c.cw == 1 and c.ch == 1
   local caption = (pm.caption and pm.caption ~= '') and pm.caption or (live and pm.pname or (pm.tr and 'Parameter missing' or 'No parameter'))
@@ -1170,7 +1171,7 @@ function perf_button(c, dl, x, y, w, h, ink, design, sel_col, selected)
   if hov then line = mix(line, WHITE, 0.45) end
   ig.DrawList_AddRectFilled(dl, x, y, x + w, y + h, fill, 6)
   ig.DrawList_AddRect(dl, x, y, x + w, y + h, line, 6, 0, 1)
-  if selected then ig.DrawList_AddRect(dl, x, y, x + w, y + h, sel_col, 6, 0, 2) end
+  if selected then ig.DrawList_AddRect(dl, x - PERF_SEL_PAD, y - PERF_SEL_PAD, x + w + PERF_SEL_PAD, y + h + PERF_SEL_PAD, sel_col, 8, 0, 2) end
   -- the label, and the value under it when asked for; the text is centered
   local caption = (pm.caption and pm.caption ~= '') and pm.caption or (live and pm.pname or (pm.tr and 'Parameter missing' or 'No parameter'))
   local lines = {}
@@ -1231,7 +1232,7 @@ function perf_label(c, dl, x, y, w, h, ink, design, sel_col, selected)
   elseif design then
     ig.DrawList_AddRect(dl, x, y, x + w, y + h, grey | 0x30, 4, 0, 1)
   end
-  if selected then ig.DrawList_AddRect(dl, x, y, x + w, y + h, sel_col, 4, 0, 2) end
+  if selected then ig.DrawList_AddRect(dl, x - PERF_SEL_PAD, y - PERF_SEL_PAD, x + w + PERF_SEL_PAD, y + h + PERF_SEL_PAD, sel_col, 6, 0, 2) end
   local pushed = perf_push_font(pm)
   local lh = ig.GetTextLineHeight(ctx)
   local col = pm.color and ((pm.color << 8) | 0xFF) or ink
@@ -1444,7 +1445,7 @@ function perf_valuebox(c, dl, x, y, w, h, ink, design, sel_col, selected)
   if hov then line = mix(line, WHITE, 0.45) end
   ig.DrawList_AddRectFilled(dl, x, y, x + w, y + h, live and rc.sec_bg or (grey | 0x20), 6)
   ig.DrawList_AddRect(dl, x, y, x + w, y + h, line, 6, 0, 1)
-  if selected then ig.DrawList_AddRect(dl, x, y, x + w, y + h, sel_col, 6, 0, 2) end
+  if selected then ig.DrawList_AddRect(dl, x - PERF_SEL_PAD, y - PERF_SEL_PAD, x + w + PERF_SEL_PAD, y + h + PERF_SEL_PAD, sel_col, 8, 0, 2) end
   local lh = ig.GetTextLineHeight(ctx)
   local caption = (pm.caption and pm.caption ~= '') and pm.caption or (live and pm.pname or (pm.tr and 'Parameter missing' or 'No parameter'))
   if cm.edit and live and not design then            -- typing a value
