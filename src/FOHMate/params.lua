@@ -1487,7 +1487,7 @@ function draw_param_row_settings(P, tr, fxi, first, row, k, o)
     row.upd_ = update
   end
   local function snap_list(vals) if not o.control then param_list_snap(tr, fxi, first.idx, vals) end end
-  if o.control and section_header('Direction and default', false) then
+  if o.control and section_header('Direction and default', false, true) then
     local rvi, vi = ig.Checkbox(ctx, 'Invert (turns the other way)', row.inv == true)
     if rvi then update({ inv = vi }) end
     -- the default value: where double-click puts the control, a mark on it. A box with the plug-in's number and,
@@ -1527,7 +1527,7 @@ function draw_param_row_settings(P, tr, fxi, first, row, k, o)
     end
     ig.Spacing(ctx)
   end
-  if not o.control and section_header('Direction and default', false) then
+  if not o.control and section_header('Direction and default', false, true) then
     local inv = row.inv == true
     local rv, v = ig.Checkbox(ctx, 'Invert (turns the other way)', inv)
     if rv then update( { inv = v }) end
@@ -1552,7 +1552,7 @@ function draw_param_row_settings(P, tr, fxi, first, row, k, o)
   end
   -- Limit values: Min / Max (the controls that turn, param_limit_ok) or a list (param_list_ok)
   local can_mm, can_list = param_limit_ok(k.kind), param_list_ok(k.kind)
-  if (can_mm or can_list) and section_header('Limit values', false) then
+  if (can_mm or can_list) and section_header('Limit values', false, true) then
     local g, ix = first.guid, first.idx
     -- a stepped encoder: the limits sit on its steps, and the range controls move a step at a time
     local stp = k.kind == 'steps' and k.steps and k.steps > 1 and k.steps or nil
@@ -1858,7 +1858,7 @@ function draw_param_row_settings(P, tr, fxi, first, row, k, o)
     ig.Spacing(ctx)
   end
   -- the value curve (curves.lua), for encoders and width / Q bands
-  if param_curve_ok(k.kind) and section_header('Curve', false) then
+  if param_curve_ok(k.kind) and section_header('Curve', false, true) then
     if row.lim == 'list' then
       ig.TextDisabled(ctx, 'Not with a list of values.')
     else
@@ -1887,6 +1887,7 @@ function draw_param_row_settings(P, tr, fxi, first, row, k, o)
     end
     ig.Spacing(ctx)
   end
+  section_close()
 end
 
 -- the right-hand section: pick and set up the control of the selected parameter(s)
@@ -1946,7 +1947,7 @@ function draw_param_control_panel(P, fxs, gm, targets)
     local r1 = { guid = first.guid, idx = first.idx, pname = first.name }
     local k = param_kind(tr, fxi, r1)
     ig.Spacing(ctx)
-    if section_header('Control', false) then
+    if section_header('Control', false, true) then
       for _, o in ipairs(PARAM_CONTROL_OPTS) do
         local on = #targets == 1 and ((o[1] == nil and not k.overridden) or (o[1] ~= nil and k.overridden and k.kind == o[1]))
         local label = o[2] .. ((o[1] == nil and #targets == 1) and (' (now: ' .. PARAM_KIND_LABEL[k.guess] .. ')') or '')
@@ -1968,6 +1969,7 @@ function draw_param_control_panel(P, fxs, gm, targets)
       ig.TextDisabled(ctx, 'Your choice is added to the training data.')
       ig.Spacing(ctx)
     end
+    section_close()
     if #targets ~= 1 then return end
 
     -- how this row behaves (saved with the project: only for a parameter that is in the Performance)
@@ -1980,8 +1982,8 @@ function draw_param_control_panel(P, fxs, gm, targets)
     end
 
     -- a preview of the control, and what REAPER says about the parameter
-    if section_header('Preview', false) then draw_param_preview(tr, fxi, first, row, k) end
-    if section_header('Details', false) then
+    if section_header('Preview', false, true) then draw_param_preview(tr, fxi, first, row, k) end
+    if section_header('Details', false, true) then
       local f = param_facts(tr, fxi, first.idx)
       local _, now = reaper.TrackFX_GetFormattedParamValue(tr, fxi, first.idx)
       ig.TextDisabled(ctx, ('Now: %s'):format(now or ''))
@@ -1990,6 +1992,7 @@ function draw_param_control_panel(P, fxs, gm, targets)
       ig.TextDisabled(ctx, ('Range: %s to %s, step %s'):format(tostring(f.min), tostring(f.max), tostring(f.step)))
       ig.TextDisabled(ctx, ('REAPER says toggle: %s'):format(f.toggle and 'yes' or 'no'))
     end
+    section_close()
   end
   if begin_child('insp_body', 0, 0, CTL_HOVER_PREV['insp'] and ig.WindowFlags_NoScrollWithMouse() or 0) then
     body()

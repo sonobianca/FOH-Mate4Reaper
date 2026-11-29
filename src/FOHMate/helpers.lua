@@ -274,10 +274,36 @@ end
 
 -- A section that folds, the way every one in FOH-Mate looks: its title bold and a little bigger
 -- than the text (SECT_FONT_SIZE). open: unfolded at first. Returns true while it is unfolded.
-function section_header(title, open)
+-- box: an inspector's subsection: while unfolded, what is under the title is lightly indented, tinted a little and
+-- framed by a very slim outline. The box ends at the next section_header or at section_close().
+SECT_BODY = nil
+function section_close()
+  local b = SECT_BODY
+  if not b then return end
+  SECT_BODY = nil
+  ig.Unindent(ctx, b.ind)
+  local _, y2 = ig.GetCursorScreenPos(ctx)
+  y2 = y2 - 2
+  if y2 > b.y then
+    local dl = ig.GetWindowDrawList(ctx)
+    local dark = not S.daylight
+    ig.DrawList_AddRectFilled(dl, b.x, b.y, b.x + b.w, y2, dark and 0xFFFFFF0A or 0x00000009, 4)
+    ig.DrawList_AddRect(dl, b.x + 0.5, b.y + 0.5, b.x + b.w - 0.5, y2 - 0.5, dark and 0xFFFFFF26 or 0x00000030, 4, 0, 1)
+  end
+end
+
+function section_header(title, open, box)
+  section_close()
   local pushed = push_bold(sect_font, SECT_FONT_SIZE)
   local shown = ig.CollapsingHeader(ctx, title, nil, open and ig.TreeNodeFlags_DefaultOpen() or 0)
   if pushed then ig.PopFont(ctx) end
+  if shown and box then
+    local x, y = ig.GetCursorScreenPos(ctx)
+    local ind = 8
+    SECT_BODY = { x = x, y = y + 1, w = (ig.GetContentRegionAvail(ctx)), ind = ind }
+    ig.Spacing(ctx)
+    ig.Indent(ctx, ind)
+  end
   return shown
 end
 

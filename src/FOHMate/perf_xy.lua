@@ -330,8 +330,9 @@ end
 function perf_xy_options(c, multi)
   local pm = c.params
   if not multi then
-    if section_header('X axis (horizontal)', true) then perf_xy_axis_options(c, 'x') end
-    if section_header('Y axis (vertical)', true) then perf_xy_axis_options(c, 'y') end
+    if section_header('X axis (horizontal)', true, true) then perf_xy_axis_options(c, 'x') end
+    if section_header('Y axis (vertical)', true, true) then perf_xy_axis_options(c, 'y') end
+    section_close()
     ig.Separator(ctx)
   end
   local rv, v = ig.Checkbox(ctx, 'Show the names along the axes', pm.show_name == true)
