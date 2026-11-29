@@ -195,6 +195,9 @@ function perf_new_params(label, kind)
     pm.end1, pm.end2, pm.pattern, pm.thick = 'none', 'none', 'solid', 3
   elseif kind == 'frame' then   -- a frame: no title; when it has one, it is at the top, outside, left, no box
     pm.title, pm.title_bottom, pm.title_ha, pm.title_box, pm.title_in = '', false, 0, false, false
+  elseif kind == 'xy' then      -- an XY pad: two axes (X is the control's own parameter, Y is pm.y), names shown, values not
+    pm.show_value, pm.marks, pm.grid, pm.cen, pm.ret = false, false, false, false, false
+    pm.y = { cen = false, ret = false }
   elseif kind == 'valuebox' then   -- a value box: read only (double-click to type a value when it is editable)
     pm.editable = false
   end
@@ -205,12 +208,19 @@ function perf_new_params(label, kind)
 end
 
 -- what only some kinds of control keep, as k=v pairs (values: s text, n number, b yes / no)
-PERF_EXTRA = { label = { 'text', 'multi', 'ha', 'va', 'size', 'font' }, frame = { 'title', 'title_bottom', 'title_ha', 'title_box', 'title_in', 'col', 'tcol', 'bg' }, valuebox = { 'editable' }, line = { 'end1', 'end2', 'pattern', 'thick', 'col' } }
+PERF_EXTRA = { label = { 'text', 'multi', 'ha', 'va', 'size', 'font' }, frame = { 'title', 'title_bottom', 'title_ha', 'title_box', 'title_in', 'col', 'tcol', 'bg' }, valuebox = { 'editable' }, xy = { 'cen', 'ret', 'marks', 'grid', 'ycap', 'ycen', 'yret', 'ytr', 'yfx', 'yidx', 'ypname', 'ykind', 'yrow' }, line = { 'end1', 'end2', 'pattern', 'thick', 'col' } }
 function perf_xesc(t) return ((t or ''):gsub('[%%,;=\n\r]', function(ch) return ('%%%02X'):format(ch:byte()) end)) end
 function perf_extra_encode(c)
   local keys, out = PERF_EXTRA[c.type], {}
+  local src = c.params
+  if c.type == 'xy' then              -- the Y axis (pm.y) is kept under names of its own
+    local y = c.params.y or {}
+    src = setmetatable({ ycap = y.caption, ycen = y.cen, yret = y.ret, ytr = y.tr, yfx = y.fx, yidx = y.idx, ypname = y.pname,
+                         ykind = y.kind, yrow = (y.tr and y.row) and param_row_encode(perf_row(perf_axis(c, 'y'))) or nil },
+                       { __index = c.params })
+  end
   for _, k in ipairs(keys or {}) do
-    local v = c.params[k]
+    local v = src[k]
     if v ~= nil then
       local tv = type(v) == 'boolean' and ('b' .. (v and '1' or '0')) or type(v) == 'number' and ('n' .. v) or ('s' .. perf_xesc(tostring(v)))
       out[#out + 1] = k .. '=' .. tv
@@ -222,6 +232,17 @@ function perf_extra_decode(c, str)
   for k, tv in (str or ''):gmatch('([%w_]+)=([^;]*)') do
     local t, v = tv:sub(1, 1), tv:sub(2)
     if t == 'b' then c.params[k] = (v == '1') elseif t == 'n' then c.params[k] = tonumber(v) else c.params[k] = perf_unesc(v) end
+  end
+  if c.type == 'xy' then              -- the Y axis: back into pm.y
+    local pm = c.params
+    local y = pm.y or {}
+    if pm.ytr and pm.ytr ~= '' and pm.yfx and pm.yidx then y.tr, y.fx, y.idx, y.pname = pm.ytr, pm.yfx, pm.yidx, pm.ypname end
+    if pm.ykind and pm.ykind ~= '' and PERF_FORCE_OK[pm.ykind] then y.kind = pm.ykind end
+    if y.tr and pm.yrow and pm.yrow ~= '' then y.row = param_row_decode(pm.yrow) end
+    if pm.ycap and pm.ycap ~= '' then y.caption = pm.ycap end
+    y.cen, y.ret = pm.ycen == true, pm.yret == true
+    pm.y = y
+    pm.ytr, pm.yfx, pm.yidx, pm.ypname, pm.ykind, pm.yrow, pm.ycap, pm.ycen, pm.yret = nil, nil, nil, nil, nil, nil, nil, nil, nil
   end
 end
 
@@ -708,6 +729,21 @@ end
 function perf_find(id)
   if not id then return nil end
   for _, c in ipairs(PERF_CTLS) do if c.id == id then return c end end
+  local pid, a = id:match('^(.-):([xy])$')            -- one axis of an XY pad ("c7:x"): it acts like a control of its own
+  if pid then
+    for _, c in ipairs(PERF_CTLS) do if c.id == pid then return perf_axis(c, a) end end
+  end
+end
+
+-- One axis of an XY pad, as a control-like thing ({ id, type = 'axis', params }) so the parameter picker, the link text
+-- and the row settings (limits, curve, default) work on it as on any control. X is the pad's own params, Y is pm.y.
+function perf_axis(c, a)
+  if not c.axes then c.axes = {} end
+  local ax = c.axes[a]
+  local pm = (a == 'x') and c.params or c.params.y
+  if not pm then c.params.y = { cen = false, ret = false }; pm = c.params.y end
+  if not ax or ax.params ~= pm then ax = { id = c.id .. ':' .. a, type = 'axis', params = pm, parent = c, page = c.page }; c.axes[a] = ax end
+  return ax
 end
 
 -- is it shown: on the page being shown, and on the grid (it may have got smaller)

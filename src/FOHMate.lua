@@ -23,7 +23,7 @@
 
 local _ENV = setmetatable({}, { __index = _G })
 
-VERSION         = '0.15.76'   -- major.minor.revision, shown in the window's title bar
+VERSION         = '0.15.77'   -- major.minor.revision, shown in the window's title bar
 PREFIX          = 'RACK:'   -- track name prefix (case-insensitive); not editable at run time
 GLOW_M          = 6         -- room left around the racks for the selection glow
 NAME_FONT_SIZE  = 16        -- rack name font (bold)
@@ -90,7 +90,7 @@ math.randomseed(math.floor(reaper.time_precise() * 1000))
 MODULES = {
   'settings', 'context', 'jsfx', 'state', 'helpers', 'modes', 'colors', 'chain', 'tracks',
   'sidechain', 'stereo', 'latency', 'fx_list', 'scan', 'fx_list_ui', 'add_fx_menu', 'setup',
-  'widgets', 'controls', 'range_bar', 'limit_map', 'sidechain_ui', 'curves', 'curve_graph', 'param_tree', 'params', 'racks', 'perf_panel', 'perf_inspector', 'top_bar', 'window'
+  'widgets', 'controls', 'range_bar', 'limit_map', 'sidechain_ui', 'curves', 'curve_graph', 'param_tree', 'params', 'racks', 'perf_panel', 'perf_inspector', 'perf_xy', 'top_bar', 'window'
 }
 
 MODULE_DIR = (debug.getinfo(1, 'S').source:match('^@?(.*[/\\])') or '') .. 'FOHMate/'

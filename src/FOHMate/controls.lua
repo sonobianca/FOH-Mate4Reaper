@@ -340,7 +340,7 @@ function draw_slider(id, sl, norm, o)
     end
     ds.sv, ds.st = v, now
   end
-  local gt = odd(7 * s)                                -- the track's thickness (odd: centered on its line)
+  local gt = odd((o.slim and 5 or 7) * s)             -- the track's thickness (odd: centered on its line); slim: a thinner one
   local gh = gt / 2
   local lw = odd(1.5 * s)                              -- a thin line (brackets)
   -- A thin halo, a dark line and a light one side by side, around the track and the handle, so they show on any
@@ -423,6 +423,7 @@ function draw_slider(id, sl, norm, o)
   end
   local hw, hl = odd(6 * s), odd(15 * s)                -- the handle: along the track, across it (odd, so centered)
   local function thumb(t)
+    if o.slim then return end                           -- (a slim track, beside an XY pad: no handle, the pad has it)
     local d = rnd(len * t)
     local a1, a2, c1, c2 = d - hw / 2, d + hw / 2, -hl / 2, hl / 2
     halo(2 * s, box(a1, a2, c1, c2))
@@ -446,7 +447,7 @@ function draw_slider(id, sl, norm, o)
     fill(0, v)
     thumb(hp)
   end
-  if o.dot and cpos then
+  if (o.dot and cpos) or o.slim then
     local function dot(t)
       local px, py = P(t, gh)
       if S.daylight then
