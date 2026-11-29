@@ -1487,7 +1487,7 @@ function draw_param_row_settings(P, tr, fxi, first, row, k, o)
     row.upd_ = update
   end
   local function snap_list(vals) if not o.control then param_list_snap(tr, fxi, first.idx, vals) end end
-  if o.control and section_header('Direction and default', false, true) then
+  if o.control and section_header('Direction and default', false, true, o.level) then
     local rvi, vi = ig.Checkbox(ctx, 'Invert (turns the other way)', row.inv == true)
     if rvi then update({ inv = vi }) end
     -- the default value: where double-click puts the control, a mark on it. A box with the plug-in's number and,
@@ -1527,7 +1527,7 @@ function draw_param_row_settings(P, tr, fxi, first, row, k, o)
     end
     ig.Spacing(ctx)
   end
-  if not o.control and section_header('Direction and default', false, true) then
+  if not o.control and section_header('Direction and default', false, true, o.level) then
     local inv = row.inv == true
     local rv, v = ig.Checkbox(ctx, 'Invert (turns the other way)', inv)
     if rv then update( { inv = v }) end
@@ -1552,7 +1552,7 @@ function draw_param_row_settings(P, tr, fxi, first, row, k, o)
   end
   -- Limit values: Min / Max (the controls that turn, param_limit_ok) or a list (param_list_ok)
   local can_mm, can_list = param_limit_ok(k.kind), param_list_ok(k.kind)
-  if (can_mm or can_list) and section_header('Limit values', false, true) then
+  if (can_mm or can_list) and section_header('Limit values', false, true, o.level) then
     local g, ix = first.guid, first.idx
     -- a stepped encoder: the limits sit on its steps, and the range controls move a step at a time
     local stp = k.kind == 'steps' and k.steps and k.steps > 1 and k.steps or nil
@@ -1858,7 +1858,7 @@ function draw_param_row_settings(P, tr, fxi, first, row, k, o)
     ig.Spacing(ctx)
   end
   -- the value curve (curves.lua), for encoders and width / Q bands
-  if param_curve_ok(k.kind) and section_header('Curve', false, true) then
+  if param_curve_ok(k.kind) and section_header('Curve', false, true, o.level) then
     if row.lim == 'list' then
       ig.TextDisabled(ctx, 'Not with a list of values.')
     else
@@ -1887,7 +1887,7 @@ function draw_param_row_settings(P, tr, fxi, first, row, k, o)
     end
     ig.Spacing(ctx)
   end
-  section_close()
+  section_close(o.level)
 end
 
 -- the right-hand section: pick and set up the control of the selected parameter(s)

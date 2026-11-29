@@ -1693,7 +1693,7 @@ function draw_settings()
           if q ~= '' or S.settings_focus == group then
             ig.SetNextItemOpen(ctx, true, ig.Cond_Always())
           end
-          group_open = section_header(group, group == 'Colors')
+          group_open = section_header(group, group == 'Colors', true)
           if S.settings_focus == group then
             ig.SetScrollHereY(ctx, 0)
             S.settings_focus = nil
@@ -1771,6 +1771,7 @@ function draw_settings()
         if e.tip and ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, e.tip) end
       end
     end
+    section_close()
     ig.Separator(ctx)
     ig.TextDisabled(ctx, (IS_MAC and 'Cmd' or 'Ctrl') .. '+click a slider to type a value.')
     if ig.Button(ctx, 'Reset to defaults', 150, 0) then

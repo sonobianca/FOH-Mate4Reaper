@@ -2069,7 +2069,7 @@ function draw_perf_lib()
     local ts = math.max(36, math.floor(ig.GetTextLineHeight(ctx) * 2.4))      -- the thumbnails
     ig.TextDisabled(ctx, 'Drag a control onto the panel')
     for _, g in ipairs(CTL_LIB) do
-      if section_header(g.group, true) then
+      if section_header(g.group, true, true) then
         for _, it in ipairs(g.items) do
           local x, y = ig.GetCursorScreenPos(ctx)
           local rw = ig.GetContentRegionAvail(ctx)
@@ -2092,6 +2092,7 @@ function draw_perf_lib()
         end
       end
     end
+    section_close()
     ig.End(ctx)
   end
   if not open then perf_set_design(false) end

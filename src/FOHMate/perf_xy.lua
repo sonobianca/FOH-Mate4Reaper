@@ -311,7 +311,7 @@ function perf_xy_axis_options(c, a)
       ig.TextColored(ctx, 0xFFB040FF, 'This parameter is not a continuous one (a list, an on / off or a stepped one): it can not be on the pad.')
     else
       draw_param_row_settings(a == 'x' and CINSP_PX or CINSP_PY, tr, fxi, { guid = pm.fx, idx = pm.idx, name = pm.pname }, row, k,
-                              { update = pm.upd, find = function() return pm.row end, control = true })
+                              { update = pm.upd, find = function() return pm.row end, control = true, level = 2 })
       -- what a default value does on the pad
       if row.def ~= nil then
         local rv, v = ig.Checkbox(ctx, 'Center the default on the pad (stretches each half)', pm.cen == true)

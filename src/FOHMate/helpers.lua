@@ -274,33 +274,47 @@ end
 
 -- A section that folds, the way every one in FOH-Mate looks: its title bold and a little bigger
 -- than the text (SECT_FONT_SIZE). open: unfolded at first. Returns true while it is unfolded.
--- box: an inspector's subsection: while unfolded, what is under the title is lightly indented, tinted a little and
--- framed by a very slim outline. The box ends at the next section_header or at section_close().
-SECT_BODY = nil
-function section_close()
-  local b = SECT_BODY
-  if not b then return end
-  SECT_BODY = nil
-  ig.Unindent(ctx, b.ind)
-  local _, y2 = ig.GetCursorScreenPos(ctx)
-  y2 = y2 - 2
-  if y2 > b.y then
-    local dl = ig.GetWindowDrawList(ctx)
-    local dark = not S.daylight
-    ig.DrawList_AddRectFilled(dl, b.x, b.y, b.x + b.w, y2, dark and 0xFFFFFF0A or 0x00000009, 4)
-    ig.DrawList_AddRect(dl, b.x + 0.5, b.y + 0.5, b.x + b.w - 0.5, y2 - 0.5, dark and 0xFFFFFF26 or 0x00000030, 4, 0, 1)
+-- box: while unfolded, what is under the title is lightly indented, tinted a little and framed by a very slim outline
+-- (inspectors, Settings...). level: 1 for a section on its own, 2 for one inside another one's box (its title is
+-- then indented and shifted in color too); a section closes every box of its own level or deeper, so sections
+-- of one level are side by side. A box ends at the next section_header or at section_close(level) (closes that
+-- level and the deeper ones; none given: all).
+SECT_STACK = {}
+function section_close(level)
+  while #SECT_STACK > 0 and SECT_STACK[#SECT_STACK].level >= (level or 1) do
+    local b = table.remove(SECT_STACK)
+    ig.Unindent(ctx, b.ind)
+    local _, y2 = ig.GetCursorScreenPos(ctx)
+    y2 = y2 - 2
+    if y2 > b.y then
+      local dl = ig.GetWindowDrawList(ctx)
+      local dark = not S.daylight
+      ig.DrawList_AddRectFilled(dl, b.x, b.y, b.x + b.w, y2, dark and 0xFFFFFF0E or 0x0000000B, 4)
+      ig.DrawList_AddRect(dl, b.x + 0.5, b.y + 0.5, b.x + b.w - 0.5, y2 - 0.5, dark and 0xFFFFFF2A or 0x00000034, 4, 0, 1)
+    end
   end
 end
 
-function section_header(title, open, box)
-  section_close()
+function section_header(title, open, box, level)
+  level = level or 1
+  section_close(level)
   local pushed = push_bold(sect_font, SECT_FONT_SIZE)
+  local shifted = 0
+  if level > 1 then                          -- inside another box: the title's color is shifted too
+    local target = S.daylight and BLACK or WHITE
+    for _, id in ipairs({ ig.Col_Header(), ig.Col_HeaderHovered(), ig.Col_HeaderActive() }) do
+      local c = ig.GetStyleColor(ctx, id)
+      ig.PushStyleColor(ctx, id, (mix(c, target, 0.14) & 0xFFFFFF00) | (c & 0xFF))
+      shifted = shifted + 1
+    end
+  end
   local shown = ig.CollapsingHeader(ctx, title, nil, open and ig.TreeNodeFlags_DefaultOpen() or 0)
+  if shifted > 0 then ig.PopStyleColor(ctx, shifted) end
   if pushed then ig.PopFont(ctx) end
   if shown and box then
     local x, y = ig.GetCursorScreenPos(ctx)
     local ind = 8
-    SECT_BODY = { x = x, y = y + 1, w = (ig.GetContentRegionAvail(ctx)), ind = ind }
+    SECT_STACK[#SECT_STACK + 1] = { x = x, y = y + 1, w = (ig.GetContentRegionAvail(ctx)) - (level > 1 and 3 or 0), ind = ind, level = level }
     ig.Spacing(ctx)
     ig.Indent(ctx, ind)
   end
