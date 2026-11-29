@@ -177,7 +177,7 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
       if Y.live then perf_xy_apply(Y, perf_xy_unwarp(Y, st.uy)) end
       st.moved = true
     end
-    if ig.IsItemDeactivated(ctx) and not has_mod('ctrl') then      -- let go: an axis that goes back to its default does (not while Ctrl is held)
+    if ig.IsItemDeactivated(ctx) and not has_mod('alt') then       -- let go: an axis that goes back to its default does (not while Alt / Option is held)
       if X.live and X.pm.ret and X.def_pos then perf_xy_apply(X, X.def_pos) end
       if Y.live and Y.pm.ret and Y.def_pos then perf_xy_apply(Y, Y.def_pos) end
     end

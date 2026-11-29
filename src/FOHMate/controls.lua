@@ -358,13 +358,13 @@ function draw_slider(id, sl, norm, o)
     return math.floor(x1 + 0.5), math.floor(y1 + 0.5), math.floor(x2 + 0.5), math.floor(y2 + 0.5)
   end
   -- the track, its round ends a half thickness beyond the minimum and the maximum
-  RR(-gh, len + gh, -gh, gh, o.body, gh)
+  RR(-gh, len + gh, -gh, gh, o.slim and ((o.col & 0xFFFFFF00) | 0xA0) or o.body, gh)
   -- the track's outline, in the control's color, lightens when pointed at: the encoder's ring does the same
-  do
+  if not o.slim then      -- (a slim track beside a pad: just a thin line, no outline, no halo)
     local ox1, oy1, ox2, oy2 = box(-gh, len + gh, -gh, gh)
     ig.DrawList_AddRect(dl, ox1, oy1, ox2, oy2, hover and mix(o.col, WHITE, 0.3) or o.col, gh, 0, lw)
+    halo(gh, box(-gh, len + gh, -gh, gh))
   end
-  halo(gh, box(-gh, len + gh, -gh, gh))
   -- a width band's half length as a position, from the middle
   local function bhalf(x) return 0.5 * (o.narrow and 1 - x or x) end
   local function bracket(a, b)                         -- a limit: out from the track, along it, and back
@@ -377,7 +377,7 @@ function draw_slider(id, sl, norm, o)
     ig.DrawList_PathLineTo(dl, bx2, by2); ig.DrawList_PathLineTo(dl, ax2, ay2)
     ig.DrawList_PathStroke(dl, T.link, 0, o.slim and 0.75 or lw)
   end
-  if o.range then
+  if o.range and not o.slim then      -- (no limit brackets on a slim track)
     for _, p in ipairs(o.range.parts or { { o.range[1], o.range[2] } }) do
       if o.style == 'band' then
         local h1, h2 = bhalf(p[1]), bhalf(p[2])
