@@ -358,15 +358,12 @@ function perf_xy_axis_options(c, a)
   ig.PushID(ctx, 'xyax' .. a)
   local txt, tr, fxi
   if pm.tr then txt, tr, fxi = perf_link_text(pm) end
-  if txt then
-    ig.TextWrapped(ctx, txt)
-    local _, v = reaper.TrackFX_GetFormattedParamValue(tr, fxi, pm.idx)
-    ig.TextDisabled(ctx, ('Value now: %s'):format(v or ''))
-  elseif pm.tr then
+  if pm.tr and not txt then
     ig.TextColored(ctx, 0xFF6060FF, ('%s: not there any more (the FX or the rack was removed or changed).'):format(pm.pname or ''))
-  else
+  elseif not pm.tr then
     ig.TextDisabled(ctx, 'No parameter linked yet (use its button above).')
   end
+  frame_begin('Name and control')
   ig.AlignTextToFramePadding(ctx)
   ig.Text(ctx, 'Name')
   ig.SameLine(ctx)
@@ -386,6 +383,9 @@ function perf_xy_axis_options(c, a)
       end
       ig.EndCombo(ctx)
     end
+  end
+  frame_end()
+  if txt then
     local row = perf_row(ax)
     local k = param_kind(tr, fxi, row)
     if not (k.kind == 'knob' or k.kind == 'band' or k.kind == 'qband' or k.kind == 'pan') then
@@ -395,6 +395,10 @@ function perf_xy_axis_options(c, a)
       -- curve are sections of this axis
       draw_param_row_settings(a == 'x' and CINSP_PX or CINSP_PY, tr, fxi, { guid = pm.fx, idx = pm.idx, name = pm.pname }, row, k,
                               { update = pm.upd, find = function() return pm.row end, control = true, level = 2, flat = true,
+                                before_default = function()
+                                  local _, v = reaper.TrackFX_GetFormattedParamValue(tr, fxi, pm.idx)
+                                  ig.TextDisabled(ctx, ('Value now: %s'):format(v or ''))
+                                end,
                                 after_default = function()
                                   if row.def ~= nil then
                                     local rv, v = ig.Checkbox(ctx, 'Center the default on the pad (stretches each half)', pm.cen == true)

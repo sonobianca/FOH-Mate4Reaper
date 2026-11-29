@@ -1488,9 +1488,10 @@ function draw_param_row_settings(P, tr, fxi, first, row, k, o)
     row.upd_ = update
   end
   local function snap_list(vals) if not o.control then param_list_snap(tr, fxi, first.idx, vals) end end
-  -- o.flat: the invert, default and its options are not in a section of their own (an XY pad's axis); o.after_default():
-  -- what goes under the default value
+  -- o.flat: the invert, default and its options are not in a section of their own but in a framed group (an XY pad's axis);
+  -- o.before_default(): what goes just above the default value box; o.after_default(): what goes under it
   if o.control and (o.flat or section_header('Direction and default', false, true, o.level)) then
+    if o.flat then frame_begin('Direction and default') end
     local rvi, vi = ig.Checkbox(ctx, 'Invert (turns the other way)', row.inv == true)
     if rvi then update({ inv = vi }) end
     -- the default value: where double-click puts the control, a mark on it. A box with the plug-in's number and,
@@ -1501,6 +1502,7 @@ function draw_param_row_settings(P, tr, fxi, first, row, k, o)
     local num, unit, isnum = '', '', true
     if has_def then num, unit, isnum = param_text_split(param_text_at(tr, fxi, ix, row.def))
     else unit = select(2, param_text_split(param_text_at(tr, fxi, ix, cur))) end
+    if o.before_default then o.before_default() end
     ig.AlignTextToFramePadding(ctx)
     ig.Text(ctx, 'Default value')
     ig.SameLine(ctx)
@@ -1529,7 +1531,7 @@ function draw_param_row_settings(P, tr, fxi, first, row, k, o)
       if ig.Button(ctx, 'No default') then update({ def = false }) end
     end
     if o.after_default then o.after_default() end
-    ig.Spacing(ctx)
+    if o.flat then frame_end() else ig.Spacing(ctx) end
   end
   if not o.control and section_header('Direction and default', false, true, o.level) then
     local inv = row.inv == true

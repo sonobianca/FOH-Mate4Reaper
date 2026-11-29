@@ -321,6 +321,29 @@ function section_header(title, open, box, level)
   return shown
 end
 
+-- A framed group of related items: frame_begin(title) ... frame_end(). A small grey title, the items lightly indented, a
+-- very slim outline around them (the same look as the boxes of the folding sections).
+FRAME_STK = {}
+function frame_begin(title)
+  local x, y = ig.GetCursorScreenPos(ctx)
+  FRAME_STK[#FRAME_STK + 1] = { x = x, y = y, w = (ig.GetContentRegionAvail(ctx)) }
+  if title then ig.TextDisabled(ctx, title) end
+  ig.BeginGroup(ctx)
+  ig.Indent(ctx, 6)
+end
+
+function frame_end()
+  local b = table.remove(FRAME_STK)
+  if not b then return end
+  ig.Unindent(ctx, 6)
+  ig.EndGroup(ctx)
+  local _, y2 = ig.GetItemRectMax(ctx)
+  local dl = ig.GetWindowDrawList(ctx)
+  local dark = not S.daylight
+  ig.DrawList_AddRect(dl, b.x + 0.5, b.y - 1.5, b.x + b.w - 0.5, y2 + 2.5, dark and 0xFFFFFF26 or 0x00000030, 4, 0, 1)
+  ig.Dummy(ctx, 0, 3)
+end
+
 -- id: only for popups that are not critical. The box then has a "Don't show this
 -- again" checkbox; once hidden, the popup is answered "yes" without showing.
 -- alt: a second answer, { label = ..., fn = ... }, as a button between the first one and Cancel.
