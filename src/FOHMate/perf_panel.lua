@@ -153,6 +153,9 @@ function perf_row(c)
   if not pm.upd then      -- how the settings are changed (a field set to false is cleared), and saved
     pm.upd = function(ch)
       for k, v in pairs(ch) do pm.row[k] = (v ~= false) and v or nil end
+      -- (the row is changed in place, so what it worked out from its limits is forgotten at once: the control
+      -- then follows a range being dragged in the inspector, as a quick access row does)
+      pm.row.map_, pm.row.segs_, pm.row.lsegs_, pm.row.onsteps_ = nil, nil, nil, nil
       perf_save('Change a control')
     end
   end
