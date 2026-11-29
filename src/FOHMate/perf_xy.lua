@@ -131,10 +131,10 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local clp, basep, rcp = colors(X.live and X or Y, X.live and Y or X)     -- the pad: the first axis that is there
   local lh = ig.GetTextLineHeight(ctx)
   local s = clamp(math.min(w, h) / 150, 0.5, 1.1)
-  -- the tracks are attached to the pad (a strip along its left side and one along its bottom, a border between): the
-  -- track's line c0 from the pad, its marks and limits on the far side
-  local c0 = 5 * s
-  local tw = math.floor(c0 + 11 * s)
+  -- just the tracks beside the pad, no frame around them: the track's line c0 from the pad, its marks and limits on
+  -- the far side (the pad takes all the rest)
+  local c0 = 4 * s
+  local tw = math.floor(c0 + 9 * s)
   local side = math.floor(math.min(w - tw, h - tw))
   if selected then ig.DrawList_AddRect(dl, x, y, x + w, y + h, sel_col, 6, 0, 2) end
   if side < 24 then
@@ -187,18 +187,8 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
     end
   end
 
-  -- the strips of the tracks, then the pad (rounded only where they are free)
-  local function rf(n) return ig[n] and ig[n]() or nil end
-  local rl, rb, rtr = rf('DrawFlags_RoundCornersLeft'), rf('DrawFlags_RoundCornersBottom'), rf('DrawFlags_RoundCornersTopRight')
-  local function strip(x1, y1, x2, y2, cl2, flags)
-    local rd = flags and 4 or 0
-    ig.DrawList_AddRectFilled(dl, x1, y1, x2, y2, cl2.body, rd, flags or 0)
-    ig.DrawList_AddRect(dl, x1 + 0.5, y1 + 0.5, x2 - 0.5, y2 - 0.5, cl2.col, rd, flags or 0, 1)
-  end
-  strip(bx, py, px, py + side, cly, rl)
-  strip(px, py + side, px + side, py + side + tw, clx, rb)
   -- the pad
-  ig.DrawList_AddRectFilled(dl, px, py, px + side, py + side, clp.body, rtr and 4 or 0, rtr or 0)
+  ig.DrawList_AddRectFilled(dl, px, py, px + side, py + side, clp.body, 4)
   local gcol = grey | 0x24
   local function vline(u, col) local lx = math.floor(px + u * side) + 0.5; ig.DrawList_AddLine(dl, lx, py + 1, lx, py + side - 1, col, 1) end
   local function hline(u, col) local ly = math.floor(py + (1 - u) * side) + 0.5; ig.DrawList_AddLine(dl, px + 1, ly, px + side - 1, ly, col, 1) end
@@ -220,7 +210,7 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
       line(u, grey | (A.cen and 0x40 or 0x38))
     end
   end
-  ig.DrawList_AddRect(dl, px + 0.5, py + 0.5, px + side - 0.5, py + side - 0.5, hov and mix(clp.col, WHITE, 0.3) or clp.col, rtr and 4 or 0, rtr or 0, 1)
+  ig.DrawList_AddRect(dl, px + 0.5, py + 0.5, px + side - 0.5, py + side - 0.5, hov and mix(clp.col, WHITE, 0.3) or clp.col, 4, 0, 1)
   -- the names, inside the pad (X bottom right, Y top left), under the handle
   if pm.show_name then
     local function label(A)

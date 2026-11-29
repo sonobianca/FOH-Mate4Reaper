@@ -368,7 +368,7 @@ function draw_slider(id, sl, norm, o)
   -- a width band's half length as a position, from the middle
   local function bhalf(x) return 0.5 * (o.narrow and 1 - x or x) end
   local function bracket(a, b)                         -- a limit: out from the track, along it, and back
-    local ro = gh + 9 * s
+    local ro = gh + (o.slim and 5 or 9) * s              -- (a slim track: shorter brackets)
     local ax1, ay1 = P(a, sg * (gh + 2 * s))
     local bx1, by1 = P(a, sg * ro)
     local bx2, by2 = P(b, sg * ro)
@@ -377,7 +377,7 @@ function draw_slider(id, sl, norm, o)
     ig.DrawList_PathLineTo(dl, bx2, by2); ig.DrawList_PathLineTo(dl, ax2, ay2)
     ig.DrawList_PathStroke(dl, T.link, 0, o.slim and 0.75 or lw)
   end
-  if o.range and not o.slim then      -- (no limit brackets on a slim track)
+  if o.range then
     for _, p in ipairs(o.range.parts or { { o.range[1], o.range[2] } }) do
       if o.style == 'band' then
         local h1, h2 = bhalf(p[1]), bhalf(p[2])

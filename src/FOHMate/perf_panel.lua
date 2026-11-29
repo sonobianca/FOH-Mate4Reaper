@@ -1759,7 +1759,18 @@ function draw_perf_panel(w, h, M)
           end
         end
       else
-        if ig.IsItemClicked(ctx, 1) then ig.OpenPopup(ctx, 'perf_menu') end
+        if ig.IsItemClicked(ctx, 1) then
+          local id
+          if alt then                                  -- (Alt / Option held in design mode: a control still has its menu)
+            local mx, my = ig.GetMousePos(ctx)
+            id = perf_hit(g, mx, my)
+          end
+          if id then
+            if not PERF_SELSET[id] then PERF_SEL, PERF_MULTI = id, { [id] = true } end
+            PERF_MENU_ID = id
+            ig.OpenPopup(ctx, 'perf_ctl_menu')
+          else ig.OpenPopup(ctx, 'perf_menu') end
+        end
         hint_hovered('Right-click: the panel menu')
       end
 
