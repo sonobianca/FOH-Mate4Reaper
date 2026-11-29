@@ -1851,6 +1851,13 @@ function draw_perf_panel(w, h, M)
           if ig.MenuItem(ctx, 'Make both current values the defaults', nil, false, lx and ly) then
             perf_xy_set_default(c, 'x'); perf_xy_set_default(c, 'y')
           end
+          for _, ax in ipairs({ 'x', 'y' }) do
+            local p = perf_axis(c, ax).params
+            local on = p.tr and perf_track(p.tr) and p.row and p.row.def ~= nil
+            if ig.MenuItem(ctx, ('Center the %s default on the pad'):format(ax:upper()), nil, p.cen == true, on and true or false) then
+              perf_xy_toggle_center(c, ax)
+            end
+          end
           ig.Separator(ctx)
         end
         local nsel = 0

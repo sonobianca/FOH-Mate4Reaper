@@ -130,24 +130,24 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local cly = colors(Y, X)
   local clp, basep, rcp = colors(X.live and X or Y, X.live and Y or X)     -- the pad: the first axis that is there
   local lh = ig.GetTextLineHeight(ctx)
-  local nameW = pm.show_name and math.floor(lh + 8) or 0
-  local nameH = pm.show_name and math.floor(lh + 4) or 0
   local s = clamp(math.min(w, h) / 150, 0.5, 1.1)
-  local tw = math.floor(22 * s)                            -- (a track and its marks: close to the pad)
-  local gap = 1
-  local side = math.floor(math.min(w - nameW - tw - gap, h - nameH - tw - gap))
+  -- the tracks are attached to the pad (a strip along its left side and one along its bottom, a border between): the
+  -- track's line c0 from the pad, its marks and limits on the far side
+  local c0 = 5 * s
+  local tw = math.floor(c0 + 11 * s)
+  local side = math.floor(math.min(w - tw, h - tw))
   if selected then ig.DrawList_AddRect(dl, x, y, x + w, y + h, sel_col, 6, 0, 2) end
   if side < 24 then
     ig.DrawList_AddText(dl, x + 4, y + 4, (grey | 0x90), 'Too small')
     return
   end
-  -- the block (names, tracks and pad), centered in the area
-  local bw, bh = nameW + tw + gap + side, side + gap + tw + nameH
+  -- the block (tracks and pad), centered in the area
+  local bw, bh = tw + side, side + tw
   local bx, by = math.floor(x + (w - bw) / 2), math.floor(y + (h - bh) / 2)
-  local px, py = bx + nameW + tw + gap, by
+  local px, py = bx + tw, by
   local lead = 8 * s                                       -- (a slider's track starts this far inside its rectangle: its length is then the pad's side)
-  local ytr = { x = bx + nameW, y = py - lead, w = tw, h = side + 2 * lead + 0.01 }
-  local xtr = { x = px - lead, y = py + side + gap, w = side + 2 * lead + 0.01, h = tw }
+  local ytr = { x = px - 2 * c0, y = py - lead, w = 2 * c0, h = side + 2 * lead + 0.01 }
+  local xtr = { x = px - lead, y = py + side, w = side + 2 * lead + 0.01, h = 2 * c0 }
 
   -- the pointer on the pad
   local hov = false
@@ -177,7 +177,7 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
       if Y.live then perf_xy_apply(Y, perf_xy_unwarp(Y, st.uy)) end
       st.moved = true
     end
-    if ig.IsItemDeactivated(ctx) then                              -- let go: an axis that goes back to its default does
+    if ig.IsItemDeactivated(ctx) and not has_mod('ctrl') then      -- let go: an axis that goes back to its default does (not while Ctrl is held)
       if X.live and X.pm.ret and X.def_pos then perf_xy_apply(X, X.def_pos) end
       if Y.live and Y.pm.ret and Y.def_pos then perf_xy_apply(Y, Y.def_pos) end
     end
@@ -187,8 +187,18 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
     end
   end
 
+  -- the strips of the tracks, then the pad (rounded only where they are free)
+  local function rf(n) return ig[n] and ig[n]() or nil end
+  local rl, rb, rtr = rf('DrawFlags_RoundCornersLeft'), rf('DrawFlags_RoundCornersBottom'), rf('DrawFlags_RoundCornersTopRight')
+  local function strip(x1, y1, x2, y2, cl2, flags)
+    local rd = flags and 4 or 0
+    ig.DrawList_AddRectFilled(dl, x1, y1, x2, y2, cl2.body, rd, flags or 0)
+    ig.DrawList_AddRect(dl, x1 + 0.5, y1 + 0.5, x2 - 0.5, y2 - 0.5, cl2.col, rd, flags or 0, 1)
+  end
+  strip(bx, py, px, py + side, cly, rl)
+  strip(px, py + side, px + side, py + side + tw, clx, rb)
   -- the pad
-  ig.DrawList_AddRectFilled(dl, px, py, px + side, py + side, clp.body, 4)
+  ig.DrawList_AddRectFilled(dl, px, py, px + side, py + side, clp.body, rtr and 4 or 0, rtr or 0)
   local gcol = grey | 0x24
   local function vline(u, col) local lx = math.floor(px + u * side) + 0.5; ig.DrawList_AddLine(dl, lx, py + 1, lx, py + side - 1, col, 1) end
   local function hline(u, col) local ly = math.floor(py + (1 - u) * side) + 0.5; ig.DrawList_AddLine(dl, px + 1, ly, px + side - 1, ly, col, 1) end
@@ -210,7 +220,21 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
       line(u, grey | (A.cen and 0x40 or 0x38))
     end
   end
-  ig.DrawList_AddRect(dl, px, py, px + side, py + side, hov and mix(clp.col, WHITE, 0.3) or clp.col, 4, 0, 1)
+  ig.DrawList_AddRect(dl, px + 0.5, py + 0.5, px + side - 0.5, py + side - 0.5, hov and mix(clp.col, WHITE, 0.3) or clp.col, rtr and 4 or 0, rtr or 0, 1)
+  -- the names, inside the pad (X bottom right, Y top left), under the handle
+  if pm.show_name then
+    local function label(A)
+      local nm = (A.pm.caption and A.pm.caption ~= '') and A.pm.caption
+                 or (A.live and A.pm.pname) or (A.pm.tr and 'Parameter missing' or 'No parameter')
+      if pm.show_value and A.live then nm = nm .. '  ' .. A.vtxt end
+      return nm
+    end
+    local ncol = grey | 0x70
+    local ty = fit_text(label(Y), side - 12)
+    ig.DrawList_AddText(dl, px + 6, py + 5, ncol, ty)
+    local tx = fit_text(label(X), side - 12)
+    ig.DrawList_AddText(dl, px + side - 6 - ig.CalcTextSize(ctx, tx), py + side - 5 - lh, ncol, tx)
+  end
   -- the handle: where the control is turned to; the pink dot: where the values really are, when that differs
   local function place(A)
     if not A.live then return 0.5, 0.5 end
@@ -238,23 +262,6 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
   -- the tracks
   perf_xy_track(c, Y, true, ytr, cly, s)
   perf_xy_track(c, X, false, xtr, clx, s)
-
-  -- the names (and values) along the axes: X under its track, Y rotated, on the left
-  if pm.show_name then
-    local function label(A)
-      local nm = (A.pm.caption and A.pm.caption ~= '') and A.pm.caption
-                 or (A.live and A.pm.pname) or (A.pm.tr and 'Parameter missing' or 'No parameter')
-      if pm.show_value and A.live then nm = nm .. '  ' .. A.vtxt end
-      return nm
-    end
-    local lx = label(X)
-    local t = fit_text(lx, side)
-    ig.DrawList_AddText(dl, math.floor(px + (side - ig.CalcTextSize(ctx, t)) / 2), math.floor(by + side + gap + tw + 2),
-                        X.live and ink or (grey | 0x90), t)
-    local cm = PERF_MM[c.id .. ':yn']
-    if not cm then cm = {}; PERF_MM[c.id .. ':yn'] = cm end
-    draw_vtext(dl, label(Y), bx, py, nameW, side, Y.live and ink or (grey | 0x90), true, 1.3, cm)
-  end
 end
 
 PERF_DRAW.xy = perf_xy
@@ -339,6 +346,13 @@ function perf_xy_set_default(c, a)
   perf_row(ax)
   pm.upd({ def = reaper.TrackFX_GetParamNormalized(tr, fxi, pm.idx) })
   return true
+end
+
+-- design mode, right-click: an axis' default is centered on the pad (or not), when it has one
+function perf_xy_toggle_center(c, a)
+  local ax = perf_axis(c, a)
+  ax.params.cen = not (ax.params.cen == true)
+  perf_save('Change a control')
 end
 
 -- the options of an XY pad (several selected: only the ones they share)

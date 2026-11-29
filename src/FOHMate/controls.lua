@@ -375,7 +375,7 @@ function draw_slider(id, sl, norm, o)
     local ax2, ay2 = P(b, sg * (gh + 2 * s))
     ig.DrawList_PathLineTo(dl, ax1, ay1); ig.DrawList_PathLineTo(dl, bx1, by1)
     ig.DrawList_PathLineTo(dl, bx2, by2); ig.DrawList_PathLineTo(dl, ax2, ay2)
-    ig.DrawList_PathStroke(dl, T.link, 0, lw)
+    ig.DrawList_PathStroke(dl, T.link, 0, o.slim and 0.75 or lw)
   end
   if o.range then
     for _, p in ipairs(o.range.parts or { { o.range[1], o.range[2] } }) do
@@ -408,7 +408,7 @@ function draw_slider(id, sl, norm, o)
     local px, py = -ny * 2.6 * s, nx * 2.6 * s
     ig.DrawList_AddTriangleFilled(dl, tipx, tipy, bx + px, by + py, bx - px, by - py, col)
   end
-  if o.def or o.style == 'pan' then
+  if (o.def or o.style == 'pan') and not o.slim then      -- (a slim track beside a pad has no room for it: the pad marks the default)
     if o.style == 'band' then
       local h = bhalf(o.def)
       arrow(0.5 - h, ENC_DEFAULT_COL); arrow(0.5 + h, ENC_DEFAULT_COL)
