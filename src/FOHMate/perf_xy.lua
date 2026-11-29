@@ -201,13 +201,44 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
 
   -- the pad
   ig.DrawList_AddRectFilled(dl, px, py, px + side, py + side, clp.body, 4)
-  -- two parameters from different racks: a color gradient over the pad, from nothing in the bottom left corner (both at their
-  -- lowest) to the X rack's color on the right, the Y rack's color on the top, and the two mixed in the top right corner
+  -- two parameters from different racks: a color gradient over the pad: nothing in the bottom left corner (both at their
+  -- lowest), growing in color and strength (from grey) to the X rack's color on the right, the Y rack's color on the top
+  -- and the two mixed in the top right corner. Drawn as a small grid of quads whose corner colors are worked out once.
   if X.live and Y.live and pm.color == nil and X.pm.tr ~= Y.pm.tr and ig.DrawList_AddRectFilledMultiColor then
-    local ga = 0x80
-    local cxx, cyy = (basex & 0xFFFFFF00) | ga, (basey & 0xFFFFFF00) | ga
-    local cmix = (mix(basex, basey, 0.5) & 0xFFFFFF00) | ga
-    ig.DrawList_AddRectFilledMultiColor(dl, px + 1, py + 1, px + side - 1, py + side - 1, cyy, cmix, cxx, (cmix & 0xFFFFFF00))
+    local N = 8
+    local key = ('%08X%08X'):format(basex, basey)
+    if st.gkey ~= key then
+      st.gkey, st.gv = key, {}
+      local function ch(c, sh) return (c >> sh) & 255 end
+      for j = 0, N do
+        for i = 0, N do
+          local u, v = i / N, j / N
+          local t = math.max(u, v)
+          local w = u + v
+          local r, g, b = 128, 128, 128
+          if w > 0 then
+            r = (ch(basex, 24) * u + ch(basey, 24) * v) / w
+            g = (ch(basex, 16) * u + ch(basey, 16) * v) / w
+            b = (ch(basex, 8) * u + ch(basey, 8) * v) / w
+          end
+          local lum = 0.3 * r + 0.59 * g + 0.11 * b
+          local sat = t * t                                     -- (greyer toward the corner)
+          r, g, b = lum + (r - lum) * sat, lum + (g - lum) * sat, lum + (b - lum) * sat
+          local a = math.floor(0x80 * t ^ 1.8 + 0.5)             -- (and more transparent)
+          st.gv[j * (N + 1) + i] = (math.floor(r + 0.5) << 24) | (math.floor(g + 0.5) << 16) | (math.floor(b + 0.5) << 8) | a
+        end
+      end
+    end
+    local gx0, gy0, gs = px + 1, py + 1, side - 2
+    local function X_(i) return math.floor(gx0 + i * gs / N + 0.5) end
+    local function Y_(j) return math.floor(gy0 + gs - j * gs / N + 0.5) end      -- (j: from the bottom)
+    for j = 0, N - 1 do
+      for i = 0, N - 1 do
+        local gv = st.gv
+        ig.DrawList_AddRectFilledMultiColor(dl, X_(i), Y_(j + 1), X_(i + 1), Y_(j),
+          gv[(j + 1) * (N + 1) + i], gv[(j + 1) * (N + 1) + i + 1], gv[j * (N + 1) + i + 1], gv[j * (N + 1) + i])
+      end
+    end
   end
   local gcol = grey | 0x24
   local function vline(u, col) local lx = math.floor(px + u * side) + 0.5; ig.DrawList_AddLine(dl, lx, py + 1, lx, py + side - 1, col, 1) end
