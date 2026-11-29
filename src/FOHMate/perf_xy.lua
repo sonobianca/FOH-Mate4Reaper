@@ -480,20 +480,24 @@ function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
     else
       local inv = {}
       for _, a in ipairs(PERF_XY_SLOTS) do inv[a] = A4[a].live and A4[a].M.inv == true end
-      local function corner(u, v)                  -- (u: 1 right, v: 1 top) the average of the racks of the parameters at their highest there
+      local function corner(u, v)                  -- (u: 1 right, v: 1 top) the racks of the parameters at their highest there
         local hi = {}
         if A4.x.live and (u == 1) ~= inv.x then hi[#hi + 1] = 'x' end
         if A4.x2.live and (u == 0) ~= inv.x2 then hi[#hi + 1] = 'x2' end
         if A4.y.live and (v == 1) ~= inv.y then hi[#hi + 1] = 'y' end
         if A4.y2.live and (v == 0) ~= inv.y2 then hi[#hi + 1] = 'y2' end
         if #hi == 0 then return 0 end
-        local out = 0
-        for _, sh in ipairs({ 24, 16, 8 }) do
-          local sum = 0
-          for _, a in ipairs(hi) do sum = sum + ((base4[a] >> sh) & 255) end
-          out = (out << 8) | math.floor(sum / #hi + 0.5)
+        -- the brightest of each channel (an average goes grey), made a little more vivid
+        local ch = {}
+        for i, sh in ipairs({ 24, 16, 8 }) do
+          local m = 0
+          for _, a in ipairs(hi) do m = math.max(m, (base4[a] >> sh) & 255) end
+          ch[i] = m
         end
-        return (out << 8) | 0xA0                   -- (not the whole strength: the pad's own color and the texts stay readable)
+        local lum = 0.3 * ch[1] + 0.59 * ch[2] + 0.11 * ch[3]
+        local out = 0
+        for i = 1, 3 do out = (out << 8) | math.floor(clamp(lum + (ch[i] - lum) * 1.3, 0, 255) + 0.5) end
+        return (out << 8) | 0xC8                   -- (not the whole strength: the pad's own color and the texts stay readable)
       end
       ig.DrawList_AddRectFilledMultiColor(dl, x1, y1, x2, y2, corner(0, 1), corner(1, 1), corner(1, 0), corner(0, 0))
     end
