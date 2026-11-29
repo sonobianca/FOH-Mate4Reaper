@@ -130,7 +130,7 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
     return { body = on and rc.sec_bg or (grey | 0x20), col = on and rc.border or (grey | 0x80), ptr = A.live and T.dots or T.dim }, base, rc
   end
   local clx, basex = colors(X, Y)
-  local cly = colors(Y, X)
+  local cly, basey = colors(Y, X)
   local clp, basep, rcp = colors(X.live and X or Y, X.live and Y or X)     -- the pad: the first axis that is there
   local lh = ig.GetTextLineHeight(ctx)
   local s = clamp(math.min(w, h) / 150, 0.5, 1.1)
@@ -201,6 +201,14 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
 
   -- the pad
   ig.DrawList_AddRectFilled(dl, px, py, px + side, py + side, clp.body, 4)
+  -- two parameters from different racks: a color gradient over the pad, from nothing in the bottom left corner (both at their
+  -- lowest) to the X rack's color on the right, the Y rack's color on the top, and the two mixed in the top right corner
+  if X.live and Y.live and pm.color == nil and X.pm.tr ~= Y.pm.tr and ig.DrawList_AddRectFilledMultiColor then
+    local ga = 0x80
+    local cxx, cyy = (basex & 0xFFFFFF00) | ga, (basey & 0xFFFFFF00) | ga
+    local cmix = (mix(basex, basey, 0.5) & 0xFFFFFF00) | ga
+    ig.DrawList_AddRectFilledMultiColor(dl, px + 1, py + 1, px + side - 1, py + side - 1, cyy, cmix, cxx, (cmix & 0xFFFFFF00))
+  end
   local gcol = grey | 0x24
   local function vline(u, col) local lx = math.floor(px + u * side) + 0.5; ig.DrawList_AddLine(dl, lx, py + 1, lx, py + side - 1, col, 1) end
   local function hline(u, col) local ly = math.floor(py + (1 - u) * side) + 0.5; ig.DrawList_AddLine(dl, px + 1, ly, px + side - 1, ly, col, 1) end
