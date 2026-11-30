@@ -113,6 +113,52 @@ function perf_xy_track(c, A, vertical, sl, cl, s, mirror, flip)
   draw_slider('xyt' .. c.id .. (vertical and 'y' or 'x') .. (mirror and '2' or ''), { x = sl.x, y = sl.y, w = sl.w, h = sl.h, vertical = vertical }, norm, o)
 end
 
+-- The handle's movement after the pointer lets go (Behaviour), called every frame by a pad with its state st (st.ux, st.uy: where the
+-- handle is, 0..1 across and up). dragging: the pointer is moving it. rest_x, rest_y: where a spring pulls it. apply(ux, uy)
+-- puts the parameters there. Basics: nothing. Inertia: the speed the pointer gave it carries on, slowing down. Spring: pulled
+-- back to the rest place, overshooting a little. Both bounce softly off the edges.
+function perf_xy_motion(st, pm, dragging, rest_x, rest_y, apply)
+  local bh = pm.behav or 'basic'
+  local now = reaper.time_precise()
+  local dt = clamp(now - (st.mt or now), 0, 0.05)
+  st.mt = now
+  if bh == 'basic' or not st.ux then st.vx, st.vy, st.mov = 0, 0, false; return end
+  st.vx, st.vy = st.vx or 0, st.vy or 0
+  if dragging then
+    if st.pux and dt > 0 then                           -- (the speed the pointer gives it, smoothed)
+      st.vx = st.vx * 0.65 + 0.35 * (st.ux - st.pux) / dt
+      st.vy = st.vy * 0.65 + 0.35 * (st.uy - st.puy) / dt
+    end
+    st.pux, st.puy, st.mov = st.ux, st.uy, true
+    return
+  end
+  st.pux = nil
+  if not st.mov or dt <= 0 then return end
+  if bh == 'inertia' then
+    local f = math.exp(-2.6 * dt)
+    st.vx, st.vy = st.vx * f, st.vy * f
+  else
+    local k = 160
+    local damp = 2 * 0.38 * math.sqrt(k)
+    st.vx = st.vx + (-k * (st.ux - rest_x) - damp * st.vx) * dt
+    st.vy = st.vy + (-k * (st.uy - rest_y) - damp * st.vy) * dt
+  end
+  st.ux, st.uy = st.ux + st.vx * dt, st.uy + st.vy * dt
+  if st.ux < 0 then st.ux, st.vx = 0, -st.vx * 0.4 elseif st.ux > 1 then st.ux, st.vx = 1, -st.vx * 0.4 end
+  if st.uy < 0 then st.uy, st.vy = 0, -st.vy * 0.4 elseif st.uy > 1 then st.uy, st.vy = 1, -st.vy * 0.4 end
+  local slow = math.abs(st.vx) + math.abs(st.vy) < 0.03
+  if bh == 'spring' and slow and math.abs(st.ux - rest_x) + math.abs(st.uy - rest_y) < 0.004 then
+    st.ux, st.uy = rest_x, rest_y
+    apply(st.ux, st.uy)
+    st.mov, st.vx, st.vy = false, 0, 0
+  elseif bh == 'inertia' and slow then
+    apply(st.ux, st.uy)
+    st.mov, st.vx, st.vy = false, 0, 0
+  else
+    apply(st.ux, st.uy)
+  end
+end
+
 -- text on the pad that can be read on any background (a gradient included): the text in the panel's ink with a thin halo of
 -- the opposite tone around it
 function perf_xy_text(dl, x, y, text, ink)
@@ -181,13 +227,18 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
     ig.SetCursorScreenPos(ctx, px, py)
     ig.InvisibleButton(ctx, '##xy' .. c.id, side, side)
     hov = ig.IsItemHovered(ctx)
+    local function put(ux, uy)
+      if X.live then perf_xy_apply(X, perf_xy_unwarp(X, ux)) end
+      if Y.live then perf_xy_apply(Y, perf_xy_unwarp(Y, uy)) end
+    end
     if ig.IsItemActivated(ctx) then
       st.ux = X.live and perf_xy_warp(X, X.cpos) or 0.5
       st.uy = Y.live and perf_xy_warp(Y, Y.cpos) or 0.5
       st.moved = false
+      st.vx, st.vy, st.pux = 0, 0, nil
     end
     if hov and ig.IsMouseDoubleClicked(ctx, 0) then                -- the defaults (and no dragging until the button is let go:
-      st.dbl = true                                                -- the handle would jump back to where the click was)
+      st.dbl, st.mov = true, false                                 -- the handle would jump back to where the click was)
       if X.live and X.def_pos then perf_xy_apply(X, X.def_pos) end
       if Y.live and Y.def_pos then perf_xy_apply(Y, Y.def_pos) end
     elseif ig.IsItemActive(ctx) and not st.dbl then
@@ -199,10 +250,11 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
         st.ux, st.uy = (mx - px) / side, 1 - (my - py) / side
       end
       st.ux, st.uy = clamp(st.ux, 0, 1), clamp(st.uy, 0, 1)
-      if X.live then perf_xy_apply(X, perf_xy_unwarp(X, st.ux)) end
-      if Y.live then perf_xy_apply(Y, perf_xy_unwarp(Y, st.uy)) end
+      put(st.ux, st.uy)
       st.moved = true
     end
+    perf_xy_motion(st, pm, ig.IsItemActive(ctx) and not st.dbl,
+                   X.live and X.def_pos and perf_xy_warp(X, X.def_pos) or 0.5, Y.live and Y.def_pos and perf_xy_warp(Y, Y.def_pos) or 0.5, put)
     if ig.IsItemDeactivated(ctx) then st.dbl = false end
     if ig.IsItemDeactivated(ctx) and mod_down('alt') then st.latched = true      -- (waits for the key)
     elseif ig.IsItemDeactivated(ctx) then                          -- let go: an axis that goes back to its default does
@@ -430,9 +482,9 @@ function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
     ig.SetCursorScreenPos(ctx, px, py)
     ig.InvisibleButton(ctx, '##xy' .. c.id, side, side)
     hov = ig.IsItemHovered(ctx)
-    if ig.IsItemActivated(ctx) then st.ux, st.uy = derived() end
+    if ig.IsItemActivated(ctx) then st.ux, st.uy = derived(); st.vx, st.vy, st.pux = 0, 0, nil end
     if hov and ig.IsMouseDoubleClicked(ctx, 0) then
-      st.dbl = true                                -- (no dragging until the button is let go: the handle would jump back to the click)
+      st.dbl, st.mov = true, false                 -- (no dragging until the button is let go: the handle would jump back to the click)
       defaults(false)
     elseif ig.IsItemActive(ctx) and not st.dbl then
       local mx, my = ig.GetMousePos(ctx)
@@ -445,6 +497,9 @@ function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
       st.ux, st.uy = clamp(st.ux, 0, 1), clamp(st.uy, 0, 1)
       apply(st.ux, st.uy)
     end
+    local rx = (not corners and A4.x.live and A4.x.def_pos) and perf_xy_warp(A4.x, A4.x.def_pos) or 0.5
+    local ry = (not corners and A4.y.live and A4.y.def_pos) and perf_xy_warp(A4.y, A4.y.def_pos) or 0.5
+    perf_xy_motion(st, pm, ig.IsItemActive(ctx) and not st.dbl, rx, ry, apply)
     if ig.IsItemDeactivated(ctx) then st.dbl = false end
     if ig.IsItemDeactivated(ctx) and mod_down('alt') then st.latched = true
     elseif ig.IsItemDeactivated(ctx) and not corners then defaults(true) end
@@ -619,6 +674,9 @@ function perf_xy_params_box(c)
   local bw = sz + 4
   local sq = clamp(math.floor(W - bw - 12 - (corners and bw or 0)), 80, 150)
   local x0, y0 = ig.GetCursorScreenPos(ctx)
+  local total = bw + 4 + sq + (corners and bw or 0)
+  local shift = math.max(0, math.floor((W - total) / 2))          -- (the square and its chains are centered in the inspector)
+  x0 = x0 + shift
   local sx = x0 + bw + 4
   local dl = ig.GetWindowDrawList(ctx)
   local lh = ig.GetTextLineHeight(ctx)
@@ -682,7 +740,7 @@ function perf_xy_params_box(c)
       else perf_open_cpick(axes[a]) end
     end
   end
-  ig.SetCursorScreenPos(ctx, x0, y0)
+  ig.SetCursorScreenPos(ctx, x0 - shift, y0)
   ig.Dummy(ctx, W, sq + 4 + (corners and 0 or (sz + 2)))
 end
 
@@ -771,6 +829,30 @@ function perf_xy_toggle_center(c, a)
 end
 
 -- the options of an XY pad (several selected: only the ones they share)
+PERF_XY_BEHAV = { { 'basic', 'Basics' }, { 'inertia', 'Inertia' }, { 'spring', 'Spring' } }       -- how the handle moves
+
+-- the Behaviour section: how the handle moves. Basics: it follows the pointer. Inertia: let go while moving and it keeps
+-- gliding, slowing down (and bouncing softly off the edges). Spring: it follows the pointer, but let go and it springs back to
+-- its default (the middle without one), overshooting a little.
+function perf_xy_behaviour_options(c)
+  local pm = c.params
+  ig.AlignTextToFramePadding(ctx)
+  ig.Text(ctx, 'Type')
+  ig.SameLine(ctx)
+  ig.SetNextItemWidth(ctx, 160)
+  local cur = 'Basics'
+  for _, o in ipairs(PERF_XY_BEHAV) do if o[1] == (pm.behav or 'basic') then cur = o[2] end end
+  if ig.BeginCombo(ctx, '##xybehav', cur) then
+    for _, o in ipairs(PERF_XY_BEHAV) do
+      if ig.Selectable(ctx, o[2], o[1] == (pm.behav or 'basic')) then pm.behav = o[1]; perf_save('Change a control') end
+    end
+    ig.EndCombo(ctx)
+  end
+  ig.TextDisabled(ctx, ({ basic = 'The handle follows the pointer.',
+                          inertia = 'Let go while moving: the handle keeps gliding and slows down.',
+                          spring = 'Let go: the handle springs back to the default (the middle without one).' })[pm.behav or 'basic'])
+end
+
 PERF_XY_PADS = { { 'basic', 'Basic' }, { 'pairs', 'Opposite pairs' }, { 'corners', 'Corners' } }          -- the kinds of pad
 
 function perf_xy_options(c, multi)
@@ -824,6 +906,7 @@ function perf_xy_options(c, multi)
   if not multi then
     ig.Spacing(ctx)
     perf_xy_params_box(c)
+    if section_header('Behaviour', true, true) then perf_xy_behaviour_options(c) end
     local ptype = pm.pad or 'basic'
     for _, a in ipairs(PERF_XY_ORDER[ptype] or PERF_XY_ORDER.basic) do
       local title = PERF_XY_NAMES[ptype][a]

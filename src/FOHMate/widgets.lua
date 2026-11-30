@@ -532,35 +532,55 @@ function draw_pin(dl, cx, cy, col)
   ig.DrawList_AddLine(dl, cx, cy + 3, cx, cy + 8, col, 1.8)                                                      -- the needle
 end
 
--- A link button drawn as a chain: two links hooked together when the parameter is linked (a click unlinks it), apart
--- when it is not (a click chooses one). Placed at the cursor, sz pixels square; id must be unique in the window.
--- tip: the tooltip. Returns true when clicked.
+-- A link button drawn as a chain: two round links hooked together (each passing over the other once, shaded in greys to look
+-- like metal) when the parameter is linked (a click unlinks it), apart when it is not (a click chooses one). Placed at the
+-- cursor, sz pixels square; id must be unique in the window. tip: the tooltip. Returns true when clicked.
 function chain_button(id, linked, sz, tip)
   local x, y = ig.GetCursorScreenPos(ctx)
   ig.InvisibleButton(ctx, id, sz, sz)
   local hov = ig.IsItemHovered(ctx)
   local dl = ig.GetWindowDrawList(ctx)
   local ink = ig.GetStyleColor(ctx, ig.Col_Text())
-  local col = hov and ink or ((ink & 0xFFFFFF00) | (linked and 0xD0 or 0x80))
+  local light = (((ink >> 24) & 255) * 0.3 + ((ink >> 16) & 255) * 0.59 + ((ink >> 8) & 255) * 0.11) > 128     -- (a light ink: a dark panel)
+  -- the greys: g1 the highlight, g2 the body, g3 the shadow (lighter overall on a dark panel, darker on a light one)
+  local a = (linked or hov) and 0xFF or 0xA0
+  local g1, g2, g3
+  if light then g1, g2, g3 = 0xE0E0E000, 0x90909000, 0x38383800 else g1, g2, g3 = 0xF4F4F400, 0xA8A8A800, 0x50505000 end
+  if hov then if light then g1, g2, g3 = 0xFFFFFF00, 0xB8B8B800, 0x48484800 else g1, g2, g3 = 0xFFFFFF00, 0xC8C8C800, 0x60606000 end end
+  g1, g2, g3 = g1 | a, g2 | a, g3 | a
   local cx, cy = x + sz / 2, y + sz / 2
   local dx, dy = 0.7071, -0.7071                       -- the chain runs from the bottom left to the top right
-  local L, r = 0.17 * sz, 0.15 * sz                    -- a link: half its straight part, the radius of its ends
-  local off = (linked and 0.16 or 0.36) * sz           -- how far each link is from the middle (apart: a gap)
+  local r, L = 0.19 * sz, 0.07 * sz                    -- a link: round (the radius of its ends, half its straight part)
+  local d = (linked and 0.30 or 0.72) * sz             -- how far apart the two links' centers are
+  local t = math.max(2, 0.13 * sz)                     -- the thickness of the metal
   local phi = math.atan(dy, dx)
-  local function link(mx, my)
-    for end_i = 1, 2 do
+  -- the points of a link's outline (its two ends joined); from, to: only part of it (the half turn of one end, 0..6)
+  local function path(mx, my, end_i, k0, k1, ox, oy)
+    for k = k0, k1 do
       local sgn = end_i == 1 and 1 or -1
-      local ex, ey = mx + dx * L * sgn, my + dy * L * sgn
-      local a0 = phi + (end_i == 1 and math.pi / 2 or -math.pi / 2)
-      for k = 0, 6 do
-        local a = a0 - math.pi * k / 6                 -- (a half turn around the end, from one side to the other)
-        ig.DrawList_PathLineTo(dl, ex + math.cos(a) * r, ey + math.sin(a) * r)
-      end
+      local ex, ey = mx + dx * L * sgn + (ox or 0), my + dy * L * sgn + (oy or 0)
+      local ang = phi + (end_i == 1 and math.pi / 2 or -math.pi / 2) - math.pi * k / 6
+      ig.DrawList_PathLineTo(dl, ex + math.cos(ang) * r, ey + math.sin(ang) * r)
     end
-    ig.DrawList_PathStroke(dl, col, 1, math.max(1.3, sz * 0.07))      -- (1: closed)
   end
-  link(cx - dx * off, cy - dy * off)
-  link(cx + dx * off, cy + dy * off)
+  local function stroke(closed_or_not, mx, my, end_i, k0, k1)
+    -- shadow side (wide, dark), the body, then the thin highlight on its upper left: a tube
+    for pass = 1, 3 do
+      local ox, oy = 0, 0
+      if pass == 3 then ox, oy = -0.07 * sz, -0.07 * sz end
+      if end_i == 0 then
+        path(mx, my, 1, 0, 6, ox, oy); path(mx, my, 2, 0, 6, ox, oy)
+      else
+        path(mx, my, end_i, k0, k1, ox, oy)
+      end
+      ig.DrawList_PathStroke(dl, pass == 1 and g3 or (pass == 2 and g2 or g1), closed_or_not and 1 or 0, pass == 1 and t or (pass == 2 and t * 0.6 or t * 0.22))
+    end
+  end
+  local ax, ay = cx - dx * d / 2, cy - dy * d / 2        -- the first link (bottom left), then the second (top right)
+  local bx, by = cx + dx * d / 2, cy + dy * d / 2
+  stroke(true, ax, ay, 0)
+  stroke(true, bx, by, 0)
+  if linked then stroke(false, ax, ay, 1, 0, 3) end       -- (the first link's top end passes back over the second one on one side)
   if tip and hov then ig.SetTooltip(ctx, tip) end
   return ig.IsItemClicked(ctx, 0)
 end
