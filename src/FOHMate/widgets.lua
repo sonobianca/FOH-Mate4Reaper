@@ -535,11 +535,15 @@ end
 -- A link button drawn as a chain: two round links hooked together (each passing over the other once, shaded in greys to look
 -- like metal) when the parameter is linked (a click unlinks it), apart when it is not (a click chooses one). Placed at the
 -- cursor, sz pixels square; id must be unique in the window. tip: the tooltip. Returns true when clicked.
-function chain_button(id, linked, sz, tip)
+function chain_button(id, linked, sz, tip, glow)
   local x, y = ig.GetCursorScreenPos(ctx)
   ig.InvisibleButton(ctx, id, sz, sz)
   local hov = ig.IsItemHovered(ctx)
   local dl = ig.GetWindowDrawList(ctx)
+  if glow and linked then            -- (glow: the color of the rack it is linked to: a soft halo behind the chain)
+    local gx, gy = x + sz / 2, y + sz / 2
+    for i, a in ipairs({ 0x14, 0x20, 0x34 }) do ig.DrawList_AddCircleFilled(dl, gx, gy, sz * (0.66 - 0.1 * i), (glow & 0xFFFFFF00) | a, 0) end
+  end
   local ink = ig.GetStyleColor(ctx, ig.Col_Text())
   local light = (((ink >> 24) & 255) * 0.3 + ((ink >> 16) & 255) * 0.59 + ((ink >> 8) & 255) * 0.11) > 128     -- (a light ink: a dark panel)
   -- the greys: g1 the highlight, g2 the body, g3 the shadow (lighter overall on a dark panel, darker on a light one)
@@ -581,6 +585,34 @@ function chain_button(id, linked, sz, tip)
   stroke(true, ax, ay, 0)
   stroke(true, bx, by, 0)
   if linked then stroke(false, ax, ay, 1, 0, 3) end       -- (the first link's top end passes back over the second one on one side)
+  if tip and hov then ig.SetTooltip(ctx, tip) end
+  return ig.IsItemClicked(ctx, 0)
+end
+
+-- A small toggle drawn as a return arrow (a U-turn): on, it is lit and framed. For "go back to the default when released".
+-- Placed at the cursor, sz pixels square. Returns true when clicked.
+function return_button(id, on, sz, tip)
+  local x, y = ig.GetCursorScreenPos(ctx)
+  ig.InvisibleButton(ctx, id, sz, sz)
+  local hov = ig.IsItemHovered(ctx)
+  local dl = ig.GetWindowDrawList(ctx)
+  local ink = ig.GetStyleColor(ctx, ig.Col_Text())
+  local col = (ink & 0xFFFFFF00) | (on and 0xFF or (hov and 0xC0 or 0x70))
+  local cx, cy = x + sz / 2, y + sz / 2
+  if on then
+    ig.DrawList_AddRectFilled(dl, x + 1, y + 1, x + sz - 1, y + sz - 1, (ink & 0xFFFFFF00) | 0x22, 5, 0)
+    ig.DrawList_AddRect(dl, x + 1.5, y + 1.5, x + sz - 1.5, y + sz - 1.5, (ink & 0xFFFFFF00) | 0x90, 5, 0, 1)
+  end
+  local r = sz * 0.26
+  local a0, a1 = 0.15 * math.pi, 1.8 * math.pi          -- an arc almost all the way round, clockwise, ending in an arrowhead
+  ig.DrawList_PathArcTo(dl, cx, cy, r, a0, a1, 20)
+  ig.DrawList_PathStroke(dl, col, 0, math.max(1.5, sz * 0.08))
+  local ex, ey = cx + math.cos(a1) * r, cy + math.sin(a1) * r
+  local tx, ty = -math.sin(a1), math.cos(a1)              -- (the way it is going there)
+  local nx, ny = math.cos(a1), math.sin(a1)
+  local h = sz * 0.17
+  ig.DrawList_AddTriangleFilled(dl, ex + tx * h, ey + ty * h, ex - tx * h * 0.2 + nx * h * 0.8, ey - ty * h * 0.2 + ny * h * 0.8,
+                                ex - tx * h * 0.2 - nx * h * 0.8, ey - ty * h * 0.2 - ny * h * 0.8, col)
   if tip and hov then ig.SetTooltip(ctx, tip) end
   return ig.IsItemClicked(ctx, 0)
 end

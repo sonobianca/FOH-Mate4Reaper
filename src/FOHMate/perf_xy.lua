@@ -113,50 +113,75 @@ function perf_xy_track(c, A, vertical, sl, cl, s, mirror, flip)
   draw_slider('xyt' .. c.id .. (vertical and 'y' or 'x') .. (mirror and '2' or ''), { x = sl.x, y = sl.y, w = sl.w, h = sl.h, vertical = vertical }, norm, o)
 end
 
--- The handle's movement after the pointer lets go (Behaviour), called every frame by a pad with its state st (st.ux, st.uy: where the
--- handle is, 0..1 across and up). dragging: the pointer is moving it. rest_x, rest_y: where a spring pulls it. apply(ux, uy)
--- puts the parameters there. Basics: nothing. Inertia: the speed the pointer gave it carries on, slowing down. Spring: pulled
--- back to the rest place, overshooting a little. Both bounce softly off the edges.
+-- The physics of the handle (the Behaviour section), simplified: all the settings are 0..1 and become the numbers the movement
+-- needs. mass: the weight of the handle; friction: how fast it slows on the surface; bounce: how much it keeps of its speed
+-- when it hits an edge; k, zeta: the spring's stiffness and damping; stretch: how elastic the hold on the pointer is.
+PERF_XY_PHYS_DEFAULT = { bw = 0.2, bfr = 0.35, bbo = 0.4, bk = 0.5, bd = 0.27, bst = 0 }
+function perf_xy_phys(pm)
+  local function v(k) local x = pm[k]; if x == nil then x = PERF_XY_PHYS_DEFAULT[k] end; return clamp(x, 0, 1) end
+  return { mass = 0.3 + 3.7 * v('bw'), friction = 0.4 + 8 * v('bfr') ^ 1.5, bounce = v('bbo'),
+           k = 20 + 580 * v('bk') ^ 2, zeta = 0.05 + 1.2 * v('bd'), stretch = v('bst') }
+end
+
+-- The handle's movement (Behaviour), called every frame by a pad with its state st: st.ux, st.uy is where the pointer has put the
+-- handle (0..1 across and up), st.hx, st.hy where the handle really is. dragging: the pointer is down. rest_x, rest_y: where a
+-- spring pulls it. apply(ux, uy) puts the parameters there. Basics: the handle is where the pointer is. Inertia: after
+-- letting go the speed it had carries on, slowing down. Spring: held on the pointer by an elastic (stretch: 0 rigid), and
+-- after letting go pulled back to the rest place. Both bounce off the edges.
 function perf_xy_motion(st, pm, dragging, rest_x, rest_y, apply)
   local bh = pm.behav or 'basic'
   local now = reaper.time_precise()
   local dt = clamp(now - (st.mt or now), 0, 0.05)
   st.mt = now
-  if bh == 'basic' or not st.ux then st.vx, st.vy, st.mov = 0, 0, false; return end
-  st.vx, st.vy = st.vx or 0, st.vy or 0
+  if not st.ux then return end
+  st.hx, st.hy = st.hx or st.ux, st.hy or st.uy
+  st.hvx, st.hvy = st.hvx or 0, st.hvy or 0
+  local ph = perf_xy_phys(pm)
+  local function edges()                                       -- (bounce off the edges, keeping a part of the speed)
+    if st.hx < 0 then st.hx, st.hvx = 0, -st.hvx * ph.bounce elseif st.hx > 1 then st.hx, st.hvx = 1, -st.hvx * ph.bounce end
+    if st.hy < 0 then st.hy, st.hvy = 0, -st.hvy * ph.bounce elseif st.hy > 1 then st.hy, st.hvy = 1, -st.hvy * ph.bounce end
+  end
   if dragging then
-    if st.pux and dt > 0 then                           -- (the speed the pointer gives it, smoothed)
-      st.vx = st.vx * 0.65 + 0.35 * (st.ux - st.pux) / dt
-      st.vy = st.vy * 0.65 + 0.35 * (st.uy - st.puy) / dt
+    local ox, oy = st.hx, st.hy
+    if bh == 'spring' and ph.stretch > 0.001 and dt > 0 then
+      local kp = 25 + 1500 * (1 - ph.stretch) ^ 2                 -- the elastic to the pointer: stiff .. soft
+      local cp = 2 * 0.8 * math.sqrt(kp * ph.mass)
+      st.hvx = st.hvx + ((-kp * (st.hx - st.ux) - cp * st.hvx) / ph.mass) * dt
+      st.hvy = st.hvy + ((-kp * (st.hy - st.uy) - cp * st.hvy) / ph.mass) * dt
+      st.hx, st.hy = st.hx + st.hvx * dt, st.hy + st.hvy * dt
+      edges()
+    else
+      st.hx, st.hy = st.ux, st.uy
+      if dt > 0 then                                              -- (the speed the pointer gives it, smoothed)
+        st.hvx = st.hvx * 0.65 + 0.35 * (st.hx - ox) / dt
+        st.hvy = st.hvy * 0.65 + 0.35 * (st.hy - oy) / dt
+      end
     end
-    st.pux, st.puy, st.mov = st.ux, st.uy, true
+    st.mov = true
+    apply(st.hx, st.hy)
     return
   end
-  st.pux = nil
+  if bh == 'basic' then st.hvx, st.hvy, st.mov = 0, 0, false; return end
   if not st.mov or dt <= 0 then return end
   if bh == 'inertia' then
-    local f = math.exp(-2.6 * dt)
-    st.vx, st.vy = st.vx * f, st.vy * f
+    local f = math.exp(-ph.friction / ph.mass * dt)               -- (a heavier handle glides further)
+    st.hvx, st.hvy = st.hvx * f, st.hvy * f
   else
-    local k = 160
-    local damp = 2 * 0.38 * math.sqrt(k)
-    st.vx = st.vx + (-k * (st.ux - rest_x) - damp * st.vx) * dt
-    st.vy = st.vy + (-k * (st.uy - rest_y) - damp * st.vy) * dt
+    local cdamp = 2 * ph.zeta * math.sqrt(ph.k * ph.mass)
+    st.hvx = st.hvx + ((-ph.k * (st.hx - rest_x) - cdamp * st.hvx) / ph.mass) * dt
+    st.hvy = st.hvy + ((-ph.k * (st.hy - rest_y) - cdamp * st.hvy) / ph.mass) * dt
   end
-  st.ux, st.uy = st.ux + st.vx * dt, st.uy + st.vy * dt
-  if st.ux < 0 then st.ux, st.vx = 0, -st.vx * 0.4 elseif st.ux > 1 then st.ux, st.vx = 1, -st.vx * 0.4 end
-  if st.uy < 0 then st.uy, st.vy = 0, -st.vy * 0.4 elseif st.uy > 1 then st.uy, st.vy = 1, -st.vy * 0.4 end
-  local slow = math.abs(st.vx) + math.abs(st.vy) < 0.03
-  if bh == 'spring' and slow and math.abs(st.ux - rest_x) + math.abs(st.uy - rest_y) < 0.004 then
-    st.ux, st.uy = rest_x, rest_y
-    apply(st.ux, st.uy)
-    st.mov, st.vx, st.vy = false, 0, 0
+  st.hx, st.hy = st.hx + st.hvx * dt, st.hy + st.hvy * dt
+  edges()
+  local slow = math.abs(st.hvx) + math.abs(st.hvy) < 0.03
+  if bh == 'spring' and slow and math.abs(st.hx - rest_x) + math.abs(st.hy - rest_y) < 0.004 then
+    st.hx, st.hy = rest_x, rest_y
+    st.mov, st.hvx, st.hvy = false, 0, 0
   elseif bh == 'inertia' and slow then
-    apply(st.ux, st.uy)
-    st.mov, st.vx, st.vy = false, 0, 0
-  else
-    apply(st.ux, st.uy)
+    st.mov, st.hvx, st.hvy = false, 0, 0
   end
+  st.ux, st.uy = st.hx, st.hy
+  apply(st.hx, st.hy)
 end
 
 -- text on the pad that can be read on any background (a gradient included): the text in the panel's ink with a thin halo of
@@ -235,7 +260,7 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
       st.ux = X.live and perf_xy_warp(X, X.cpos) or 0.5
       st.uy = Y.live and perf_xy_warp(Y, Y.cpos) or 0.5
       st.moved = false
-      st.vx, st.vy, st.pux = 0, 0, nil
+      st.hx, st.hy, st.hvx, st.hvy = st.ux, st.uy, 0, 0
     end
     if hov and ig.IsMouseDoubleClicked(ctx, 0) then                -- the defaults (and no dragging until the button is let go:
       st.dbl, st.mov = true, false                                 -- the handle would jump back to where the click was)
@@ -250,7 +275,6 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
         st.ux, st.uy = (mx - px) / side, 1 - (my - py) / side
       end
       st.ux, st.uy = clamp(st.ux, 0, 1), clamp(st.uy, 0, 1)
-      put(st.ux, st.uy)
       st.moved = true
     end
     perf_xy_motion(st, pm, ig.IsItemActive(ctx) and not st.dbl,
@@ -482,7 +506,7 @@ function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
     ig.SetCursorScreenPos(ctx, px, py)
     ig.InvisibleButton(ctx, '##xy' .. c.id, side, side)
     hov = ig.IsItemHovered(ctx)
-    if ig.IsItemActivated(ctx) then st.ux, st.uy = derived(); st.vx, st.vy, st.pux = 0, 0, nil end
+    if ig.IsItemActivated(ctx) then st.ux, st.uy = derived(); st.hx, st.hy, st.hvx, st.hvy = st.ux, st.uy, 0, 0 end
     if hov and ig.IsMouseDoubleClicked(ctx, 0) then
       st.dbl, st.mov = true, false                 -- (no dragging until the button is let go: the handle would jump back to the click)
       defaults(false)
@@ -495,7 +519,6 @@ function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
         st.ux, st.uy = (mx - px) / side, 1 - (my - py) / side
       end
       st.ux, st.uy = clamp(st.ux, 0, 1), clamp(st.uy, 0, 1)
-      apply(st.ux, st.uy)
     end
     local rx = (not corners and A4.x.live and A4.x.def_pos) and perf_xy_warp(A4.x, A4.x.def_pos) or 0.5
     local ry = (not corners and A4.y.live and A4.y.def_pos) and perf_xy_warp(A4.y, A4.y.def_pos) or 0.5
@@ -696,11 +719,17 @@ function perf_xy_params_box(c)
     if p.tr then return (p.caption and p.caption ~= '' and p.caption) or p.pname or '?', (ink & 0xFFFFFF00) | 0xB0 end
     return 'none yet', (ink & 0xFFFFFF00) | 0x60
   end
-  local axes, names = {}, {}
+  local axes, names, racks = {}, {}, {}
+  local day = S.daylight
   for _, a in ipairs(PERF_XY_SLOTS) do
     local ax = perf_axis(c, a)
     axes[a] = ax
     local nm, col = name_of(ax)
+    local p = ax.params
+    local tr = p.tr and perf_track(p.tr)
+    if pm.color then racks[a] = (pm.color << 8) | 0xFF
+    elseif tr and fx_guid_map(tr)[p.fx] then racks[a] = param_row_color(fx_color(tr, p.fx, track_color(tr)), perf_row(ax)) end
+    if racks[a] and p.tr and col ~= 0xFF6060FF then col = (mix(racks[a], day and BLACK or WHITE, 0.2) & 0xFFFFFF00) | 0xF0 end   -- (the rack's color)
     names[a] = { nm, col }
   end
   -- where each chain goes (its center) and where its name goes in the square: { chain x, y, text x, y, how (l left, r right, c centered) }
@@ -733,11 +762,19 @@ function perf_xy_params_box(c)
     local p = axes[a].params
     local nm = PERF_XY_NAMES[ptype][a]
     ig.SetCursorScreenPos(ctx, l[1] - sz / 2, l[2] - sz / 2)
-    if chain_button('##xylink' .. a, p.tr ~= nil, sz, p.tr and ('Unlink the %s parameter'):format(nm) or ('Choose the %s parameter...'):format(nm)) then
+    if chain_button('##xylink' .. a, p.tr ~= nil, sz, p.tr and ('Unlink the %s parameter'):format(nm) or ('Choose the %s parameter...'):format(nm), racks[a]) then
       if p.tr then
         p.tr, p.fx, p.idx, p.pname, p.row = nil, nil, nil, nil, nil
         perf_save('Unlink a control')
       else perf_open_cpick(axes[a]) end
+    end
+    if not corners then                       -- "go back to the default when released", next to its chain (under it on the left, beside it below)
+      if a == 'y' or a == 'y2' then ig.SetCursorScreenPos(ctx, l[1] - sz / 2, l[2] + sz / 2 + 2)
+      else ig.SetCursorScreenPos(ctx, l[1] + sz / 2 + 2, l[2] - sz / 2) end
+      if return_button('##xyret' .. a, p.ret == true, sz, 'Go back to the default when released: ' .. (p.ret and 'on (click to turn off)' or 'off (click to turn on)')) then
+        p.ret = not (p.ret == true)
+        perf_save('Change a control')
+      end
     end
   end
   ig.SetCursorScreenPos(ctx, x0 - shift, y0)
@@ -798,10 +835,8 @@ function perf_xy_axis_options(c, a)
                                   if row.def ~= nil then
                                     local rv, v = ig.Checkbox(ctx, 'Center the default on the pad (stretches each half)', pm.cen == true)
                                     if rv then pm.cen = v; perf_save('Change a control') end
-                                    rv, v = ig.Checkbox(ctx, 'Go back to the default when released', pm.ret == true)
-                                    if rv then pm.ret = v; perf_save('Change a control') end
                                   else
-                                    ig.TextDisabled(ctx, 'Set a default value to get the options that center it and go back to it.')
+                                    ig.TextDisabled(ctx, 'Set a default value to get the option that centers it.')
                                   end
                                 end })
     end
@@ -836,21 +871,47 @@ PERF_XY_BEHAV = { { 'basic', 'Basics' }, { 'inertia', 'Inertia' }, { 'spring', '
 -- its default (the middle without one), overshooting a little.
 function perf_xy_behaviour_options(c)
   local pm = c.params
+  local cur_k = pm.behav or 'basic'
   ig.AlignTextToFramePadding(ctx)
   ig.Text(ctx, 'Type')
   ig.SameLine(ctx)
   ig.SetNextItemWidth(ctx, 160)
   local cur = 'Basics'
-  for _, o in ipairs(PERF_XY_BEHAV) do if o[1] == (pm.behav or 'basic') then cur = o[2] end end
+  for _, o in ipairs(PERF_XY_BEHAV) do if o[1] == cur_k then cur = o[2] end end
   if ig.BeginCombo(ctx, '##xybehav', cur) then
     for _, o in ipairs(PERF_XY_BEHAV) do
-      if ig.Selectable(ctx, o[2], o[1] == (pm.behav or 'basic')) then pm.behav = o[1]; perf_save('Change a control') end
+      if ig.Selectable(ctx, o[2], o[1] == cur_k) then pm.behav = o[1]; perf_save('Change a control') end
     end
     ig.EndCombo(ctx)
   end
+  ig.PushTextWrapPos(ctx, 0)
   ig.TextDisabled(ctx, ({ basic = 'The handle follows the pointer.',
                           inertia = 'Let go while moving: the handle keeps gliding and slows down.',
-                          spring = 'Let go: the handle springs back to the default (the middle without one).' })[pm.behav or 'basic'])
+                          spring = 'Let go: the handle springs back to the default (the middle without one).' })[cur_k])
+  ig.PopTextWrapPos(ctx)
+  local function slider(label, key, tip)
+    ig.AlignTextToFramePadding(ctx)
+    ig.Text(ctx, label)
+    if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, tip) end
+    ig.SameLine(ctx, 110)
+    ig.SetNextItemWidth(ctx, -1)
+    local v = pm[key]; if v == nil then v = PERF_XY_PHYS_DEFAULT[key] end
+    local rv, nv = ig.SliderDouble(ctx, '##xyb' .. key, v, 0, 1, '%.2f')
+    if rv then pm[key] = nv end
+    if ig.IsItemDeactivatedAfterEdit(ctx) then perf_save('Change a control') end
+    if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, tip) end
+  end
+  if cur_k == 'inertia' then
+    slider('Weight', 'bw', 'How heavy the handle is: a heavier one glides further.')
+    slider('Friction', 'bfr', 'How much the surface slows the handle: low, it glides for a long time; high, it stops soon.')
+    slider('Bounciness', 'bbo', 'How much speed it keeps when it hits an edge: 0 stops dead, 1 bounces back as fast.')
+  elseif cur_k == 'spring' then
+    slider('Weight', 'bw', 'How heavy the handle is: a heavier one is slower to move and to come back.')
+    slider('Stiffness', 'bk', 'How hard the spring pulls it back to the default.')
+    slider('Damping', 'bd', 'How quickly the swinging dies out: low, it overshoots and wobbles; high, it creeps back.')
+    slider('Stretchiness', 'bst', 'How elastic the hold on the pointer is: 0, the handle sticks to the pointer; high, it trails behind it and swings.')
+    slider('Bounciness', 'bbo', 'How much speed it keeps when it hits an edge: 0 stops dead, 1 bounces back as fast.')
+  end
 end
 
 PERF_XY_PADS = { { 'basic', 'Basic' }, { 'pairs', 'Opposite pairs' }, { 'corners', 'Corners' } }          -- the kinds of pad
