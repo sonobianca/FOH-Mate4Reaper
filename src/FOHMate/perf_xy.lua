@@ -119,7 +119,7 @@ end
 PERF_XY_PHYS_DEFAULT = { bw = 0.2, bfr = 0.35, bbo = 0.4, bk = 0.5, bd = 0.27, bst = 0 }
 function perf_xy_phys(pm)
   local function v(k) local x = pm[k]; if x == nil then x = PERF_XY_PHYS_DEFAULT[k] end; return clamp(x, 0, 1) end
-  return { mass = 0.3 + 3.7 * v('bw'), friction = 0.4 + 8 * v('bfr') ^ 1.5, bounce = v('bbo'),
+  return { mass = 0.3 + 3.7 * v('bw'), friction = 0.4 + 8 * v('bfr') ^ 1.5, bounce = (pm.behav == 'inertia') and v('bbo') or 0,
            k = 20 + 580 * v('bk') ^ 2, zeta = 0.05 + 1.2 * v('bd'), stretch = v('bst') }
 end
 
@@ -241,8 +241,10 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
   -- when the key is let go
   if st.latched and not mod_down('alt') then
     st.latched = false
-    if X.live and X.pm.ret and X.def_pos then perf_xy_apply(X, X.def_pos) end
-    if Y.live and Y.pm.ret and Y.def_pos then perf_xy_apply(Y, Y.def_pos) end
+    if (pm.behav or 'basic') == 'basic' then
+      if X.live and X.pm.ret and X.def_pos then perf_xy_apply(X, X.def_pos) end
+      if Y.live and Y.pm.ret and Y.def_pos then perf_xy_apply(Y, Y.def_pos) end
+    end
   end
 
   -- the pointer on the pad
@@ -281,7 +283,7 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
                    X.live and X.def_pos and perf_xy_warp(X, X.def_pos) or 0.5, Y.live and Y.def_pos and perf_xy_warp(Y, Y.def_pos) or 0.5, put)
     if ig.IsItemDeactivated(ctx) then st.dbl = false end
     if ig.IsItemDeactivated(ctx) and mod_down('alt') then st.latched = true      -- (waits for the key)
-    elseif ig.IsItemDeactivated(ctx) then                          -- let go: an axis that goes back to its default does
+    elseif ig.IsItemDeactivated(ctx) and (pm.behav or 'basic') == 'basic' then   -- let go: an axis that goes back to its default does
       if X.live and X.pm.ret and X.def_pos then perf_xy_apply(X, X.def_pos) end
       if Y.live and Y.pm.ret and Y.def_pos then perf_xy_apply(Y, Y.def_pos) end
     end
@@ -499,7 +501,7 @@ function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
     end
   end
 
-  if st.latched and not mod_down('alt') then st.latched = false; if not corners then defaults(true) end end
+  if st.latched and not mod_down('alt') then st.latched = false; if not corners and (pm.behav or 'basic') == 'basic' then defaults(true) end end
 
   local hov = false
   if live_n > 0 and not design then
@@ -525,7 +527,7 @@ function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
     perf_xy_motion(st, pm, ig.IsItemActive(ctx) and not st.dbl, rx, ry, apply)
     if ig.IsItemDeactivated(ctx) then st.dbl = false end
     if ig.IsItemDeactivated(ctx) and mod_down('alt') then st.latched = true
-    elseif ig.IsItemDeactivated(ctx) and not corners then defaults(true) end
+    elseif ig.IsItemDeactivated(ctx) and not corners and (pm.behav or 'basic') == 'basic' then defaults(true) end
     if hov and ig.IsWindowHovered(ctx) then
       row_hot_now, row_hot_col_now = hot_fx, padbase
       hint_hovered('Drag: move the handle  \194\183  Shift: finer  \194\183  double-click: the defaults')
@@ -771,7 +773,9 @@ function perf_xy_params_box(c)
     if not corners then                       -- "go back to the default when released", next to its chain (under it on the left, beside it below)
       if a == 'y' or a == 'y2' then ig.SetCursorScreenPos(ctx, l[1] - sz / 2, l[2] + sz / 2 + 2)
       else ig.SetCursorScreenPos(ctx, l[1] + sz / 2 + 2, l[2] - sz / 2) end
-      if return_button('##xyret' .. a, p.ret == true, sz, 'Go back to the default when released: ' .. (p.ret and 'on (click to turn off)' or 'off (click to turn on)')) then
+      local free = (pm.behav or 'basic') == 'basic'
+      if return_button('##xyret' .. a, p.ret == true, sz, free and ('Go back to the default when released: ' .. (p.ret and 'on (click to turn off)' or 'off (click to turn on)'))
+                       or 'Not with Inertia or Spring: they have their own way of moving', not free) then
         p.ret = not (p.ret == true)
         perf_save('Change a control')
       end
@@ -798,14 +802,14 @@ function perf_xy_axis_options(c, a)
   ig.AlignTextToFramePadding(ctx)
   ig.Text(ctx, 'Name')
   ig.SameLine(ctx)
-  ig.SetNextItemWidth(ctx, -1)
+  ig.SetNextItemWidth(ctx, field_right())
   local rvc, cap = ig.InputTextWithHint(ctx, '##xycap', 'the parameter\'s name when empty', pm.caption or '')
   if rvc then pm.caption = (cap ~= '') and cap or nil; perf_save('Change a control') end
   if txt then
     ig.AlignTextToFramePadding(ctx)
     ig.Text(ctx, 'Control')
     ig.SameLine(ctx)
-    ig.SetNextItemWidth(ctx, -1)
+    ig.SetNextItemWidth(ctx, field_right())
     local cur = 'Automatic'
     for _, o in ipairs(PERF_XY_KINDS) do if o[1] == pm.kind then cur = o[2] end end
     if ig.BeginCombo(ctx, '##xykind', cur) then
@@ -894,7 +898,7 @@ function perf_xy_behaviour_options(c)
     ig.Text(ctx, label)
     if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, tip) end
     ig.SameLine(ctx, 110)
-    ig.SetNextItemWidth(ctx, -1)
+    ig.SetNextItemWidth(ctx, field_right())
     local v = pm[key]; if v == nil then v = PERF_XY_PHYS_DEFAULT[key] end
     local rv, nv = ig.SliderDouble(ctx, '##xyb' .. key, v, 0, 1, '%.2f')
     if rv then pm[key] = nv end
@@ -910,7 +914,6 @@ function perf_xy_behaviour_options(c)
     slider('Stiffness', 'bk', 'How hard the spring pulls it back to the default.')
     slider('Damping', 'bd', 'How quickly the swinging dies out: low, it overshoots and wobbles; high, it creeps back.')
     slider('Stretchiness', 'bst', 'How elastic the hold on the pointer is: 0, the handle sticks to the pointer; high, it trails behind it and swings.')
-    slider('Bounciness', 'bbo', 'How much speed it keeps when it hits an edge: 0 stops dead, 1 bounces back as fast.')
   end
 end
 

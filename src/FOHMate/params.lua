@@ -1619,7 +1619,7 @@ function draw_param_row_settings(P, tr, fxi, first, row, k, o)
       local label = modes[1][2]
       for _, m in ipairs(modes) do if m[1] == shown then label = m[2] end end
       ig.SameLine(ctx)
-      ig.SetNextItemWidth(ctx, -1)
+      ig.SetNextItemWidth(ctx, field_right())
       if ig.BeginCombo(ctx, '##limmode', label) then
         for _, m in ipairs(modes) do
           if ig.Selectable(ctx, m[2], row.lim == m[1]) and row.lim ~= m[1] then m[3]() end
@@ -1724,7 +1724,7 @@ function draw_param_row_settings(P, tr, fxi, first, row, k, o)
       local bw = ig.GetFrameHeight(ctx)
       local sp = select(1, ig.GetStyleVar(ctx, ig.StyleVar_ItemSpacing()))
       local btns = bw
-      local bx = ig.GetCursorPosX(ctx) + math.max(0, select(1, ig.GetContentRegionAvail(ctx)) - btns)
+      local bx = ig.GetCursorPosX(ctx) + math.max(0, select(1, ig.GetContentRegionAvail(ctx)) - btns - box_pad())
       -- the ranges never overlap: each stays the gap (Settings) away from the others
       -- (stepped: at least two steps, so a step between them stays out)
       local gap = param_range_gap()
@@ -1776,7 +1776,7 @@ function draw_param_row_settings(P, tr, fxi, first, row, k, o)
       if #vals == 0 then ig.TextDisabled(ctx, 'No values yet: add some below.') end
       local bw = ig.GetFrameHeight(ctx)
       local sp = select(1, ig.GetStyleVar(ctx, ig.StyleVar_ItemSpacing()))
-      local bx = ig.GetCursorPosX(ctx) + math.max(0, select(1, ig.GetContentRegionAvail(ctx)) - 3 * bw - 2 * sp)
+      local bx = ig.GetCursorPosX(ctx) + math.max(0, select(1, ig.GetContentRegionAvail(ctx)) - 3 * bw - 2 * sp - box_pad())
       -- the boxes are in the parameter's color (as readable as its name in the tree), the unit outside
       local rcol = param_row_color(fx_color(tr, g, track_color(tr)), row)
       local bgc = ig.GetStyleColor(ctx, ig.Col_WindowBg())
@@ -1817,7 +1817,7 @@ function draw_param_row_settings(P, tr, fxi, first, row, k, o)
         for _, x in ipairs(vals) do if math.abs(x - v) < 1e-5 then return end end
         local nv = copy(); nv[#nv + 1] = v; put(nv)
       end
-      local W = select(1, ig.GetContentRegionAvail(ctx))
+      local W = select(1, ig.GetContentRegionAvail(ctx)) - box_pad()
       if k.items then
         ig.SetNextItemWidth(ctx, W)
         if ig.BeginCombo(ctx, '##ladd', 'Add one of its values...') then
@@ -1932,7 +1932,7 @@ function draw_param_control_panel(P, fxs, gm, targets)
     if P.nick_key ~= nkey or not P.nick_edit then
       P.nick_key, P.nick, P.nick_row, P.nick_tr = nkey, row and row.name or '', row, tr
     end
-    ig.SetNextItemWidth(ctx, -1)
+    ig.SetNextItemWidth(ctx, field_right())
     if not row then ig.BeginDisabled(ctx) end
     local rv, nv = ig.InputTextWithHint(ctx, '##nick' .. nkey, row and 'Nickname (empty: its own name)'
                                         or 'Nickname: add it to the quick access panel first', P.nick)

@@ -344,6 +344,11 @@ function frame_end()
   ig.Dummy(ctx, 0, 3)
 end
 
+-- the room kept at the right of a box or a frame (the inspector's folding sections and framed groups): fields that stretch to
+-- the edge stop this far short of it, so they never touch the outline
+function box_pad() return (#SECT_STACK > 0 or #FRAME_STK > 0) and 8 or 0 end
+function field_right() return -math.max(1, box_pad()) end      -- (the width for SetNextItemWidth: to the edge, less the room)
+
 -- id: only for popups that are not critical. The box then has a "Don't show this
 -- again" checkbox; once hidden, the popup is answered "yes" without showing.
 -- alt: a second answer, { label = ..., fn = ... }, as a button between the first one and Cancel.

@@ -52,7 +52,7 @@ function draw_range_bar(id, lo, hi, o)
   local z = range_bar_sizes(fh)
   ig.SetCursorPosY(ctx, ig.GetCursorPosY(ctx) + z.pad_top)       -- room for the range handle
   local x0 = ig.GetCursorPosX(ctx)
-  local width = o.width or (ig.GetContentRegionAvail(ctx))
+  local width = o.width or ((ig.GetContentRegionAvail(ctx)) - box_pad())
   local nlo, ulo, islo = o.text(lo)
   local nhi, uhi, ishi = o.text(hi)
   local unitw = math.max((ig.CalcTextSize(ctx, ulo)), (ig.CalcTextSize(ctx, uhi)))

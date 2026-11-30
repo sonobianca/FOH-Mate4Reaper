@@ -591,28 +591,29 @@ end
 
 -- A small toggle drawn as a return arrow (a U-turn): on, it is lit and framed. For "go back to the default when released".
 -- Placed at the cursor, sz pixels square. Returns true when clicked.
-function return_button(id, on, sz, tip)
+function return_button(id, on, sz, tip, disabled)
   local x, y = ig.GetCursorScreenPos(ctx)
   ig.InvisibleButton(ctx, id, sz, sz)
   local hov = ig.IsItemHovered(ctx)
   local dl = ig.GetWindowDrawList(ctx)
   local ink = ig.GetStyleColor(ctx, ig.Col_Text())
-  local col = (ink & 0xFFFFFF00) | (on and 0xFF or (hov and 0xC0 or 0x70))
+  local col = (ink & 0xFFFFFF00) | (disabled and 0x35 or (on and 0xFF or (hov and 0xC0 or 0x70)))
   local cx, cy = x + sz / 2, y + sz / 2
-  if on then
+  if on and not disabled then
     ig.DrawList_AddRectFilled(dl, x + 1, y + 1, x + sz - 1, y + sz - 1, (ink & 0xFFFFFF00) | 0x22, 5, 0)
     ig.DrawList_AddRect(dl, x + 1.5, y + 1.5, x + sz - 1.5, y + sz - 1.5, (ink & 0xFFFFFF00) | 0x90, 5, 0, 1)
   end
   local r = sz * 0.26
-  local a0, a1 = 0.15 * math.pi, 1.8 * math.pi          -- an arc almost all the way round, clockwise, ending in an arrowhead
+  -- an arc almost all the way round, counter-clockwise (the mirror of a clockwise one), ending in an arrowhead
+  local a0, a1 = 0.85 * math.pi, -0.8 * math.pi
   ig.DrawList_PathArcTo(dl, cx, cy, r, a0, a1, 20)
   ig.DrawList_PathStroke(dl, col, 0, math.max(1.5, sz * 0.08))
   local ex, ey = cx + math.cos(a1) * r, cy + math.sin(a1) * r
-  local tx, ty = -math.sin(a1), math.cos(a1)              -- (the way it is going there)
+  local tx, ty = math.sin(a1), -math.cos(a1)              -- (the way it is going there)
   local nx, ny = math.cos(a1), math.sin(a1)
   local h = sz * 0.17
   ig.DrawList_AddTriangleFilled(dl, ex + tx * h, ey + ty * h, ex - tx * h * 0.2 + nx * h * 0.8, ey - ty * h * 0.2 + ny * h * 0.8,
                                 ex - tx * h * 0.2 - nx * h * 0.8, ey - ty * h * 0.2 - ny * h * 0.8, col)
   if tip and hov then ig.SetTooltip(ctx, tip) end
-  return ig.IsItemClicked(ctx, 0)
+  return (not disabled) and ig.IsItemClicked(ctx, 0)
 end

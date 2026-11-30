@@ -116,7 +116,7 @@ function perf_label_options(c, several)
   if pm.multi then
     rv, v = ig.InputTextMultiline(ctx, '##ltext', pm.text or '', -1, 90)
   else
-    ig.SetNextItemWidth(ctx, -1)
+    ig.SetNextItemWidth(ctx, field_right())
     rv, v = ig.InputText(ctx, '##ltext', pm.text or '')
   end
   if rv then pm.text = v end
@@ -211,7 +211,7 @@ function perf_frame_options(c, several)
     ig.TextDisabled(ctx, 'Each frame keeps its own title.')
   else
     ig.Text(ctx, 'Title (none when empty)')
-    ig.SetNextItemWidth(ctx, -1)
+    ig.SetNextItemWidth(ctx, field_right())
     local rv, v = ig.InputText(ctx, '##ftitle', pm.title or '')
     if rv then pm.title = v end
     if ig.IsItemDeactivatedAfterEdit(ctx) then perf_save('Change a control') end
@@ -344,7 +344,7 @@ function draw_perf_cinsp()
       end
       if perf_single(c) and not multi then
         -- the caption, shown under the control instead of the parameter's name
-        ig.SetNextItemWidth(ctx, -1)
+        ig.SetNextItemWidth(ctx, field_right())
         local rvc, cap = ig.InputTextWithHint(ctx, '##capt', 'Caption (the parameter\'s name when empty)', pm.caption or '')
         if rvc then pm.caption = (cap ~= '') and cap or nil; perf_save('Change a control') end
       end
@@ -428,7 +428,7 @@ function draw_perf_cinsp()
         if perf_dial(c) and not multi then
         ig.Text(ctx, 'Control')
         ig.SameLine(ctx)
-        ig.SetNextItemWidth(ctx, -1)
+        ig.SetNextItemWidth(ctx, field_right())
         local cur = 'Automatic'
         for _, o in ipairs(PARAM_CONTROL_OPTS) do if o[1] == pm.kind then cur = o[2] end end
         if ig.BeginCombo(ctx, '##ckind', cur) then
