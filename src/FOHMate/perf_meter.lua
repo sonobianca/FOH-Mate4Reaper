@@ -86,7 +86,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
     t = fit_text(t, maxw)
     ig.DrawList_AddText(dl, math.floor(cx - ig.CalcTextSize(ctx, t) / 2), math.floor(ty), txt, t)
   end
-  ig.DrawList_PushClipRect(dl, x + 1, y + 1, x + w - 1, y + h - 1, true)
+  ig.DrawList_PushClipRect(dl, x - 1, y - 1, x + w + 1, y + h + 1, true)
   -- from the top: the rack's name, the clip squares, the bars (with the scale), the levels, the point
   -- the labels' frames are outside the meter's own frame, as wide as it: the rack's name above, the point below
   local fh = lh + 4
