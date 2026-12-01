@@ -9,7 +9,8 @@
 -- pm.mrack: the rack's track GUID, pm.mpt: the point, pm.mrd: the reading.
 
 PERF_METER_PTS = { { 'in', 'Input', 'The signal entering the rack.' },
-                   { 'out', 'Output', 'The signal leaving the rack (the level of its track).' } }
+                   { 'out', 'Output', 'The signal leaving the rack (the level of its track).' },
+                   { 'sc', 'Sidechain', 'The key signal one of the rack\'s FX listens to (a compressor, a gate...). Peak only.' } }
 PERF_METER_RDS = { { 'peak', 'Peak', 'The highest sample: a line holds the peak for a while, the square lights above 0 dB.' },
                    { 'tp', 'True peak', 'The highest level of the signal between the samples too (4 times oversampled). Measured only while a meter asks for it.' },
                    { 'rmsf', 'RMS fast', 'The averaged level over about 50 ms: follows the signal closely.' },
@@ -46,12 +47,42 @@ function perf_meter_rack_name(tr)
   return nm
 end
 
+-- The key of an FX (the Sidechain point): the FX listens to a pair of the rack's track channels (sc_read), whose peak is read
+-- like a track's. A state per meter (levels with fall, hold, clip): { chan, mono, lv, hold, clip }
+PERF_METER_SCS = {}
+function perf_meter_sc(c, tr)
+  local pm = c.params
+  local k = PERF_METER_SCS[c.id]
+  if not k then k = { lv = { -150, -150 }, hold = { -150, -150 }, clip = { false, false }, t = -1, f = 0 }; PERF_METER_SCS[c.id] = k end
+  local now = reaper.time_precise()
+  if now - k.t >= 0.5 or k.guid ~= pm.mfx then                           -- which channels, twice a second
+    k.t, k.guid = now, pm.mfx
+    k.chan = pm.mfx and sc_read(tr)[pm.mfx] or nil
+    local fxi = pm.mfx and fx_guid_map(tr)[pm.mfx]
+    if not fxi then k.chan = nil end
+    k.mono = fxi and sc_kind(tr, fxi) ~= 2 or false
+  end
+  if k.f == FRAME then return k end
+  local dt = clamp(now - (k.tp or now), 0, 0.25)
+  k.tp, k.f = now, FRAME
+  if not k.chan then return k end
+  local fall = METER_FALL * dt
+  for i = 1, k.mono and 1 or 2 do
+    local db = amp_to_db(reaper.Track_GetPeakInfo(tr, k.chan + i - 1))
+    k.lv[i] = math.max(db, k.lv[i] - fall)
+    mark(k.hold, k.clip, i, db)
+  end
+  if k.mono then k.lv[2], k.hold[2], k.clip[2] = k.lv[1], k.hold[1], k.clip[1] end
+  return k
+end
+
 function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local pm = c.params
   local tr = pm.mrack and perf_track(pm.mrack)
   local slot = tr and perf_meter_slot(tr)
   if pm.mrd == 'ms' then pm.mrd, pm.ms = 'rmss', true end              -- (Mid / Side used to be a reading of its own)
   local pt, rd = (pm.mpt or 'out'), (pm.mrd or 'peak')
+  if pt == 'sc' then rd = 'peak' end                                      -- (the key can only be read as a peak)
   local grey = (ink & 0xFFFFFF00)
   local live = slot ~= nil
   local rc = live and rack_colors(track_color(tr), false)
@@ -86,13 +117,14 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local st = (pt == 'in') and 0 or 1
   local sfx = (pt == 'in') and '_in' or '_out'
   local shape = PERF_METER_SHAPE[rd] or 'db'
-  local ms = pm.ms == true and shape == 'db'                              -- Mid / Side instead of Left / Right
+  local ms = pm.ms == true and shape == 'db' and pt ~= 'sc'                            -- Mid / Side instead of Left / Right
   local bit = perf_meter_bit(rd, ms)
   if bit and not S.no_meters then meter_want(m, st, bit) end
   local mono = (pt == 'in' and io_in or io_out) == W_MONO and not ms
   local lv, hold, clip                                                   -- (db bars)
   local off, nohold = { -150, -150 }, { false, false }
   local val                                                              -- (the other shapes: one number)
+  local sc = pt == 'sc' and perf_meter_sc(c, tr)                         -- the key's own readings (read from the rack's track channels)
   local rf, rs, cs, cf = m['rf' .. sfx], m['rs' .. sfx], m['cs' .. sfx], m['cf' .. sfx]
   local function pdb(p) return p > 1e-15 and 10.0 * math.log(p, 10) or -150 end
   local function midside(c) return { pdb((c[1] + c[2] + 2 * c[3]) / 4), pdb(math.max(0, c[1] + c[2] - 2 * c[3]) / 4) } end
@@ -113,6 +145,10 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
     val = den > 1e-12 and clamp(cs[3] / den, -1, 1) or 0
   elseif rd == 'bal' then
     val = (rs[1] > -100 or rs[2] > -100) and clamp(math.max(rs[2], -100) - math.max(rs[1], -100), -12, 12) or 0
+  end
+  if pt == 'sc' then
+    if sc and sc.chan then lv, hold, clip, mono = sc.lv, sc.hold, sc.clip, sc.mono
+    else lv, hold, clip, mono = off, off, nohold, false end
   end
   local txt = (ink & 0xFFFFFF00) | 0xC8
   local function label(t, cx, ty, maxw)
@@ -284,7 +320,10 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   if not design then                                            -- a click resets the peak hold and the clip squares
     ig.SetCursorScreenPos(ctx, x, y)
     ig.InvisibleButton(ctx, '##mt' .. c.id, w, h)
-    if ig.IsItemClicked(ctx, 0) then reset_markers() end
+    if ig.IsItemClicked(ctx, 0) then
+      reset_markers()
+      for _, k in pairs(PERF_METER_SCS) do k.hold, k.clip = { -150, -150 }, { false, false } end
+    end
     if ig.IsItemHovered(ctx) then
       ig.SetTooltip(ctx, perf_meter_find(PERF_METER_RDS, rd)[2] .. '. Click to reset peak hold and clip markers (all racks)')
     end
@@ -308,6 +347,16 @@ function perf_meter_combo(id, list, cur)
 end
 
 -- the Inspector: which rack, where on it, what to show
+-- the control turns wide (flat: one cell high) or tall with its reading, kept inside the grid (outside it a control is not shown)
+function perf_meter_turn(c, flat)
+  if flat and c.ch > c.cw then c.cw, c.ch = c.ch, 1 elseif not flat and c.cw > c.ch then c.cw, c.ch = 1, c.cw end
+  local g = PERF_GRID
+  if g then
+    c.cw, c.ch = math.min(c.cw, g.cols), math.min(c.ch, g.rows)
+    c.col, c.row = clamp(c.col, 0, g.cols - c.cw), clamp(c.row, 0, g.rows - c.ch)
+  end
+end
+
 function perf_meter_options(c, several)
   local pm = c.params
   if several then ig.TextDisabled(ctx, 'Each meter keeps its own rack and reading.'); return end
@@ -328,26 +377,52 @@ function perf_meter_options(c, several)
   end
   field_caption('Point', COL)
   local k = perf_meter_combo('mpt', PERF_METER_PTS, pm.mpt or 'out')
-  if k then pm.mpt = k; perf_save('Change a control') end
+  if k then
+    pm.mpt = k
+    if k == 'sc' and PERF_METER_SHAPE[pm.mrd or 'peak'] ~= 'db' then pm.mrd = 'peak'; perf_meter_turn(c, false) end
+    perf_save('Change a control')
+  end
+  if pm.mpt == 'sc' then                                         -- the key of which FX; only the peak can be read there
+    field_caption('Key of', COL)
+    local tr = pm.mrack and perf_track(pm.mrack)
+    local list, cur = {}, nil
+    if tr then
+      local map, fxm = sc_read(tr), fx_guid_map(tr)
+      for g in pairs(map) do
+        local fxi = fxm[g]
+        if fxi then
+          local _, nm = reaper.TrackFX_GetFXName(tr, fxi, '')
+          list[#list + 1] = { g, (nm:gsub('^%w+: ', '')), fxi }
+          if g == pm.mfx then cur = list[#list][2] end
+        end
+      end
+      table.sort(list, function(a, b) return a[3] < b[3] end)
+    end
+    ig.SetNextItemWidth(ctx, field_right())
+    if ig.BeginCombo(ctx, '##mfx', cur or (#list == 0 and 'No FX with a key' or 'Choose an FX...')) then
+      for _, it in ipairs(list) do
+        if ig.Selectable(ctx, it[2] .. '##mf' .. it[1], it[1] == pm.mfx) then pm.mfx = it[1]; perf_save('Change a control') end
+      end
+      ig.EndCombo(ctx)
+    end
+    ig.PushTextWrapPos(ctx, 0)
+    ig.TextDisabled(ctx, 'The level of the key signal this FX listens to. Peak only.')
+    ig.PopTextWrapPos(ctx)
+  else
   field_caption('Reading', COL)
   k = perf_meter_combo('mrd', PERF_METER_RDS, pm.mrd or 'peak')
   if k then
     pm.mrd = k
-    local flat = PERF_METER_SHAPE[k] == 'side' or PERF_METER_SHAPE[k] == 'mid'      -- these lie down: wide and one cell high
-    if flat and c.ch > c.cw then c.cw, c.ch = c.ch, 1 elseif not flat and c.cw > c.ch then c.cw, c.ch = 1, c.cw end
-    local g = PERF_GRID                                          -- (kept inside the grid: outside it a control is not shown)
-    if g then
-      c.cw, c.ch = math.min(c.cw, g.cols), math.min(c.ch, g.rows)
-      c.col, c.row = clamp(c.col, 0, g.cols - c.cw), clamp(c.row, 0, g.rows - c.ch)
-    end
+    perf_meter_turn(c, PERF_METER_SHAPE[k] == 'side' or PERF_METER_SHAPE[k] == 'mid')
     perf_save('Change a control')
   end
-  if PERF_METER_SHAPE[pm.mrd or 'peak'] == 'db' then              -- Mid / Side instead of Left / Right, for any of these readings
+  end
+  if pm.mpt ~= 'sc' and PERF_METER_SHAPE[pm.mrd or 'peak'] == 'db' then              -- Mid / Side instead of Left / Right, for any of these readings
     local rv, v = ig.Checkbox(ctx, 'Mid / Side instead of Left / Right', pm.ms == true)
     if rv then pm.ms = v; perf_save('Change a control') end
     if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'The bars show the sum of the channels (Mid) and their difference (Side). Measured only while a meter asks for it.') end
   end
-  local bit = perf_meter_bit(pm.mrd or 'peak', pm.ms == true and PERF_METER_SHAPE[pm.mrd or 'peak'] == 'db')
+  local bit = pm.mpt ~= 'sc' and perf_meter_bit(pm.mrd or 'peak', pm.ms == true and PERF_METER_SHAPE[pm.mrd or 'peak'] == 'db')
   if bit and pm.mrack then                                       -- an extra measurement: how many meters ask for it
     local tr = perf_track(pm.mrack)
     local mm = tr and meters[reaper.GetTrackGUID(tr)]
