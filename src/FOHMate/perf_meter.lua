@@ -97,20 +97,19 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   end
   local lvl_y
   if show_lvl then bot = bot - lh; lvl_y = bot; bot = bot - 1 end
-  -- the bars and the scale, as one group in the middle: a mono meter has the scale on both sides of its bar, a stereo
-  -- meter has it between its two bars
-  local sw = show_scale and (ig.CalcTextSize(ctx, '-80') + 4) or 0       -- the scale's width (one side)
-  local bw, gx, mid                                                      -- a bar's width, the left bar's x, the stereo scale's x
+  -- the bars as one group in the middle, with a comfortable margin to the edges: a stereo meter's two bars are apart by
+  -- half a bar's width at least. The scale is marks only: a short line across each bar's edges (the 0 over the bar)
+  local MG, EXT = 8, 3                                                   -- the margin to the control's edge, the marks' reach
+  local bw, gx, x2
   if mono then
-    bw = math.min(w - 6 - 2 * sw, METER_W * 1.6)
+    bw = math.min(w - 2 * (MG + EXT), METER_W * 1.6)
     gx = x + (w - bw) / 2
   else
-    bw = math.min((w - 6 - sw - 4) / 2, METER_W * 0.8)
-    gx = x + (w - (2 * bw + sw + 4)) / 2
-    mid = gx + bw + 2 + sw / 2
+    bw = math.min((w - 2 * MG) / 2.5, METER_W * 0.8)
+    gx = x + (w - 2.5 * bw) / 2
+    x2 = gx + 1.5 * bw
   end
-  local gw = mono and bw or (2 * bw + sw + 4)
-  local x2 = mono and gx or (gx + bw + sw + 4)                          -- (the right bar's x)
+  bw = math.max(bw, 3)
   local by1 = top
   if rd == 'peak' then                                                   -- the clip squares
     local cc = function(on) return on and 0xFF2020FF or T.clip_off end
@@ -123,41 +122,30 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   end
   local by2 = bot
   if by2 - by1 > 8 then
+    local xs = mono and { gx } or { gx, x2 }
+    local function marks(zero)                                           -- (the 0 mark apart: over the bars)
+      for _, db in ipairs(PERF_METER_TICKS) do
+        if db >= METER_MIN and db <= METER_MAX and (db == 0) == zero then
+          local ty = math.floor(by2 - meter_frac(db) * (by2 - by1)) + 0.5
+          for _, bx in ipairs(xs) do ig.DrawList_AddLine(dl, bx - EXT, ty, bx + bw + EXT, ty, txt, 1) end
+        end
+      end
+    end
+    if show_scale then marks(false) end
     if mono then
       draw_bar(dl, gx, by1, by2, bw, math.max(lv[1], lv[2]), math.max(hold[1], hold[2]), clip[1] or clip[2])
     else
       draw_bar(dl, gx, by1, by2, bw, lv[1], hold[1], clip[1])
       draw_bar(dl, x2, by1, by2, bw, lv[2], hold[2], clip[2])
     end
-    if show_scale then                                           -- the marks, with their numbers (no unit)
-      local last = math.huge
-      for _, db in ipairs(PERF_METER_TICKS) do
-        if db >= METER_MIN and db <= METER_MAX then
-          local ty = by2 - meter_frac(db) * (by2 - by1)
-          if last - ty >= lh - 1 then
-            local t = (db > 0 and '+' or '') .. tostring(db)
-            local tw = ig.CalcTextSize(ctx, t)
-            local yy = math.floor(ty - lh / 2)
-            if mono then
-              ig.DrawList_AddLine(dl, gx - 2, ty, gx, ty, txt, 1)
-              ig.DrawList_AddText(dl, math.floor(gx - 3 - tw), yy, txt, t)
-              ig.DrawList_AddLine(dl, gx + bw, ty, gx + bw + 2, ty, txt, 1)
-              ig.DrawList_AddText(dl, math.floor(gx + bw + 3), yy, txt, t)
-            else
-              ig.DrawList_AddText(dl, math.floor(mid - tw / 2), yy, txt, t)
-            end
-            last = ty
-          end
-        end
-      end
-    end
+    if show_scale then marks(true) end
   end
   if show_lvl then                                               -- the levels: two side by side for a stereo meter
     local function num(db) return db <= -100 and '-inf' or ('%.1f'):format(db) end
-    if mono then label(num(math.max(lv[1], lv[2])), gx + bw / 2, lvl_y, bw + 2 * sw)
+    if mono then label(num(math.max(lv[1], lv[2])), gx + bw / 2, lvl_y, w - 2 * MG)
     else
-      label(num(lv[1]), gx + bw / 2, lvl_y, bw + sw)
-      label(num(lv[2]), x2 + bw / 2, lvl_y, bw + sw)
+      label(num(lv[1]), gx + bw / 2, lvl_y, 2 * bw)
+      label(num(lv[2]), x2 + bw / 2, lvl_y, 2 * bw)
     end
   end
   ig.DrawList_PopClipRect(dl)
