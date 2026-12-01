@@ -1503,7 +1503,7 @@ function perf_valuebox(c, dl, x, y, w, h, ink, design, sel_col, selected)
 end
 
 -- how each kind of control is drawn (the panel calls it with the control's area)
-PERF_DRAW = { encoder = perf_encoder, slider = perf_encoder, button = perf_button, valuebox = perf_valuebox, label = perf_label, meter = perf_meter }
+PERF_DRAW = { encoder = perf_encoder, slider = perf_encoder, button = perf_button, valuebox = perf_valuebox, label = perf_label }
 
 -- Linking the control c to a parameter: t = { tr, guid, idx, name } (param_pick_targets)
 function perf_assign(c, t)

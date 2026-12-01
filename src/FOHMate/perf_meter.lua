@@ -98,6 +98,8 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   end
 end
 
+PERF_DRAW.meter = perf_meter                                   -- (this module loads after perf_panel)
+
 -- a drop-down of choices { key, label, tip }: returns the new key when one is picked
 function perf_meter_combo(id, list, cur)
   local picked
