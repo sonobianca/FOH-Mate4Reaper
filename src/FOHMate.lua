@@ -23,7 +23,7 @@
 
 local _ENV = setmetatable({}, { __index = _G })
 
-VERSION         = '0.15.133'   -- major.minor.revision, shown in the window's title bar
+VERSION         = '0.15.134'   -- major.minor.revision, shown in the window's title bar
 PREFIX          = 'RACK:'   -- track name prefix (case-insensitive); not editable at run time
 GLOW_M          = 6         -- room left around the racks for the selection glow
 NAME_FONT_SIZE  = 16        -- rack name font (bold)
@@ -144,6 +144,7 @@ function loop()
   announce_crash()
   check_new_fx(now)
   param_ext_snap(now)
+  perf_tick_hidden()
 
   if now - last_scan > SCAN_EVERY then
     scan()

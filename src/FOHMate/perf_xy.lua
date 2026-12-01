@@ -204,6 +204,17 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local X, Y = perf_xy_axis(c, 'x'), perf_xy_axis(c, 'y')
   local st = PERF_MM[c.id .. ':xy']
   if not st then st = {}; PERF_MM[c.id .. ':xy'] = st end
+  if design == 'tick' then                                   -- (not on show: only the motion goes on, see perf_tick_hidden)
+    if st.mov and (X.live or Y.live) then
+      perf_xy_motion(st, pm, false, X.live and X.def_pos and perf_xy_warp(X, X.def_pos) or 0.5, Y.live and Y.def_pos and perf_xy_warp(Y, Y.def_pos) or 0.5,
+                     function(ux, uy)
+                       if X.live then perf_xy_apply(X, perf_xy_unwarp(X, ux)) end
+                       if Y.live then perf_xy_apply(Y, perf_xy_unwarp(Y, uy)) end
+                     end)
+    end
+    return
+  end
+  st.drawn = FRAME
   local grey = (ink & 0xFFFFFF00)
   local function colors(A, other)
     local base = pm.color and ((pm.color << 8) | 0xFF)
@@ -501,6 +512,14 @@ function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
     end
   end
 
+  if design == 'tick' then                                   -- (not on show: only the motion goes on, see perf_tick_hidden)
+    if st.mov then
+      perf_xy_motion(st, pm, false, (not corners and A4.x.live and A4.x.def_pos) and perf_xy_warp(A4.x, A4.x.def_pos) or 0.5,
+                     (not corners and A4.y.live and A4.y.def_pos) and perf_xy_warp(A4.y, A4.y.def_pos) or 0.5, apply)
+    end
+    return
+  end
+  st.drawn = FRAME
   if st.latched and not mod_down('alt') then st.latched = false; if not corners and (pm.behav or 'basic') == 'basic' then defaults(true) end end
 
   local hov = false
@@ -979,5 +998,16 @@ function perf_xy_options(c, multi)
       if section_header(title, ptype == 'basic', true) then perf_xy_axis_options(c, a) end
     end
     section_close()
+  end
+end
+
+-- An XY pad that is not shown (on another page, outside the grid, the panel closed) goes on moving: a handle with inertia glides
+-- on, one with a spring returns to its rest place, and the parameters follow. Called every frame.
+function perf_tick_hidden()
+  for _, c in ipairs(PERF_CTLS) do
+    if c.type == 'xy' then
+      local st = PERF_MM[c.id .. ':xy']
+      if st and st.mov and (st.drawn or 0) < FRAME - 1 then perf_xy(c, nil, 0, 0, 200, 200, 0xFFFFFFFF, 'tick', 0, false) end
+    end
   end
 end
