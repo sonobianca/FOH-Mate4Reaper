@@ -10,15 +10,15 @@
 
 PERF_METER_PTS = { { 'in', 'Input', 'The signal entering the rack.' },
                    { 'out', 'Output', 'The signal leaving the rack (the level of its track).' },
-                   { 'sc', 'Sidechain', 'The key signal one of the rack\'s FX listens to (a compressor, a gate...). Peak only.' } }
+                   { 'sc', 'Sidechain', 'The key signal one of the rack\'s FX listens to (a compressor, a gate...). Peak only.' },
+                   { 'fx', 'FX meter', 'A meter of an FX itself (its level or gain reduction parameter), read as the FX prints it. Choose the FX and the parameter.' } }
 PERF_METER_RDS = { { 'peak', 'Peak', 'The highest sample: a line holds the peak for a while, the square lights above 0 dB.' },
                    { 'tp', 'True peak', 'The highest level of the signal between the samples too (4 times oversampled). Measured only while a meter asks for it.' },
                    { 'rmsf', 'RMS fast', 'The averaged level over about 50 ms: follows the signal closely.' },
                    { 'rmss', 'RMS slow', 'The averaged level over about 300 ms: closer to what the ear hears.' },
                    { 'crest', 'Crest factor', 'Peak minus RMS, in dB: how much the peaks stand out of the average. Low = squashed.' },
                    { 'corr', 'Correlation', 'Between -1 and +1: +1 the two channels are the same (mono), 0 unrelated (wide), toward -1 they cancel (phase problem). Measured only while a meter asks for it.' },
-                   { 'bal', 'Balance', 'Left against right (slow RMS), in dB: the bar goes toward the louder side.' },
-                   { 'plug', 'FX meter', 'A meter of an FX itself (its level or gain reduction parameter), read as it prints it. Choose the FX and the parameter below.' } }
+                   { 'bal', 'Balance', 'Left against right (slow RMS), in dB: the bar goes toward the louder side.' } }
 -- how each reading is drawn: db bars (left / right), a single bar from 0 up (crest), a bar around the middle (corr), a
 -- sideways bar (bal); and the extra measurement it asks the JSFX for (1 true peak, 2 correlation sums)
 PERF_METER_SHAPE = { peak = 'db', tp = 'db', rmsf = 'db', rmss = 'db', crest = 'up', corr = 'mid', bal = 'side', plug = 'db' }
@@ -151,10 +151,11 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local pm = c.params
   local tr = pm.mrack and perf_track(pm.mrack)
   local slot = tr and perf_meter_slot(tr)
+  if pm.mrd == 'plug' then pm.mrd, pm.mpt = 'peak', 'fx' end             -- (the FX meter used to be a reading)
   if pm.mrd == 'ms' then pm.mrd, pm.ms = 'rmss', true end              -- (Mid / Side used to be a reading of its own)
   local pt, rd = (pm.mpt or 'out'), (pm.mrd or 'peak')
-  if pt == 'sc' and rd ~= 'plug' then rd = 'peak' end                    -- (the key can only be read as a peak)
-  if rd == 'plug' then pt = 'out' end                                    -- (an FX meter has no point)
+  if pt == 'sc' then rd = 'peak' end                                      -- (the key can only be read as a peak)
+  if pt == 'fx' then rd = 'plug' end                                      -- (an FX meter reads the FX's own parameter)
   local grey = (ink & 0xFFFFFF00)
   local live = slot ~= nil
   local rc = live and rack_colors(track_color(tr), false)
@@ -246,7 +247,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local show_rd = pm.srd ~= false
   local rdname = perf_meter_find(PERF_METER_RDS, rd)[2]
   local ptname = perf_meter_find(PERF_METER_PTS, pt)[2]
-  if rd == 'plug' then rdname, ptname = (pl and pl.pname) or rdname, (pl and pl.fxname) or 'No FX' end   -- (the parameter, under the FX's name)
+  if rd == 'plug' then rdname, ptname = (pl and pl.pname) or 'No parameter', (pl and pl.fxname) or 'No FX' end   -- (the parameter, under the FX's name)
   local dim = (ink & 0xFFFFFF00) | 0x80                                  -- the reading's discreet color
   local function small(t, cx, ty, maxw)                                  -- a small, discreet text
     local ps = push_bold(reg_font, PERF_METER_LVL_FONT)
@@ -500,15 +501,14 @@ function perf_meter_options(c, several)
     end
     ig.EndCombo(ctx)
   end
-  local k
-  if pm.mrd ~= 'plug' then field_caption('Point', COL) end
-  k = pm.mrd ~= 'plug' and perf_meter_combo('mpt', PERF_METER_PTS, pm.mpt or 'out') or nil
+  field_caption('Point', COL)
+  local k = perf_meter_combo('mpt', PERF_METER_PTS, pm.mpt or 'out')
   if k then
     pm.mpt = k
-    if k == 'sc' and PERF_METER_SHAPE[pm.mrd or 'peak'] ~= 'db' then pm.mrd = 'peak'; perf_meter_turn(c, false) end
+    if (k == 'sc' or k == 'fx') and PERF_METER_SHAPE[pm.mrd or 'peak'] ~= 'db' then pm.mrd = 'peak'; perf_meter_turn(c, false) end
     perf_save('Change a control')
   end
-  if pm.mpt == 'sc' and pm.mrd ~= 'plug' then                    -- the key of which FX; only the peak can be read there
+  if pm.mpt == 'sc' then                                         -- the key of which FX; only the peak can be read there
     field_caption('Key of', COL)
     local tr = pm.mrack and perf_track(pm.mrack)
     local list, cur = {}, nil
@@ -534,6 +534,8 @@ function perf_meter_options(c, several)
     ig.PushTextWrapPos(ctx, 0)
     ig.TextDisabled(ctx, 'The level of the key signal this FX listens to. Peak only.')
     ig.PopTextWrapPos(ctx)
+  elseif pm.mpt == 'fx' then
+    perf_meter_plug_options(c, COL)
   else
   field_caption('Reading', COL)
   k = perf_meter_combo('mrd', PERF_METER_RDS, pm.mrd or 'peak')
@@ -543,13 +545,12 @@ function perf_meter_options(c, several)
     perf_save('Change a control')
   end
   end
-  if pm.mrd == 'plug' then perf_meter_plug_options(c, COL) end
-  if pm.mpt ~= 'sc' and pm.mrd ~= 'plug' and PERF_METER_SHAPE[pm.mrd or 'peak'] == 'db' then              -- Mid / Side instead of Left / Right, for any of these readings
+  if pm.mpt ~= 'sc' and pm.mpt ~= 'fx' and PERF_METER_SHAPE[pm.mrd or 'peak'] == 'db' then              -- Mid / Side instead of Left / Right, for any of these readings
     local rv, v = ig.Checkbox(ctx, 'Mid / Side instead of Left / Right', pm.ms == true)
     if rv then pm.ms = v; perf_save('Change a control') end
     if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'The bars show the sum of the channels (Mid) and their difference (Side). Measured only while a meter asks for it.') end
   end
-  local bit = pm.mpt ~= 'sc' and pm.mrd ~= 'plug' and perf_meter_bit(pm.mrd or 'peak', pm.ms == true and PERF_METER_SHAPE[pm.mrd or 'peak'] == 'db')
+  local bit = pm.mpt ~= 'sc' and pm.mpt ~= 'fx' and perf_meter_bit(pm.mrd or 'peak', pm.ms == true and PERF_METER_SHAPE[pm.mrd or 'peak'] == 'db')
   if bit and pm.mrack then                                       -- an extra measurement: how many meters ask for it
     local tr = perf_track(pm.mrack)
     local mm = tr and meters[reaper.GetTrackGUID(tr)]
