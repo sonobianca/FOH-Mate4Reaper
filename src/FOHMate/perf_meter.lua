@@ -16,12 +16,15 @@ PERF_METER_RDS = { { 'peak', 'Peak', 'The highest sample: a line holds the peak 
                    { 'rmss', 'RMS slow', 'The averaged level over about 300 ms: closer to what the ear hears.' },
                    { 'crest', 'Crest factor', 'Peak minus RMS, in dB: how much the peaks stand out of the average. Low = squashed.' },
                    { 'corr', 'Correlation', 'Between -1 and +1: +1 the two channels are the same (mono), 0 unrelated (wide), toward -1 they cancel (phase problem). Measured only while a meter asks for it.' },
-                   { 'bal', 'Balance', 'Left against right (slow RMS), in dB: the bar goes toward the louder side.' },
-                   { 'ms', 'Mid / Side', 'The level (slow RMS) of the sum of the channels (Mid) and of their difference (Side). Measured only while a meter asks for it.' } }
+                   { 'bal', 'Balance', 'Left against right (slow RMS), in dB: the bar goes toward the louder side.' } }
 -- how each reading is drawn: db bars (left / right), a single bar from 0 up (crest), a bar around the middle (corr), a
--- sideways bar (bal), two bars (ms); and the extra measurement it asks the JSFX for (1 true peak, 2 correlation sums)
-PERF_METER_SHAPE = { peak = 'db', tp = 'db', rmsf = 'db', rmss = 'db', ms = 'db', crest = 'up', corr = 'mid', bal = 'side' }
-PERF_METER_BIT = { tp = 1, corr = 2, bal = nil, ms = 2 }
+-- sideways bar (bal); and the extra measurement it asks the JSFX for (1 true peak, 2 correlation sums)
+PERF_METER_SHAPE = { peak = 'db', tp = 'db', rmsf = 'db', rmss = 'db', crest = 'up', corr = 'mid', bal = 'side' }
+-- the extra measurement a reading asks the JSFX for (bits: 1 true peak, 2 L x R sums, 4 mid / side peak, 8 mid / side true peak)
+function perf_meter_bit(rd, ms)
+  if ms then return (rd == 'peak' and 4) or (rd == 'tp' and 8) or ((rd == 'rmsf' or rd == 'rmss') and 2) or nil end
+  return (rd == 'tp' and 1) or (rd == 'corr' and 2) or nil
+end
 
 function perf_meter_find(list, key)
   for _, it in ipairs(list) do if it[1] == key then return it end end
@@ -47,6 +50,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local pm = c.params
   local tr = pm.mrack and perf_track(pm.mrack)
   local slot = tr and perf_meter_slot(tr)
+  if pm.mrd == 'ms' then pm.mrd, pm.ms = 'rmss', true end              -- (Mid / Side used to be a reading of its own)
   local pt, rd = (pm.mpt or 'out'), (pm.mrd or 'peak')
   local grey = (ink & 0xFFFFFF00)
   local live = slot ~= nil
@@ -82,19 +86,25 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local st = (pt == 'in') and 0 or 1
   local sfx = (pt == 'in') and '_in' or '_out'
   local shape = PERF_METER_SHAPE[rd] or 'db'
-  if PERF_METER_BIT[rd] and not S.no_meters then meter_want(m, st, PERF_METER_BIT[rd]) end
-  local mono = (pt == 'in' and io_in or io_out) == W_MONO and rd ~= 'ms'
+  local ms = pm.ms == true and shape == 'db'                              -- Mid / Side instead of Left / Right
+  local bit = perf_meter_bit(rd, ms)
+  if bit and not S.no_meters then meter_want(m, st, bit) end
+  local mono = (pt == 'in' and io_in or io_out) == W_MONO and not ms
   local lv, hold, clip                                                   -- (db bars)
   local off, nohold = { -150, -150 }, { false, false }
   local val                                                              -- (the other shapes: one number)
-  local rf, rs, cs = m['rf' .. sfx], m['rs' .. sfx], m['cs' .. sfx]
+  local rf, rs, cs, cf = m['rf' .. sfx], m['rs' .. sfx], m['cs' .. sfx], m['cf' .. sfx]
   local function pdb(p) return p > 1e-15 and 10.0 * math.log(p, 10) or -150 end
-  if rd == 'peak' then lv, hold, clip = m['lv' .. sfx], m['hold' .. sfx], m['clip' .. sfx]
+  local function midside(c) return { pdb((c[1] + c[2] + 2 * c[3]) / 4), pdb(math.max(0, c[1] + c[2] - 2 * c[3]) / 4) } end
+  if ms then
+    if rd == 'peak' then lv, hold, clip = m['msp' .. sfx], m['msph' .. sfx], m['mspc' .. sfx]
+    elseif rd == 'tp' then lv, hold, clip = m['mst' .. sfx], m['msth' .. sfx], m['mstc' .. sfx]
+    elseif rd == 'rmsf' then lv, hold, clip = midside(cf), off, nohold
+    else lv, hold, clip = midside(cs), off, nohold end
+  elseif rd == 'peak' then lv, hold, clip = m['lv' .. sfx], m['hold' .. sfx], m['clip' .. sfx]
   elseif rd == 'tp' then lv, hold, clip = m['tp' .. sfx], m['tphold' .. sfx], m['tpclip' .. sfx]
   elseif rd == 'rmsf' then lv, hold, clip = rf, off, nohold
   elseif rd == 'rmss' then lv, hold, clip = rs, off, nohold
-  elseif rd == 'ms' then
-    lv, hold, clip = { pdb((cs[1] + cs[2] + 2 * cs[3]) / 4), pdb(math.max(0, cs[1] + cs[2] - 2 * cs[3]) / 4) }, off, nohold
   elseif rd == 'crest' then
     local pk, rm = math.max(m['lv' .. sfx][1], m['lv' .. sfx][2]), math.max(rs[1], rs[2])
     val = (pk > -100 and rm > -100) and clamp(pk - rm, 0, 30) or 0
@@ -198,7 +208,8 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
       ig.DrawList_AddRectFilled(dl, x2, by1, x2 + bw, by1 + CLIP_H, cc(clip[2]), 2)
     end
     by1 = by1 + CLIP_H + 2
-  elseif rd == 'ms' then                                                 -- the letters over the two bars
+  end
+  if ms then                                                             -- the letters over the two bars
     label('M', gx + bw / 2, by1, bw + 2)
     label('S', x2 + bw / 2, by1, bw + 2)
     by1 = by1 + lh + 1
@@ -331,7 +342,12 @@ function perf_meter_options(c, several)
     end
     perf_save('Change a control')
   end
-  local bit = PERF_METER_BIT[pm.mrd or 'peak']
+  if PERF_METER_SHAPE[pm.mrd or 'peak'] == 'db' then              -- Mid / Side instead of Left / Right, for any of these readings
+    local rv, v = ig.Checkbox(ctx, 'Mid / Side instead of Left / Right', pm.ms == true)
+    if rv then pm.ms = v; perf_save('Change a control') end
+    if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'The bars show the sum of the channels (Mid) and their difference (Side). Measured only while a meter asks for it.') end
+  end
+  local bit = perf_meter_bit(pm.mrd or 'peak', pm.ms == true and PERF_METER_SHAPE[pm.mrd or 'peak'] == 'db')
   if bit and pm.mrack then                                       -- an extra measurement: how many meters ask for it
     local tr = perf_track(pm.mrack)
     local mm = tr and meters[reaper.GetTrackGUID(tr)]
