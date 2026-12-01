@@ -116,11 +116,11 @@ end
 -- The physics of the handle (the Behaviour section), simplified: all the settings are 0..1 and become the numbers the movement
 -- needs. mass: the weight of the handle; friction: how fast it slows on the surface; bounce: how much it keeps of its speed
 -- when it hits an edge; k, zeta: the spring's stiffness and damping; stretch: how elastic the hold on the pointer is.
-PERF_XY_PHYS_DEFAULT = { bw = 0.2, bfr = 0.35, bbo = 0.4, bk = 0.5, bd = 0.27, bst = 0 }
+PERF_XY_PHYS_DEFAULT = { bw = 0.2, bfr = 0.35, bbo = 0.4, bk = 0.5, bd = 0.68, bst = 0 }
 function perf_xy_phys(pm)
   local function v(k) local x = pm[k]; if x == nil then x = PERF_XY_PHYS_DEFAULT[k] end; return clamp(x, 0, 1) end
   return { mass = 0.3 + 3.7 * v('bw'), friction = 0.4 + 8 * v('bfr') ^ 1.5, bounce = (pm.behav == 'inertia') and v('bbo') or 0,
-           k = 20 + 580 * v('bk') ^ 2, zeta = 0.05 + 1.2 * v('bd'), stretch = v('bst') }
+           k = 20 + 580 * v('bk') ^ 2, zeta = 0.05 + 1.2 * v('bd') ^ 3.4, stretch = 0 }
 end
 
 -- The handle's movement (Behaviour), called every frame by a pad with its state st: st.ux, st.uy is where the pointer has put the
@@ -913,7 +913,6 @@ function perf_xy_behaviour_options(c)
     slider('Weight', 'bw', 'How heavy the handle is: a heavier one is slower to move and to come back.')
     slider('Stiffness', 'bk', 'How hard the spring pulls it back to the default.')
     slider('Damping', 'bd', 'How quickly the swinging dies out: low, it overshoots and wobbles; high, it creeps back.')
-    slider('Stretchiness', 'bst', 'How elastic the hold on the pointer is: 0, the handle sticks to the pointer; high, it trails behind it and swings.')
   end
 end
 
