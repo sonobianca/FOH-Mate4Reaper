@@ -305,6 +305,11 @@ function perf_meter_options(c, several)
     pm.mrd = k
     local flat = PERF_METER_SHAPE[k] == 'side' or PERF_METER_SHAPE[k] == 'mid'      -- these lie down: wide and one cell high
     if flat and c.ch > c.cw then c.cw, c.ch = c.ch, 1 elseif not flat and c.cw > c.ch then c.cw, c.ch = 1, c.cw end
+    local g = PERF_GRID                                          -- (kept inside the grid: outside it a control is not shown)
+    if g then
+      c.cw, c.ch = math.min(c.cw, g.cols), math.min(c.ch, g.rows)
+      c.col, c.row = clamp(c.col, 0, g.cols - c.cw), clamp(c.row, 0, g.rows - c.ch)
+    end
     perf_save('Change a control')
   end
   local bit = PERF_METER_BIT[pm.mrd or 'peak']
