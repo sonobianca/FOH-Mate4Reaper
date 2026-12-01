@@ -118,12 +118,15 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
     ig.DrawList_AddRect(dl, x, ty, x + w, ty + fh, rc.border, 3, 0, 1)
     label(t, x + w / 2, ty + 2, w - 8)
   end
+  local horiz = shape == 'side' or shape == 'mid'                        -- (correlation, balance: lying down, one row high)
   local fy1, fy2 = y, y + h
-  if show_rack then
+  if horiz then                                                          -- no room for frames of their own: the labels sit in the meter's frame
+  elseif show_rack then
     framed((pm.caption and pm.caption ~= '') and pm.caption or perf_meter_rack_name(tr), fy1)
     fy1 = fy1 + fh + 2
   end
-  if show_pt then
+  if horiz then
+  elseif show_pt then
     fy2 = fy2 - fh
     framed(perf_meter_find(PERF_METER_PTS, pt)[2], fy2)
     fy2 = fy2 - 2
@@ -131,6 +134,20 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   ig.DrawList_AddRectFilled(dl, x, fy1, x + w, fy2, rc.sec_bg, 4)                -- the meter's frame
   ig.DrawList_AddRect(dl, x, fy1, x + w, fy2, rc.border, 4, 0, 1)
   local top, bot = fy1 + 4, fy2 - 4
+  if horiz and (show_rack or show_pt) then                               -- the rack's name on the left, the point on the right
+    local nm = (pm.caption and pm.caption ~= '') and pm.caption or perf_meter_rack_name(tr)
+    local pn = perf_meter_find(PERF_METER_PTS, pt)[2]
+    local half = (w - 12) / 2
+    if show_rack then
+      local t = fit_text(nm, show_pt and half or (w - 12))
+      ig.DrawList_AddText(dl, math.floor(x + 6), math.floor(top - 1), txt, t)
+    end
+    if show_pt then
+      local t = fit_text(pn, show_rack and half or (w - 12))
+      ig.DrawList_AddText(dl, math.floor(x + w - 6 - ig.CalcTextSize(ctx, t)), math.floor(top - 1), txt, t)
+    end
+    top = top + lh + 2
+  end
   local lvl_y
   local lhs = lh                                                         -- the level numbers' own line height (a smaller text)
   if show_lvl then
@@ -189,29 +206,28 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
         draw_bar(dl, x2, by1, by2, bw, lv[2], hold[2], clip[2])
       end
       if show_scale then marks(PERF_METER_TICKS, dbf, true, 0) end
-    elseif shape == 'up' or shape == 'mid' then                          -- crest (0 .. 30) or correlation (-1 .. +1)
+    elseif shape == 'up' then                                            -- crest (0 .. 30)
       local lo, hi = 0, 30
-      local ticks, zv = { 0, 6, 12, 18, 24, 30 }, 0
-      if shape == 'mid' then lo, hi, ticks = -1, 1, { 1, 0.5, 0, -0.5, -1 } end
+      local ticks = { 0, 6, 12, 18, 24, 30 }
       local function f(v) return (v - lo) / (hi - lo) end
-      if show_scale then marks(ticks, f, false, zv) end
+      if show_scale then marks(ticks, f, false, 0) end
       ig.DrawList_AddRectFilled(dl, gx, by1, gx + bw, by2, T.meter_bg, 2)
-      local y0 = by2 - f(shape == 'mid' and 0 or lo) * (by2 - by1)
-      local yv = by2 - f(val) * (by2 - by1)
-      ig.DrawList_AddRectFilled(dl, gx, math.min(y0, yv), gx + bw, math.max(y0, yv),
-                                (shape == 'mid' and val < 0) and 0xE04040FF or 0x40C060FF)
-      if show_scale then marks(ticks, f, true, zv) end
-    else                                                                 -- balance: a sideways bar, the middle marked
+      ig.DrawList_AddRectFilled(dl, gx, by2 - f(val) * (by2 - by1), gx + bw, by2, 0x40C060FF)
+      if show_scale then marks(ticks, f, true, 0) end
+    else                                                                 -- correlation (-1 .. +1) or balance (-12 .. +12 dB): lying down
+      local lo, hi = -12, 12
+      local ticks = { -12, -6, 6, 12 }
+      if shape == 'mid' then lo, hi, ticks = -1, 1, { -1, -0.5, 0.5, 1 } end
       local bh = math.min(12, by2 - by1)
       local cy = (by1 + by2) / 2
       local sx1, sx2 = x + MG, x + w - MG
-      local function f(v) return sx1 + (v + 12) / 24 * (sx2 - sx1) end
-      if show_scale then
-        for _, v in ipairs({ -12, -6, 6, 12 }) do ig.DrawList_AddLine(dl, math.floor(f(v)) + 0.5, cy - bh / 2 - EXT, math.floor(f(v)) + 0.5, cy + bh / 2 + EXT, txt, 1) end
-      end
+      local function f(v) return math.floor(sx1 + (v - lo) / (hi - lo) * (sx2 - sx1)) + 0.5 end
+      local function tick(v) ig.DrawList_AddLine(dl, f(v), cy - bh / 2 - EXT, f(v), cy + bh / 2 + EXT, txt, 1) end
+      if show_scale then for _, v in ipairs(ticks) do tick(v) end end
       ig.DrawList_AddRectFilled(dl, sx1, cy - bh / 2, sx2, cy + bh / 2, T.meter_bg, 2)
-      ig.DrawList_AddRectFilled(dl, math.min(f(0), f(val)), cy - bh / 2, math.max(f(0), f(val)), cy + bh / 2, 0x40C060FF)
-      if show_scale then ig.DrawList_AddLine(dl, math.floor(f(0)) + 0.5, cy - bh / 2 - EXT, math.floor(f(0)) + 0.5, cy + bh / 2 + EXT, txt, 1) end
+      ig.DrawList_AddRectFilled(dl, math.min(f(0), f(val)), cy - bh / 2, math.max(f(0), f(val)), cy + bh / 2,
+                                (shape == 'mid' and val < 0) and 0xE04040FF or 0x40C060FF)
+      if show_scale then tick(0) end
     end
   end
   if show_lvl then                                               -- the levels (a smaller text, read again 4 times a second)
@@ -285,14 +301,21 @@ function perf_meter_options(c, several)
   if k then pm.mpt = k; perf_save('Change a control') end
   field_caption('Reading', COL)
   k = perf_meter_combo('mrd', PERF_METER_RDS, pm.mrd or 'peak')
-  if k then pm.mrd = k; perf_save('Change a control') end
+  if k then
+    pm.mrd = k
+    local flat = PERF_METER_SHAPE[k] == 'side' or PERF_METER_SHAPE[k] == 'mid'      -- these lie down: wide and one cell high
+    if flat and c.ch > c.cw then c.cw, c.ch = c.ch, 1 elseif not flat and c.cw > c.ch then c.cw, c.ch = 1, c.cw end
+    perf_save('Change a control')
+  end
   local bit = PERF_METER_BIT[pm.mrd or 'peak']
   if bit and pm.mrack then                                       -- an extra measurement: how many meters ask for it
     local tr = perf_track(pm.mrack)
     local mm = tr and meters[reaper.GetTrackGUID(tr)]
     if mm then
       local n = meter_asked(mm, (pm.mpt or 'out') == 'in' and 0 or 1, bit)
+      ig.PushTextWrapPos(ctx, 0)
       ig.TextDisabled(ctx, ('Measured for %d meter%s on this rack and point. Nothing is measured when no meter asks.'):format(n, n == 1 and '' or 's'))
+      ig.PopTextWrapPos(ctx)
     end
   end
   for _, o in ipairs({ { 'srack', 'Show the rack\'s name (top)', true }, { 'spoint', 'Show the point (bottom)', true },

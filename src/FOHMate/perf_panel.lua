@@ -657,6 +657,7 @@ CTL_RESIZE = { encoder = 'sq', slider = 'orient', button = 'hv', xy = 'hv', labe
 function perf_rmode(c)
   local m = CTL_RESIZE[c.type]
   if m == 'orient' then return c.params.vertical and 'v' or 'h' end
+  if c.type == 'meter' then return (PERF_METER_SHAPE[c.params.mrd or 'peak'] == 'side' or PERF_METER_SHAPE[c.params.mrd or 'peak'] == 'mid') and 'h' or 'v' end
   return m
 end
 
