@@ -24,25 +24,36 @@ function perf_meter_slot(tr)
   for i, t in ipairs(racks) do if t == tr then return math.min(i - 1, 255) end end
 end
 
+PERF_METER_FONT = 9                                            -- the tiny text of the labels and the scale
+PERF_METER_TICKS = { 0, -6, -12, -24, -36, -48, -60 }          -- the scale's marks (those inside the meter's range)
+
+function perf_meter_rack_name(tr)
+  local nm = (track_name(tr):gsub('^' .. PREFIX .. '%s*', ''))
+  return nm
+end
+
 function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local pm = c.params
   local tr = pm.mrack and perf_track(pm.mrack)
   local slot = tr and perf_meter_slot(tr)
   local pt, rd = (pm.mpt or 'out'), (pm.mrd or 'peak')
   local grey = (ink & 0xFFFFFF00)
-  ig.DrawList_AddRectFilled(dl, x, y, x + w, y + h, grey | 0x10, 4)
-  if design then ig.DrawList_AddRect(dl, x, y, x + w, y + h, grey | 0x30, 4, 0, 1) end
+  local live = slot ~= nil
+  local rc = live and rack_colors(track_color(tr), false)
+  ig.DrawList_AddRectFilled(dl, x, y, x + w, y + h, live and rc.sec_bg or (grey | 0x10), 4)
+  ig.DrawList_AddRect(dl, x, y, x + w, y + h, live and rc.border or (grey | 0x30), 4, 0, 1)
   if selected then ig.DrawList_AddRect(dl, x - PERF_SEL_PAD, y - PERF_SEL_PAD, x + w + PERF_SEL_PAD, y + h + PERF_SEL_PAD, sel_col, 6, 0, 2) end
+  local pushed = push_bold(reg_font, PERF_METER_FONT)
   local lh = ig.GetTextLineHeight(ctx)
-  local name = (pm.caption and pm.caption ~= '') and pm.caption or perf_meter_find(PERF_METER_RDS, rd)[2]
-  local ty = y + h - lh - 2
-  local by2 = (pm.show_name ~= false) and (ty - 2) or (y + h - 3)
-  if not slot then
+  if not live then
     ig.DrawList_PushClipRect(dl, x + 2, y + 2, x + w - 2, y + h - 2, true)
     ig.DrawList_AddText(dl, x + 4, y + 4, grey | 0x90, fit_text(pm.mrack and 'Rack missing' or 'No rack', w - 8))
     ig.DrawList_PopClipRect(dl)
+    if pushed then ig.PopFont(ctx) end
     return
   end
+  local show_rack, show_pt = pm.srack ~= false, pm.spoint ~= false
+  local show_scale, show_lvl = pm.sscale ~= false, pm.slevel == true
   local m
   if not S.no_meters then
     local m0 = meters[reaper.GetTrackGUID(tr)]
@@ -66,9 +77,30 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
     hold, clip = m.hold_out, m.clip_out
   end
   if rd ~= 'peak' then hold, clip = off, nohold end
-  local gw = math.min(w - 8, METER_W * 1.6)                     -- the bars, in the middle
-  local gx = x + (w - gw) / 2
-  local by1 = y + 4
+  local txt = (ink & 0xFFFFFF00) | 0xC8
+  local function label(t, cx, ty, maxw)
+    t = fit_text(t, maxw)
+    ig.DrawList_AddText(dl, math.floor(cx - ig.CalcTextSize(ctx, t) / 2), math.floor(ty), txt, t)
+  end
+  ig.DrawList_PushClipRect(dl, x + 1, y + 1, x + w - 1, y + h - 1, true)
+  -- from the top: the rack's name, the clip squares, the bars (with the scale), the levels, the point
+  local top, bot = y + 3, y + h - 3
+  if show_rack then
+    local nm = (pm.caption and pm.caption ~= '') and pm.caption or perf_meter_rack_name(tr)
+    label(nm, x + w / 2, top, w - 4)
+    top = top + lh + 1
+  end
+  if show_pt then
+    bot = bot - lh
+    label(perf_meter_find(PERF_METER_PTS, pt)[2], x + w / 2, bot, w - 4)
+    bot = bot - 1
+  end
+  local lvl_y
+  if show_lvl then bot = bot - lh; lvl_y = bot; bot = bot - 1 end
+  local sw = show_scale and (ig.CalcTextSize(ctx, '-60') + 3) or 0       -- the scale's width, on the left of the bars
+  local gw = math.min(w - 6 - sw, METER_W * 1.6)
+  local gx = x + sw + (w - sw - gw) / 2
+  local by1 = top
   if rd == 'peak' then                                           -- the clip squares
     local cc = function(on) return on and 0xFF2020FF or T.clip_off end
     if mono then ig.DrawList_AddRectFilled(dl, gx, by1, gx + gw, by1 + CLIP_H, cc(clip[1] or clip[2]), 2)
@@ -79,22 +111,48 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
     end
     by1 = by1 + CLIP_H + 2
   end
-  if mono then
-    draw_bar(dl, gx, by1, by2, gw, math.max(lv[1], lv[2]), math.max(hold[1], hold[2]), clip[1] or clip[2])
-  else
-    local bw = (gw - 2) / 2
-    draw_bar(dl, gx, by1, by2, bw, lv[1], hold[1], clip[1])
-    draw_bar(dl, gx + bw + 2, by1, by2, bw, lv[2], hold[2], clip[2])
+  local by2 = bot
+  if by2 - by1 > 8 then
+    if mono then
+      draw_bar(dl, gx, by1, by2, gw, math.max(lv[1], lv[2]), math.max(hold[1], hold[2]), clip[1] or clip[2])
+    else
+      local bw = (gw - 2) / 2
+      draw_bar(dl, gx, by1, by2, bw, lv[1], hold[1], clip[1])
+      draw_bar(dl, gx + bw + 2, by1, by2, bw, lv[2], hold[2], clip[2])
+    end
+    if show_scale then                                           -- the marks, with their numbers (no unit)
+      local last = math.huge
+      for _, db in ipairs(PERF_METER_TICKS) do
+        if db >= METER_MIN and db <= METER_MAX then
+          local ty = by2 - meter_frac(db) * (by2 - by1)
+          if last - ty >= lh - 1 then
+            ig.DrawList_AddLine(dl, gx - 2, ty, gx, ty, txt, 1)
+            local t = tostring(db)
+            ig.DrawList_AddText(dl, math.floor(gx - 3 - ig.CalcTextSize(ctx, t)), math.floor(ty - lh / 2), txt, t)
+            last = ty
+          end
+        end
+      end
+    end
   end
-  if pm.show_name ~= false then
-    local t = fit_text(name, w - 4)
-    ig.DrawList_AddText(dl, math.floor(x + (w - ig.CalcTextSize(ctx, t)) / 2), math.floor(ty), (ink & 0xFFFFFF00) | 0xB0, t)
+  if show_lvl then                                               -- the levels: two side by side for a stereo meter
+    local function num(db) return db <= -100 and '-inf' or ('%.1f'):format(db) end
+    if mono then label(num(math.max(lv[1], lv[2])), gx + gw / 2, lvl_y, gw + 8)
+    else
+      local bw = (gw - 2) / 2
+      label(num(lv[1]), gx + bw / 2, lvl_y, bw + 4)
+      label(num(lv[2]), gx + bw + 2 + bw / 2, lvl_y, bw + 4)
+    end
   end
+  ig.DrawList_PopClipRect(dl)
+  if pushed then ig.PopFont(ctx) end
   if not design then                                            -- a click resets the peak hold and the clip squares
     ig.SetCursorScreenPos(ctx, x, y)
     ig.InvisibleButton(ctx, '##mt' .. c.id, w, h)
     if ig.IsItemClicked(ctx, 0) then reset_markers() end
-    if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Click to reset peak hold and clip markers (all racks)') end
+    if ig.IsItemHovered(ctx) then
+      ig.SetTooltip(ctx, perf_meter_find(PERF_METER_RDS, rd)[2] .. '. Click to reset peak hold and clip markers (all racks)')
+    end
   end
 end
 
@@ -139,9 +197,13 @@ function perf_meter_options(c, several)
   field_caption('Reading', COL)
   k = perf_meter_combo('mrd', PERF_METER_RDS, pm.mrd or 'peak')
   if k then pm.mrd = k; perf_save('Change a control') end
-  local rv, v = ig.Checkbox(ctx, 'Show the name under the meter', pm.show_name ~= false)
-  if rv then pm.show_name = v; perf_save('Change a control') end
-  local rc, cap = ig.InputTextWithHint(ctx, '##mcap', 'Name (the reading\'s name when empty)', pm.caption or '')
+  for _, o in ipairs({ { 'srack', 'Show the rack\'s name (top)', true }, { 'spoint', 'Show the point (bottom)', true },
+                       { 'sscale', 'Show the scale', true }, { 'slevel', 'Show the level (numbers)', false } }) do
+    local cur = pm[o[1]]; if cur == nil then cur = o[3] end
+    local rv, v = ig.Checkbox(ctx, o[2], cur)
+    if rv then pm[o[1]] = v; perf_save('Change a control') end
+  end
+  local rc, cap = ig.InputTextWithHint(ctx, '##mcap', 'Rack label (the rack\'s name when empty)', pm.caption or '')
   if rc then pm.caption = (cap ~= '') and cap or nil end
   if ig.IsItemDeactivatedAfterEdit(ctx) then perf_save('Change a control') end
   ig.TextDisabled(ctx, 'Click a meter on the panel to reset its peak hold.')
