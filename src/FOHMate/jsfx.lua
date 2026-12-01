@@ -10,7 +10,8 @@ JSFX_SRC = [==[
 desc:FOHMate Meter
 // Part of FOH-Mate (FOHMate.lua) - do not remove. Audio passes through untouched.
 // Copyright (C) 2026 Bianca and the FOH-Mate contributors. MIT License (see LICENSE).
-// Stage 0 = chain input, stage 1 = chain output (before the track fader).
+// Stage 0 = chain input, stage 1 = chain output (before the track fader), stages 2 and up = just before / after one FX (the FX meter:
+// their blocks come after the racks' ones, 8 stages of 16 words per rack).
 // Publishes peak and RMS data to the panel through gmem. A rack's block is 32 words: 16 per stage.
 //   +0 +1 peak L R, +2 blocks, +3 +4 sum of squares L R, +5 samples          (always)
 //   +6 request mask (1 true peak, 2 L x R sum, 4 mid / side peak, 8 mid / side true peak), +7 heartbeat   (written by the panel)
@@ -19,7 +20,7 @@ desc:FOHMate Meter
 options:gmem=FOHMateMeters
 
 slider1:0<0,255,1>-Slot (managed by FOH-Mate)
-slider2:0<0,1,1>-Stage (0 input, 1 output)
+slider2:0<0,9,1>-Stage (0 input, 1 output, 2 and up: before / after an FX, for the FX meter)
 
 in_pin:Left
 in_pin:Right
@@ -52,7 +53,7 @@ function tpk(p0, p1, p2, p3)
   ( max(abs(p2), max(abs(crp(p0, p1, p2, p3, 0.25)), max(abs(crp(p0, p1, p2, p3, 0.5)), abs(crp(p0, p1, p2, p3, 0.75))))); );
 
 @slider
-base = floor(slider1) * 32 + floor(slider2) * 16;
+base = slider2 < 2 ? floor(slider1) * 32 + floor(slider2) * 16 : 8192 + (floor(slider1) * 8 + floor(slider2) - 2) * 16;
 
 @block
 h = gmem[base + 7];

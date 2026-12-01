@@ -39,14 +39,16 @@ end
 
 function chain_info(tr)
   migrate_track_ext(tr)
-  local info = { list = {}, legacy = {}, extras = {} }
+  local info = { list = {}, legacy = {}, extras = {}, taps = {} }
   for fx = 0, reaper.TrackFX_GetCount(tr) - 1 do
     local _, name = reaper.TrackFX_GetFXName(tr, fx, '')
     if is_legacy_meter(name) then
       info.legacy[#info.legacy + 1] = fx
     elseif name:find(METER_NAME, 1, true) then
       local stage = math.floor(reaper.TrackFX_GetParam(tr, fx, 1) + 0.5)
-      if stage == 0 then
+      if stage >= 2 then
+        info.taps[fx] = stage                                            -- (before / after an FX: the FX meter's, not in the list)
+      elseif stage == 0 then
         if info.in_fx then info.extras[#info.extras + 1] = fx else info.in_fx = fx end
       else
         if info.out_fx then info.extras[#info.extras + 1] = fx else info.out_fx = fx end

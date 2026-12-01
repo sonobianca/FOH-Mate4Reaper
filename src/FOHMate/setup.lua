@@ -116,6 +116,7 @@ function scan()
     ensure_setup(tr, i - 1)
     width_maintain(tr)
     sc_maintain(tr, chain_info(tr))
+    fxtap_sweep(tr, math.min(i - 1, 255))
   end
 end
 
