@@ -153,7 +153,10 @@ end
 function parse_db(s)
   s = s:lower():gsub(',', '.')
   if s:find('inf') then return -math.huge end
-  return tonumber(s:match('[-+]?%d*%.?%d+'))
+  local t = s:match('[-+]?%d*%.?%d+')
+  local v = tonumber(t)
+  if v and v > 0 and CFG.db_neg == 1 and not t:find('+', 1, true) then v = -v end   -- (setting: a level typed in dB is negative)
+  return v
 end
 
 function apply_level(tr, text)

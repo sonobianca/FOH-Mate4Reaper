@@ -96,7 +96,7 @@ SCHEMA = {
   { group = 'Layout', key = 'clip_h', label = 'Clip marker height', kind = 'i', min = 2, max = 12, def = 6, fmt = '%d px',
     tip = 'Height of the clip markers above the meters.' },
 
-  { group = 'Typing values', key = 'db_neg', label = 'A level typed in dB is negative', kind = 'bool', min = 0, max = 1, def = 0,
+  { group = 'Typing values', key = 'db_neg', label = 'A level typed in dB is negative', kind = 'bool', min = 0, max = 1, def = 1,
     tip = 'On: typing 6 in a dB field gives -6 dB; type +6 for +6 dB. Only for a parameter that has negative values\n(a gain that only goes up is typed as it is).' },
 
   { group = 'Rack row', key = 'perf_fold_auto', label = 'Fold the FX sections and quick access panels by themselves', kind = 'bool', min = 0, max = 1, def = 1,
