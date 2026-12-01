@@ -112,8 +112,23 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   ig.DrawList_PushClipRect(dl, x - 1, y - 1, x + w + 1, y + h + 1, true)
   -- from the top: the rack's name, the clip squares, the bars (with the scale), the levels, the point
   -- the labels' frames are outside the meter's own frame, as wide as it: the rack's name above, the point below
+  local lhs = lh                                                         -- the small text's line height (the reading, the level numbers)
+  do
+    local ps = push_bold(reg_font, PERF_METER_LVL_FONT)
+    lhs = ig.GetTextLineHeight(ctx)
+    if ps then ig.PopFont(ctx) end
+  end
+  local show_rd = pm.srd ~= false
+  local rdname = perf_meter_find(PERF_METER_RDS, rd)[2]
+  local dim = (ink & 0xFFFFFF00) | 0x80                                  -- the reading's discreet color
+  local function small(t, cx, ty, maxw)                                  -- a small, discreet text
+    local ps = push_bold(reg_font, PERF_METER_LVL_FONT)
+    t = fit_text(t, maxw)
+    ig.DrawList_AddText(dl, math.floor(cx - ig.CalcTextSize(ctx, t) / 2), math.floor(ty), dim, t)
+    if ps then ig.PopFont(ctx) end
+  end
   local fh = lh + 4
-  local function framed(t, ty)
+  local function framed(t, ty)                                           -- the rack's name in a frame
     ig.DrawList_AddRectFilled(dl, x, ty, x + w, ty + fh, rc.name_bg, 3)
     ig.DrawList_AddRect(dl, x, ty, x + w, ty + fh, rc.border, 3, 0, 1)
     label(t, x + w / 2, ty + 2, w - 8)
@@ -126,36 +141,40 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
     fy1 = fy1 + fh + 2
   end
   if horiz then
-  elseif show_pt then
-    fy2 = fy2 - fh
-    framed(perf_meter_find(PERF_METER_PTS, pt)[2], fy2)
+  elseif show_pt or show_rd then                                         -- the point, and under it the reading (smaller, discreet)
+    local fb = 4 + (show_pt and lh or 0) + (show_rd and (lhs + (show_pt and 1 or 0)) or 0)
+    fy2 = fy2 - fb
+    ig.DrawList_AddRectFilled(dl, x, fy2, x + w, fy2 + fb, rc.name_bg, 3)
+    ig.DrawList_AddRect(dl, x, fy2, x + w, fy2 + fb, rc.border, 3, 0, 1)
+    local ly = fy2 + 2
+    if show_pt then label(perf_meter_find(PERF_METER_PTS, pt)[2], x + w / 2, ly, w - 8); ly = ly + lh + 1 end
+    if show_rd then small(rdname, x + w / 2, ly, w - 8) end
     fy2 = fy2 - 2
   end
   ig.DrawList_AddRectFilled(dl, x, fy1, x + w, fy2, rc.sec_bg, 4)                -- the meter's frame
   ig.DrawList_AddRect(dl, x, fy1, x + w, fy2, rc.border, 4, 0, 1)
   local top, bot = fy1 + 4, fy2 - 4
-  if horiz and (show_rack or show_pt) then                               -- the rack's name on the left, the point on the right
+  if horiz and (show_rack or show_pt or show_rd) then                    -- the rack's name left, the reading in the middle, the point right
     local nm = (pm.caption and pm.caption ~= '') and pm.caption or perf_meter_rack_name(tr)
     local pn = perf_meter_find(PERF_METER_PTS, pt)[2]
-    local half = (w - 12) / 2
+    local ps = push_bold(reg_font, PERF_METER_LVL_FONT)
+    local rdw = show_rd and ig.CalcTextSize(ctx, rdname) or 0
+    if ps then ig.PopFont(ctx) end
+    local side = (w - 12 - rdw - 8) / 2
+    if show_rd and side < 24 then show_rd, side = false, (w - 12) / 2 end   -- (no room for it)
+    if not show_rd then side = (w - 12) / 2 end
     if show_rack then
-      local t = fit_text(nm, show_pt and half or (w - 12))
-      ig.DrawList_AddText(dl, math.floor(x + 6), math.floor(top - 1), txt, t)
+      ig.DrawList_AddText(dl, math.floor(x + 6), math.floor(top - 1), txt, fit_text(nm, show_pt and side or (w - 12)))
     end
     if show_pt then
-      local t = fit_text(pn, show_rack and half or (w - 12))
+      local t = fit_text(pn, show_rack and side or (w - 12))
       ig.DrawList_AddText(dl, math.floor(x + w - 6 - ig.CalcTextSize(ctx, t)), math.floor(top - 1), txt, t)
     end
+    if show_rd then small(rdname, x + w / 2, top - 1 + (lh - lhs) / 2, w - 12) end
     top = top + lh + 2
   end
   local lvl_y
-  local lhs = lh                                                         -- the level numbers' own line height (a smaller text)
-  if show_lvl then
-    local ps = push_bold(reg_font, PERF_METER_LVL_FONT)
-    lhs = ig.GetTextLineHeight(ctx)
-    if ps then ig.PopFont(ctx) end
-    bot = bot - lhs; lvl_y = bot; bot = bot - 1
-  end
+  if show_lvl then bot = bot - lhs; lvl_y = bot; bot = bot - 1 end
   -- the bars as one group in the middle, with a comfortable margin to the edges: a stereo meter's two bars are apart by
   -- half a bar's width at least. The scale is marks only: a short line across each bar's edges (the 0 over the bar)
   local MG, EXT = 8, 3                                                   -- the margin to the control's edge, the marks' reach
@@ -323,7 +342,7 @@ function perf_meter_options(c, several)
       ig.PopTextWrapPos(ctx)
     end
   end
-  for _, o in ipairs({ { 'srack', 'Show the rack\'s name (top)', true }, { 'spoint', 'Show the point (bottom)', true },
+  for _, o in ipairs({ { 'srack', 'Show the rack\'s name (top)', true }, { 'spoint', 'Show the point (bottom)', true }, { 'srd', 'Show the reading (under the point)', true },
                        { 'sscale', 'Show the scale', true }, { 'slevel', 'Show the level (numbers)', false } }) do
     local cur = pm[o[1]]; if cur == nil then cur = o[3] end
     local rv, v = ig.Checkbox(ctx, o[2], cur)
