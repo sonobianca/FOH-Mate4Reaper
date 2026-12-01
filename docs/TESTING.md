@@ -3,10 +3,11 @@
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are not kept here: they go to `docs/archive/TESTING-done-YYYY-MM-DD.md` at the end of each day
 (one file per day, never read at the start of a session).
-New items get the next free number (next: 334).
+New items get the next free number (next: 335).
 
 ## Open
 
+- [ ] 334. (0.15.133) The color drop-downs of the Inspector (frame Border and Title color, line Color, Panel text...) no longer show the Dear ImGui 'conflicting ID' error when opened: the first 'Panel text' (the default) and the theme one are different entries.
 - [ ] 333. (0.15.132) Right-click a control in design mode: Cut, Copy, Paste, and Arrange > Bring to Front, Bring Forward, Send Backward, Send to Back. Arrange: two or three overlapping controls: Bring Forward puts it above the next control that overlaps it, Send Backward below the next one, Front / Back to the very top / bottom; it works on a multi selection too and the order is kept after a save and reload. Frames are not arranged (they stack by size): the items are greyed for a frame alone. Copy / Cut / Paste: with several controls selected, all are copied; Paste makes copies (settings included, links to FX included) a little right and down, more at each further paste, on the page shown (also another page), and only the new ones are selected; Cut removes the originals; Paste is also in the right-click menu of the empty panel (design mode); lines and frames paste too; a pasted control inside a frame belongs to it.
 - [ ] 331. (0.15.131) Overlapping controls: only the one on top takes the mouse (clicks, drags, wheel, hover glow). Put two controls partly over each other (an encoder over a button, an XY pad over a meter...). In Show mode, over the overlap only the top one (the one placed last) answers; the lower one still works on the part that is not covered. A drag that starts on a control keeps it even when the pointer passes over another one. Labels and frames do not count as 'on top'.
 - [ ] 332. (0.15.131) The control inspector opens by itself when you enter Edit (design) mode, like the control palette, and closes when you leave it.

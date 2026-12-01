@@ -258,9 +258,9 @@ function perf_color_field(caption, id, pm, key, default_name, default_rgba, alph
   ig.SameLine(ctx)
   ig.SetNextItemWidth(ctx, 150)
   if ig.BeginCombo(ctx, id, cur) then
-    if ig.Selectable(ctx, default_name, spec == nil) then pm[key] = nil; perf_save('Change a control') end
+    if ig.Selectable(ctx, default_name .. '##def', spec == nil) then pm[key] = nil; perf_save('Change a control') end
     for _, t in ipairs(PERF_THEME) do
-      if ig.Selectable(ctx, t[2], spec == 'theme:' .. t[1]) then pm[key] = 'theme:' .. t[1]; perf_save('Change a control') end
+      if ig.Selectable(ctx, t[2] .. '##th' .. t[1], spec == 'theme:' .. t[1]) then pm[key] = 'theme:' .. t[1]; perf_save('Change a control') end
     end
     if ig.Selectable(ctx, 'Custom...', spec ~= nil and spec:match('^rgb:') ~= nil) then
       pm[key] = ('rgb:%08X'):format(perf_spec_rgba(spec, default_rgba or 0xFFFFFFFF))
