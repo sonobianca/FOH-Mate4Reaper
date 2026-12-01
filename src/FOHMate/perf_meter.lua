@@ -87,15 +87,21 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   ig.DrawList_PushClipRect(dl, x + 1, y + 1, x + w - 1, y + h - 1, true)
   -- from the top: the rack's name, the clip squares, the bars (with the scale), the levels, the point
   local top, bot = y + 3, y + h - 3
+  local function framed(t, ty)                                           -- a label in a small frame (the rack's colors)
+    local fh = lh + 4
+    ig.DrawList_AddRectFilled(dl, x + 4, ty, x + w - 4, ty + fh, rc.name_bg, 3)
+    ig.DrawList_AddRect(dl, x + 4, ty, x + w - 4, ty + fh, rc.border, 3, 0, 1)
+    label(t, x + w / 2, ty + 2, w - 12)
+    return fh
+  end
   if show_rack then
     local nm = (pm.caption and pm.caption ~= '') and pm.caption or perf_meter_rack_name(tr)
-    label(nm, x + w / 2, top, w - 4)
-    top = top + lh + 1
+    top = top + framed(nm, top) + 3
   end
   if show_pt then
-    bot = bot - lh
-    label(perf_meter_find(PERF_METER_PTS, pt)[2], x + w / 2, bot, w - 4)
-    bot = bot - 1
+    bot = bot - (lh + 4)
+    framed(perf_meter_find(PERF_METER_PTS, pt)[2], bot)
+    bot = bot - 3
   end
   local lvl_y
   local lhs = lh                                                         -- the level numbers' own line height (a smaller text)
