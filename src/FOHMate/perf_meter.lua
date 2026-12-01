@@ -42,8 +42,10 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local grey = (ink & 0xFFFFFF00)
   local live = slot ~= nil
   local rc = live and rack_colors(track_color(tr), false)
-  ig.DrawList_AddRectFilled(dl, x, y, x + w, y + h, live and rc.sec_bg or (grey | 0x10), 4)
-  ig.DrawList_AddRect(dl, x, y, x + w, y + h, live and rc.border or (grey | 0x30), 4, 0, 1)
+  if not live then
+    ig.DrawList_AddRectFilled(dl, x, y, x + w, y + h, grey | 0x10, 4)
+    ig.DrawList_AddRect(dl, x, y, x + w, y + h, grey | 0x30, 4, 0, 1)
+  end
   if selected then ig.DrawList_AddRect(dl, x - PERF_SEL_PAD, y - PERF_SEL_PAD, x + w + PERF_SEL_PAD, y + h + PERF_SEL_PAD, sel_col, 6, 0, 2) end
   local pushed = push_bold(reg_font, PERF_METER_FONT)
   local lh = ig.GetTextLineHeight(ctx)
@@ -86,23 +88,26 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   end
   ig.DrawList_PushClipRect(dl, x + 1, y + 1, x + w - 1, y + h - 1, true)
   -- from the top: the rack's name, the clip squares, the bars (with the scale), the levels, the point
-  local top, bot = y + 3, y + h - 3
-  local function framed(t, ty)                                           -- a label in a small frame (the rack's colors)
-    local fh = lh + 4
-    ig.DrawList_AddRectFilled(dl, x + 4, ty, x + w - 4, ty + fh, rc.name_bg, 3)
-    ig.DrawList_AddRect(dl, x + 4, ty, x + w - 4, ty + fh, rc.border, 3, 0, 1)
-    label(t, x + w / 2, ty + 2, w - 12)
-    return fh
+  -- the labels' frames are outside the meter's own frame, as wide as it: the rack's name above, the point below
+  local fh = lh + 4
+  local function framed(t, ty)
+    ig.DrawList_AddRectFilled(dl, x, ty, x + w, ty + fh, rc.name_bg, 3)
+    ig.DrawList_AddRect(dl, x, ty, x + w, ty + fh, rc.border, 3, 0, 1)
+    label(t, x + w / 2, ty + 2, w - 8)
   end
+  local fy1, fy2 = y, y + h
   if show_rack then
-    local nm = (pm.caption and pm.caption ~= '') and pm.caption or perf_meter_rack_name(tr)
-    top = top + framed(nm, top) + 3
+    framed((pm.caption and pm.caption ~= '') and pm.caption or perf_meter_rack_name(tr), fy1)
+    fy1 = fy1 + fh + 2
   end
   if show_pt then
-    bot = bot - (lh + 4)
-    framed(perf_meter_find(PERF_METER_PTS, pt)[2], bot)
-    bot = bot - 3
+    fy2 = fy2 - fh
+    framed(perf_meter_find(PERF_METER_PTS, pt)[2], fy2)
+    fy2 = fy2 - 2
   end
+  ig.DrawList_AddRectFilled(dl, x, fy1, x + w, fy2, rc.sec_bg, 4)                -- the meter's frame
+  ig.DrawList_AddRect(dl, x, fy1, x + w, fy2, rc.border, 4, 0, 1)
+  local top, bot = fy1 + 4, fy2 - 4
   local lvl_y
   local lhs = lh                                                         -- the level numbers' own line height (a smaller text)
   if show_lvl then
