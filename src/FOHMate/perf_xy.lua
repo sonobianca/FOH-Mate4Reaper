@@ -854,17 +854,47 @@ function perf_xy_axis_options(c, a)
                                   ig.TextDisabled(ctx, ('Value now: %s'):format(v or ''))
                                 end,
                                 after_default = function()
-                                  if c.params.pad == 'corners' then return end      -- (no centering or going back on corners)
-                                  if row.def ~= nil then
-                                    local rv, v = ig.Checkbox(ctx, 'Center the default on the pad (stretches each half)', pm.cen == true)
-                                    if rv then pm.cen = v; perf_save('Change a control') end
-                                  else
-                                    ig.TextDisabled(ctx, 'Set a default value to get the option that centers it.')
+                                  -- two icon buttons: the current value becomes the default (a bookmark), and the default sits at the middle
+                                  -- of the pad (a crosshair; lit while on). No centering or going back on corners.
+                                  if perf_xy_icon_button('xyd' .. a, 'bookmark', false, true,
+                                                         'Use the current value as the default') then perf_xy_set_default(c, a) end
+                                  if c.params.pad == 'corners' then return end
+                                  ig.SameLine(ctx)
+                                  if perf_xy_icon_button('xyc' .. a, 'cross', pm.cen == true, row.def ~= nil,
+                                                         'Center the default on the pad (stretches each half)' .. (row.def ~= nil and '' or '\nSet a default value first.')) then
+                                    pm.cen = not (pm.cen == true); perf_save('Change a control')
                                   end
                                 end })
     end
   end
   ig.PopID(ctx)
+end
+
+-- a square icon button: shape 'cross' (a crosshair) or 'bookmark'; lit while on, grey when it can not be used. Returns true when clicked.
+function perf_xy_icon_button(id, shape, on, enabled, tip)
+  local sz = math.floor(ig.GetFrameHeight(ctx))
+  local x, y = ig.GetCursorScreenPos(ctx)
+  ig.InvisibleButton(ctx, '##' .. id, sz, sz)
+  local hov, clicked = ig.IsItemHovered(ctx), ig.IsItemClicked(ctx, 0) and enabled
+  local dl = ig.GetWindowDrawList(ctx)
+  local ink = perf_ink()
+  local a = enabled and 0xFF or 0x50
+  local col = (ink & 0xFFFFFF00) | a
+  ig.DrawList_AddRectFilled(dl, x, y, x + sz, y + sz, (ink & 0xFFFFFF00) | (on and 0x50 or ((hov and enabled) and 0x30 or 0x18)), 4)
+  ig.DrawList_AddRect(dl, x, y, x + sz, y + sz, (ink & 0xFFFFFF00) | (on and 0xFF or (hov and enabled and 0xC0 or 0x70)), 4, 0, on and 2 or 1)
+  local cx, cy, r = x + sz / 2, y + sz / 2, sz * 0.22
+  if shape == 'cross' then
+    ig.DrawList_AddCircle(dl, cx, cy, r, col, 0, 1.5)
+    local o = sz * 0.36
+    ig.DrawList_AddLine(dl, cx, cy - o, cx, cy - r + 0.5, col, 1.5); ig.DrawList_AddLine(dl, cx, cy + r - 0.5, cx, cy + o, col, 1.5)
+    ig.DrawList_AddLine(dl, cx - o, cy, cx - r + 0.5, cy, col, 1.5); ig.DrawList_AddLine(dl, cx + r - 0.5, cy, cx + o, cy, col, 1.5)
+  else                                                          -- the bookmark: a ribbon with a notch at the bottom
+    local l, rr, t, b = cx - sz * 0.2, cx + sz * 0.2, cy - sz * 0.3, cy + sz * 0.3
+    local pts = { { l, t }, { rr, t }, { rr, b }, { cx, b - sz * 0.17 }, { l, b }, { l, t } }
+    for i = 1, #pts - 1 do ig.DrawList_AddLine(dl, pts[i][1], pts[i][2], pts[i + 1][1], pts[i + 1][2], col, 1.5) end
+  end
+  if hov and tip then ig.SetTooltip(ctx, tip) end
+  return clicked
 end
 
 -- design mode, right-click: the current value of an axis (or both) becomes its default. Returns true when it did.
