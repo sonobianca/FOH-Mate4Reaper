@@ -17,10 +17,11 @@ PERF_METER_RDS = { { 'peak', 'Peak', 'The highest sample: a line holds the peak 
                    { 'rmss', 'RMS slow', 'The averaged level over about 300 ms: closer to what the ear hears.' },
                    { 'crest', 'Crest factor', 'Peak minus RMS, in dB: how much the peaks stand out of the average. Low = squashed.' },
                    { 'corr', 'Correlation', 'Between -1 and +1: +1 the two channels are the same (mono), 0 unrelated (wide), toward -1 they cancel (phase problem). Measured only while a meter asks for it.' },
-                   { 'bal', 'Balance', 'Left against right (slow RMS), in dB: the bar goes toward the louder side.' } }
+                   { 'bal', 'Balance', 'Left against right (slow RMS), in dB: the bar goes toward the louder side.' },
+                   { 'plug', 'FX meter', 'A meter of an FX itself (its level or gain reduction parameter), read as it prints it. Choose the FX and the parameter below.' } }
 -- how each reading is drawn: db bars (left / right), a single bar from 0 up (crest), a bar around the middle (corr), a
 -- sideways bar (bal); and the extra measurement it asks the JSFX for (1 true peak, 2 correlation sums)
-PERF_METER_SHAPE = { peak = 'db', tp = 'db', rmsf = 'db', rmss = 'db', crest = 'up', corr = 'mid', bal = 'side' }
+PERF_METER_SHAPE = { peak = 'db', tp = 'db', rmsf = 'db', rmss = 'db', crest = 'up', corr = 'mid', bal = 'side', plug = 'db' }
 -- the extra measurement a reading asks the JSFX for (bits: 1 true peak, 2 L x R sums, 4 mid / side peak, 8 mid / side true peak)
 function perf_meter_bit(rd, ms)
   if ms then return (rd == 'peak' and 4) or (rd == 'tp' and 8) or ((rd == 'rmsf' or rd == 'rmss') and 2) or nil end
@@ -95,13 +96,65 @@ function perf_meter_sc(c, tr)
   return k
 end
 
+-- An FX's own meter (the FX meter reading): a parameter of an FX of the rack that the FX moves by itself. REAPER does not
+-- say which parameters are meters, so they are told by their name (the 'Show all' switch lists every parameter).
+function perf_meter_is_meter(name)
+  local n = (name or ''):lower()
+  for _, w in ipairs({ 'meter', 'level', 'reduction', 'peak', 'rms', 'lufs', 'loudness', 'dbfs', 'vu' }) do
+    if n:find(w, 1, true) then return true end
+  end
+  return n:find('%f[%a]gr%f[%A]') ~= nil or n:find('%f[%a]gain red') ~= nil
+end
+
+-- the state of an FX meter (levels with fall, hold, clip) and its reading: { kind = 'db' | 'up', lv, hold, clip, val, text, ... }
+PERF_METER_PL = {}
+function perf_meter_plug(c, tr)
+  local pm = c.params
+  local k = PERF_METER_PL[c.id]
+  if not k then k = { lv = { -150, -150 }, hold = { -150, -150 }, clip = { false, false }, t = -1, f = 0 }; PERF_METER_PL[c.id] = k end
+  local now = reaper.time_precise()
+  if now - k.t >= 0.5 or k.guid ~= pm.pfx then                           -- which FX and its names, twice a second
+    k.t, k.guid = now, pm.pfx
+    k.fxi = pm.pfx and fx_guid_map(tr)[pm.pfx] or nil
+    k.fxname, k.pname = nil, nil
+    if k.fxi then
+      k.fxname = (select(2, reaper.TrackFX_GetFXName(tr, k.fxi, '')):gsub('^%w+: ', ''))
+      if pm.pidx then k.pname = select(2, reaper.TrackFX_GetParamName(tr, k.fxi, pm.pidx, '')) end
+    end
+  end
+  if not (k.fxi and pm.pidx and k.pname) then return k end
+  if k.f == FRAME then return k end
+  local dt = clamp(now - (k.tp or now), 0, 0.25)
+  k.tp, k.f = now, FRAME
+  local _, text = reaper.TrackFX_GetFormattedParamValue(tr, k.fxi, pm.pidx, '')
+  text = text or ''
+  local num, unit, isnum = param_text_split((text:gsub(',', '.')))
+  local gr = (k.pname:lower():find('reduction', 1, true) or k.pname:lower():find('%f[%a]gr%f[%A]')) ~= nil
+  k.text = text
+  if (isnum or text:lower():find('inf', 1, true)) and unit:lower():find('db', 1, true) and not gr then
+    k.kind = 'db'
+    local db = isnum and tonumber(num) or -150
+    k.lv[1] = math.max(db, k.lv[1] - METER_FALL * dt)
+    mark(k.hold, k.clip, 1, db)
+    k.lv[2], k.hold[2], k.clip[2] = k.lv[1], k.hold[1], k.clip[1]
+  elseif isnum and gr then                                               -- gain reduction: a bar from 0 up, in dB
+    k.kind, k.lo, k.hi, k.ticks = 'up', 0, 30, { 0, 6, 12, 18, 24, 30 }
+    k.val = clamp(math.abs(tonumber(num)), 0, 30)
+  else                                                                   -- anything else: its position, 0 to 1
+    k.kind, k.lo, k.hi, k.ticks = 'up', 0, 1, { 0, 0.25, 0.5, 0.75, 1 }
+    k.val = clamp(reaper.TrackFX_GetParamNormalized(tr, k.fxi, pm.pidx), 0, 1)
+  end
+  return k
+end
+
 function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local pm = c.params
   local tr = pm.mrack and perf_track(pm.mrack)
   local slot = tr and perf_meter_slot(tr)
   if pm.mrd == 'ms' then pm.mrd, pm.ms = 'rmss', true end              -- (Mid / Side used to be a reading of its own)
   local pt, rd = (pm.mpt or 'out'), (pm.mrd or 'peak')
-  if pt == 'sc' then rd = 'peak' end                                      -- (the key can only be read as a peak)
+  if pt == 'sc' and rd ~= 'plug' then rd = 'peak' end                    -- (the key can only be read as a peak)
+  if rd == 'plug' then pt = 'out' end                                    -- (an FX meter has no point)
   local grey = (ink & 0xFFFFFF00)
   local live = slot ~= nil
   local rc = live and rack_colors(track_color(tr), false)
@@ -136,7 +189,9 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local st = (pt == 'in') and 0 or 1
   local sfx = (pt == 'in') and '_in' or '_out'
   local shape = PERF_METER_SHAPE[rd] or 'db'
-  local ms = pm.ms == true and shape == 'db' and pt ~= 'sc'                            -- Mid / Side instead of Left / Right
+  local pl = rd == 'plug' and perf_meter_plug(c, tr)                     -- an FX's own meter
+  if pl and pl.kind == 'up' then shape = 'up' end
+  local ms = pm.ms == true and shape == 'db' and pt ~= 'sc' and rd ~= 'plug'                            -- Mid / Side instead of Left / Right
   local bit = perf_meter_bit(rd, ms)
   if bit and not S.no_meters then meter_want(m, st, bit) end
   local mono = (pt == 'in' and io_in or io_out) == W_MONO and not ms
@@ -169,6 +224,11 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
     if sc and sc.chan then lv, hold, clip, mono = sc.lv, sc.hold, sc.clip, sc.mono
     else lv, hold, clip, mono = off, off, nohold, false end
   end
+  if rd == 'plug' then
+    if pl and pl.kind == 'db' then lv, hold, clip, mono = pl.lv, pl.hold, pl.clip, true
+    else lv, hold, clip, mono = off, off, nohold, true end
+    if pl and pl.kind == 'up' then val = pl.val end
+  end
   local txt = (ink & 0xFFFFFF00) | 0xC8
   local function label(t, cx, ty, maxw)
     t = fit_text(t, maxw)
@@ -185,6 +245,8 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   end
   local show_rd = pm.srd ~= false
   local rdname = perf_meter_find(PERF_METER_RDS, rd)[2]
+  local ptname = perf_meter_find(PERF_METER_PTS, pt)[2]
+  if rd == 'plug' then rdname, ptname = (pl and pl.pname) or rdname, (pl and pl.fxname) or 'No FX' end   -- (the parameter, under the FX's name)
   local dim = (ink & 0xFFFFFF00) | 0x80                                  -- the reading's discreet color
   local function small(t, cx, ty, maxw)                                  -- a small, discreet text
     local ps = push_bold(reg_font, PERF_METER_LVL_FONT)
@@ -212,7 +274,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
     ig.DrawList_AddRectFilled(dl, x, fy2, x + w, fy2 + fb, rc.name_bg, 3)
     ig.DrawList_AddRect(dl, x, fy2, x + w, fy2 + fb, rc.border, 3, 0, 1)
     local ly = fy2 + 2
-    if show_pt then label(perf_meter_find(PERF_METER_PTS, pt)[2], x + w / 2, ly, w - 8); ly = ly + lh + 1 end
+    if show_pt then label(ptname, x + w / 2, ly, w - 8); ly = ly + lh + 1 end
     if show_rd then small(rdname, x + w / 2, ly, w - 8) end
     fy2 = fy2 - 2
   end
@@ -221,7 +283,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local top, bot = fy1 + 4, fy2 - 4
   if horiz and (show_rack or show_pt or show_rd) then                    -- the rack's name left, the reading in the middle, the point right
     local nm = (pm.caption and pm.caption ~= '') and pm.caption or perf_meter_rack_name(tr)
-    local pn = perf_meter_find(PERF_METER_PTS, pt)[2]
+    local pn = ptname
     local ps = push_bold(reg_font, PERF_METER_LVL_FONT)
     local rdw = show_rd and ig.CalcTextSize(ctx, rdname) or 0
     if ps then ig.PopFont(ctx) end
@@ -244,7 +306,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   -- half a bar's width at least. The scale is marks only: a short line across each bar's edges (the 0 over the bar)
   local MG, EXT = 8, 3                                                   -- the margin to the control's edge, the marks' reach
   local bw, gx, x2
-  if mono or PERF_METER_SHAPE[rd] ~= 'db' then
+  if mono or shape ~= 'db' then
     bw = math.min(w - 2 * (MG + EXT), METER_W * 1.6)
     gx = x + (w - bw) / 2
   else
@@ -255,7 +317,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   bw = math.max(bw, 3)
   local by1 = top
   local two = shape == 'db' and not mono                                 -- two bars (left, right)
-  if shape == 'db' and (rd == 'peak' or rd == 'tp') then                  -- the clip squares
+  if shape == 'db' and (rd == 'peak' or rd == 'tp' or rd == 'plug') then                  -- the clip squares
     local cc = function(on) return on and 0xFF2020FF or T.clip_off end
     if mono then ig.DrawList_AddRectFilled(dl, gx, by1, gx + bw, by1 + CLIP_H, cc(clip[1] or clip[2]), 2)
     else
@@ -294,6 +356,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
     elseif shape == 'up' then                                            -- crest (0 .. 30)
       local lo, hi = 0, 30
       local ticks = { 0, 6, 12, 18, 24, 30 }
+      if pl and pl.lo then lo, hi, ticks = pl.lo, pl.hi, pl.ticks end
       local function f(v) return (v - lo) / (hi - lo) end
       if show_scale then marks(ticks, f, false, 0) end
       ig.DrawList_AddRectFilled(dl, gx, by1, gx + bw, by2, T.meter_bg, 2)
@@ -323,7 +386,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
       local function num(db) return db <= -100 and '-inf' or ('%.1f'):format(db) end
       cm.t, cm.two = now, two
       if shape == 'db' then cm.a, cm.b = num(two and lv[1] or math.max(lv[1], lv[2])), num(lv[2])
-      elseif shape == 'up' then cm.a = ('%.1f'):format(val)
+      elseif shape == 'up' then cm.a = pl and pl.text ~= '' and pl.text or ('%.1f'):format(val)
       elseif shape == 'mid' then cm.a = ('%.2f'):format(val)
       else cm.a = ('%+.1f'):format(val) end
     end
@@ -342,6 +405,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
     if ig.IsItemClicked(ctx, 0) then
       reset_markers()
       for _, k in pairs(PERF_METER_SCS) do k.hold, k.clip = { -150, -150 }, { false, false } end
+      for _, k in pairs(PERF_METER_PL) do k.hold, k.clip = { -150, -150 }, { false, false } end
     end
     if ig.IsItemHovered(ctx) then
       ig.SetTooltip(ctx, perf_meter_find(PERF_METER_RDS, rd)[2] .. '. Click to reset peak hold and clip markers (all racks)')
@@ -376,6 +440,48 @@ function perf_meter_turn(c, flat)
   end
 end
 
+-- the FX meter's FX and parameter (the parameters named like a meter, or all of them)
+function perf_meter_plug_options(c, COL)
+  local pm = c.params
+  local tr = pm.mrack and perf_track(pm.mrack)
+  if not tr then return end
+  field_caption('FX', COL)
+  local fxm = fx_guid_map(tr)
+  local cur = pm.pfx and fxm[pm.pfx] and (select(2, reaper.TrackFX_GetFXName(tr, fxm[pm.pfx], '')):gsub('^%w+: ', '')) or nil
+  ig.SetNextItemWidth(ctx, field_right())
+  if ig.BeginCombo(ctx, '##pfx', cur or 'Choose an FX...') then
+    for i = 0, reaper.TrackFX_GetCount(tr) - 1 do
+      local g = reaper.TrackFX_GetFXGUID(tr, i)
+      local nm = (select(2, reaper.TrackFX_GetFXName(tr, i, '')):gsub('^%w+: ', ''))
+      if ig.Selectable(ctx, nm .. '##pf' .. g, g == pm.pfx) then pm.pfx, pm.pidx = g, nil; perf_save('Change a control') end
+    end
+    ig.EndCombo(ctx)
+  end
+  field_caption('Parameter', COL)
+  local fxi = pm.pfx and fxm[pm.pfx]
+  local pcur = fxi and pm.pidx and select(2, reaper.TrackFX_GetParamName(tr, fxi, pm.pidx, '')) or nil
+  ig.SetNextItemWidth(ctx, field_right())
+  if ig.BeginCombo(ctx, '##pidx', pcur or (fxi and 'Choose a parameter...' or 'Choose an FX first')) then
+    if fxi then
+      local n = 0
+      for i = 0, reaper.TrackFX_GetNumParams(tr, fxi) - 1 do
+        local nm = select(2, reaper.TrackFX_GetParamName(tr, fxi, i, ''))
+        if pm.pall or i == pm.pidx or perf_meter_is_meter(nm) then
+          n = n + 1
+          if ig.Selectable(ctx, nm .. '##pp' .. i, i == pm.pidx) then pm.pidx = i; perf_save('Change a control') end
+        end
+      end
+      if n == 0 then ig.TextDisabled(ctx, 'No meter-like parameter: use Show all.') end
+    end
+    ig.EndCombo(ctx)
+  end
+  local rv, v = ig.Checkbox(ctx, 'Show all parameters (not only meter-like names)', pm.pall == true)
+  if rv then pm.pall = v; perf_save('Change a control') end
+  ig.PushTextWrapPos(ctx, 0)
+  ig.TextDisabled(ctx, 'REAPER does not say which parameters are meters, so they are listed by name (meter, level, reduction, GR, peak, RMS, VU...). A dB value is drawn as a level, gain reduction as a bar from 0 up, anything else as its position.')
+  ig.PopTextWrapPos(ctx)
+end
+
 function perf_meter_options(c, several)
   local pm = c.params
   if several then ig.TextDisabled(ctx, 'Each meter keeps its own rack and reading.'); return end
@@ -394,14 +500,15 @@ function perf_meter_options(c, several)
     end
     ig.EndCombo(ctx)
   end
-  field_caption('Point', COL)
-  local k = perf_meter_combo('mpt', PERF_METER_PTS, pm.mpt or 'out')
+  local k
+  if pm.mrd ~= 'plug' then field_caption('Point', COL) end
+  k = pm.mrd ~= 'plug' and perf_meter_combo('mpt', PERF_METER_PTS, pm.mpt or 'out') or nil
   if k then
     pm.mpt = k
     if k == 'sc' and PERF_METER_SHAPE[pm.mrd or 'peak'] ~= 'db' then pm.mrd = 'peak'; perf_meter_turn(c, false) end
     perf_save('Change a control')
   end
-  if pm.mpt == 'sc' then                                         -- the key of which FX; only the peak can be read there
+  if pm.mpt == 'sc' and pm.mrd ~= 'plug' then                    -- the key of which FX; only the peak can be read there
     field_caption('Key of', COL)
     local tr = pm.mrack and perf_track(pm.mrack)
     local list, cur = {}, nil
@@ -436,12 +543,13 @@ function perf_meter_options(c, several)
     perf_save('Change a control')
   end
   end
-  if pm.mpt ~= 'sc' and PERF_METER_SHAPE[pm.mrd or 'peak'] == 'db' then              -- Mid / Side instead of Left / Right, for any of these readings
+  if pm.mrd == 'plug' then perf_meter_plug_options(c, COL) end
+  if pm.mpt ~= 'sc' and pm.mrd ~= 'plug' and PERF_METER_SHAPE[pm.mrd or 'peak'] == 'db' then              -- Mid / Side instead of Left / Right, for any of these readings
     local rv, v = ig.Checkbox(ctx, 'Mid / Side instead of Left / Right', pm.ms == true)
     if rv then pm.ms = v; perf_save('Change a control') end
     if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'The bars show the sum of the channels (Mid) and their difference (Side). Measured only while a meter asks for it.') end
   end
-  local bit = pm.mpt ~= 'sc' and perf_meter_bit(pm.mrd or 'peak', pm.ms == true and PERF_METER_SHAPE[pm.mrd or 'peak'] == 'db')
+  local bit = pm.mpt ~= 'sc' and pm.mrd ~= 'plug' and perf_meter_bit(pm.mrd or 'peak', pm.ms == true and PERF_METER_SHAPE[pm.mrd or 'peak'] == 'db')
   if bit and pm.mrack then                                       -- an extra measurement: how many meters ask for it
     local tr = perf_track(pm.mrack)
     local mm = tr and meters[reaper.GetTrackGUID(tr)]
