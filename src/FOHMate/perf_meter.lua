@@ -64,7 +64,7 @@ function perf_meter_sc(c, tr)
     k.src, k.gain = nil, 1                                               -- the track that feeds this key (its send level counts)
     if k.chan then
       for _, r in ipairs(sc_receives(tr)) do
-        if r.chan == k.chan then k.src, k.gain = r.src, reaper.GetTrackSendInfo_Value(tr, -1, r.idx, 'D_VOL'); break end
+        if r.chan == k.chan then k.src, k.sidx = r.src, r.idx; break end
       end
     end
   end
@@ -78,7 +78,13 @@ function perf_meter_sc(c, tr)
     if k.src and valid(k.src) then                                       -- read at the source: the rack's own key channels may not be metered
       local a = reaper.Track_GetPeakInfo(k.src, i - 1)
       if k.mono then a = math.max(a, reaper.Track_GetPeakInfo(k.src, 1)) end
-      db = amp_to_db(a * (k.gain or 1))
+      local g = reaper.GetTrackSendInfo_Value(tr, -1, k.sidx, 'D_VOL')          -- what the send does to it: level, mute,
+      if reaper.GetTrackSendInfo_Value(tr, -1, k.sidx, 'B_MUTE') ~= 0 then g = 0 end
+      if reaper.GetTrackSendInfo_Value(tr, -1, k.sidx, 'I_SENDMODE') ~= 0 then   -- and a pre-fader send ignores the source's fader
+        local fv = reaper.GetMediaTrackInfo_Value(k.src, 'D_VOL')
+        if fv > 0.0001 then a = a / fv end
+      end
+      db = amp_to_db(a * g)
     else
       db = amp_to_db(reaper.Track_GetPeakInfo(tr, k.chan + i - 1))
     end
