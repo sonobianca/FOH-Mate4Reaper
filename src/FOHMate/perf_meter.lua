@@ -61,6 +61,12 @@ function perf_meter_sc(c, tr)
     local fxi = pm.mfx and fx_guid_map(tr)[pm.mfx]
     if not fxi then k.chan = nil end
     k.mono = fxi and sc_kind(tr, fxi) ~= 2 or false
+    k.src, k.gain = nil, 1                                               -- the track that feeds this key (its send level counts)
+    if k.chan then
+      for _, r in ipairs(sc_receives(tr)) do
+        if r.chan == k.chan then k.src, k.gain = r.src, reaper.GetTrackSendInfo_Value(tr, -1, r.idx, 'D_VOL'); break end
+      end
+    end
   end
   if k.f == FRAME then return k end
   local dt = clamp(now - (k.tp or now), 0, 0.25)
@@ -68,7 +74,14 @@ function perf_meter_sc(c, tr)
   if not k.chan then return k end
   local fall = METER_FALL * dt
   for i = 1, k.mono and 1 or 2 do
-    local db = amp_to_db(reaper.Track_GetPeakInfo(tr, k.chan + i - 1))
+    local db
+    if k.src and valid(k.src) then                                       -- read at the source: the rack's own key channels may not be metered
+      local a = reaper.Track_GetPeakInfo(k.src, i - 1)
+      if k.mono then a = math.max(a, reaper.Track_GetPeakInfo(k.src, 1)) end
+      db = amp_to_db(a * (k.gain or 1))
+    else
+      db = amp_to_db(reaper.Track_GetPeakInfo(tr, k.chan + i - 1))
+    end
     k.lv[i] = math.max(db, k.lv[i] - fall)
     mark(k.hold, k.clip, i, db)
   end
