@@ -622,7 +622,16 @@ end
 -- a text that doesn't start with a number ("Low Pass", "-inf dB") is all text: text, "", false
 function param_text_split(t)
   local num, unit = t:match('^%s*([%-%+]?%d[%d%.]*)%s*(.-)%s*$')
-  if num then return num, unit, true end
+  if num then
+    -- a unit written twice by the FX ('% %') is shown once
+    local same, tok = true, nil
+    for w in unit:gmatch('%S+') do
+      if tok and w ~= tok then same = false end
+      tok = tok or w
+    end
+    if same and tok then unit = tok end
+    return num, unit, true
+  end
   return t, '', false
 end
 
