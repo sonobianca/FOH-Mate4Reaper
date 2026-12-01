@@ -406,6 +406,7 @@ function perf_set_design(on)
   if on and not S.design then raise_window('perf_lib') end
   S.design = on
   S.lib_open = on
+  S.cinsp_open = on                                  -- (the control inspector opens with the palette)
   if not on then PERF_SEL, PERF_RS, PERF_MV = nil, nil, nil; S.cinsp_open, CPICK.win = false, false end
 end
 
@@ -1504,6 +1505,8 @@ function perf_valuebox(c, dl, x, y, w, h, ink, design, sel_col, selected)
 end
 
 -- how each kind of control is drawn (the panel calls it with the control's area)
+PERF_TOP = nil                                    -- the control on top under the pointer (overlapping controls)
+PERF_TOUCH = { encoder = true, slider = true, button = true, valuebox = true, xy = true, meter = true }   -- the types that take the mouse
 PERF_DRAW = { encoder = perf_encoder, slider = perf_encoder, button = perf_button, valuebox = perf_valuebox, label = perf_label }
 
 -- Linking the control c to a parameter: t = { tr, guid, idx, name } (param_pick_targets)
@@ -1823,6 +1826,22 @@ function draw_perf_panel(w, h, M)
       table.sort(order, function(a, b) return a.cw * a.ch > b.cw * b.ch end)       -- (a frame inside another is drawn over it)
       for _, c in ipairs(PERF_CTLS) do if c.type ~= 'frame' and c.type ~= 'line' then order[#order + 1] = c end end
       for _, c in ipairs(PERF_CTLS) do if c.type == 'line' then order[#order + 1] = c end end
+      -- Controls that overlap: only the one on top (the last placed) takes the mouse. It is looked for when no button is down, so a
+      -- drag keeps the control it started on; the others under the pointer are drawn without taking the mouse
+      if not S.design and not ig.IsMouseDown(ctx, 0) and not ig.IsMouseDown(ctx, 1) then
+        PERF_TOP = nil
+        if ig.IsWindowHovered(ctx) then
+          local mx, my = ig.GetMousePos(ctx)
+          for i = #PERF_CTLS, 1, -1 do
+            local c = PERF_CTLS[i]
+            if PERF_TOUCH[c.type] and perf_visible(c, g) then
+              local x1, y1, x2, y2 = perf_bounds(c, g)
+              if mx >= x1 and mx <= x2 and my >= y1 and my <= y2 then PERF_TOP = c.id; break end
+            end
+          end
+        end
+      end
+      local top_x, top_y = ig.GetMousePos(ctx)
       local lit = (ink & 0xFFFFFF00) | 0x90
       for _, c in ipairs(order) do
         if perf_visible(c, g) then
@@ -1840,8 +1859,12 @@ function draw_perf_panel(w, h, M)
               ig.DrawList_AddRectFilled(pdl, cx + 2, cy + 2, cx + cw - 2, cy + chh - 2, (ink & 0xFFFFFF00) | 0x18, 4)
               ig.DrawList_AddRect(pdl, cx + 2, cy + 2, cx + cw - 2, cy + chh - 2, col, 4, 0, selected and 2 or 1)
             end
+            local covered = false                                   -- (under the pointer, but another control is on top of it)
+            if PERF_TOP and PERF_TOP ~= c.id and not S.design and PERF_TOUCH[c.type] then
+              covered = top_x >= cx and top_x <= cx + cw and top_y >= cy and top_y <= cy + chh
+            end
             if draw then
-              draw(c, pdl, cx + 2, cy + 2, cw - 4, chh - 4, ink, S.design and not alt, T.glow, selected)
+              draw(c, pdl, cx + 2, cy + 2, cw - 4, chh - 4, ink, (S.design and not alt) or covered, T.glow, selected)
             else
               local ts = math.min(cw, chh, cs * 1.2) - 8
               ctl_thumb(pdl, c.type, cx + (cw - ts) / 2, cy + (chh - ts) / 2, ts, ink)
