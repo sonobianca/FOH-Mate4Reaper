@@ -380,6 +380,8 @@ function draw_perf_cinsp()
         perf_line_options(c)
       elseif c.type == 'xy' then
         perf_xy_options(c, multi)
+      elseif c.type == 'meter' then
+        perf_meter_options(c, multi)
       elseif not perf_single(c) then
         ig.TextWrapped(ctx, 'This kind of control has no options yet.')
       else

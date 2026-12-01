@@ -211,7 +211,7 @@ function perf_new_params(label, kind)
 end
 
 -- what only some kinds of control keep, as k=v pairs (values: s text, n number, b yes / no)
-PERF_EXTRA = { label = { 'text', 'multi', 'ha', 'va', 'size', 'font' }, frame = { 'title', 'title_bottom', 'title_ha', 'title_box', 'title_in', 'col', 'tcol', 'bg' }, valuebox = { 'editable' }, xy = { 'pad', 'behav', 'bw', 'bfr', 'bbo', 'bk', 'bd', 'bst', 'cen', 'ret', 'marks', 'grid', 'ycap', 'ycen', 'yret', 'ytr', 'yfx', 'yidx', 'ypname', 'ykind', 'yrow' }, line = { 'end1', 'end2', 'pattern', 'thick', 'col' } }
+PERF_EXTRA = { label = { 'text', 'multi', 'ha', 'va', 'size', 'font' }, frame = { 'title', 'title_bottom', 'title_ha', 'title_box', 'title_in', 'col', 'tcol', 'bg' }, valuebox = { 'editable' }, meter = { 'mrack', 'mpt', 'mrd' }, xy = { 'pad', 'behav', 'bw', 'bfr', 'bbo', 'bk', 'bd', 'bst', 'cen', 'ret', 'marks', 'grid', 'ycap', 'ycen', 'yret', 'ytr', 'yfx', 'yidx', 'ypname', 'ykind', 'yrow' }, line = { 'end1', 'end2', 'pattern', 'thick', 'col' } }
 function perf_xesc(t) return ((t or ''):gsub('[%%,;=\n\r]', function(ch) return ('%%%02X'):format(ch:byte()) end)) end
 PERF_XY_SLOTS = { 'x', 'y', 'x2', 'y2' }          -- the parameters of an XY pad: x is the pad's own params, the others pm.y, pm.x2, pm.y2
 PERF_XY_SUF = { 'cap', 'cen', 'ret', 'tr', 'fx', 'idx', 'pname', 'kind', 'row' }
@@ -1503,7 +1503,7 @@ function perf_valuebox(c, dl, x, y, w, h, ink, design, sel_col, selected)
 end
 
 -- how each kind of control is drawn (the panel calls it with the control's area)
-PERF_DRAW = { encoder = perf_encoder, slider = perf_encoder, button = perf_button, valuebox = perf_valuebox, label = perf_label }
+PERF_DRAW = { encoder = perf_encoder, slider = perf_encoder, button = perf_button, valuebox = perf_valuebox, label = perf_label, meter = perf_meter }
 
 -- Linking the control c to a parameter: t = { tr, guid, idx, name } (param_pick_targets)
 function perf_assign(c, t)

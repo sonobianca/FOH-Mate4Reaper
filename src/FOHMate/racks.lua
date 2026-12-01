@@ -127,36 +127,14 @@ function draw_rack(info, x0, y0, H, M, dt, now, vis_h)
   local metering = not S.no_meters
   local io_in, io_out = rack_io(tr)
 
-  ------------------------------------------------ meter data
-  local m = meters[guid]
-  if not m then m = new_meter_state(); meters[guid] = m end
-
-  local pl, pr = 0, 0
-  local sl_i, sr_i, n_i = 0, 0, 0
-  local sl_o, sr_o, n_o = 0, 0, 0
-  if metering and info.in_fx then
-    local cnt
-    pl, pr, cnt, sl_i, sr_i, n_i = read_stage(slot * STRIDE)
-    if cnt ~= m.cnt then m.cnt = cnt; m.stale = 0 else m.stale = m.stale + 1 end
-    if m.stale > 8 then pl, pr = 0, 0 end
-  end
-  if metering and info.out_fx then
-    local _, _, _, a, b, n = read_stage(slot * STRIDE + 8)
-    sl_o, sr_o, n_o = a, b, n
-  end
-
+  ------------------------------------------------ meter data (read once a frame, shared with the Performance panel's meters)
+  local m, sl_i, sr_i, n_i, sl_o, sr_o, n_o
   if metering then
-    local ol = reaper.Track_GetPeakInfo(tr, 0)
-    local o_r = reaper.Track_GetPeakInfo(tr, 1)
-    local fall = METER_FALL * dt
-    local din_l, din_r = amp_to_db(pl), amp_to_db(pr)
-    local dout_l, dout_r = amp_to_db(ol), amp_to_db(o_r)
-    m.lv_in[1]  = math.max(din_l,  m.lv_in[1]  - fall)
-    m.lv_in[2]  = math.max(din_r,  m.lv_in[2]  - fall)
-    m.lv_out[1] = math.max(dout_l, m.lv_out[1] - fall)
-    m.lv_out[2] = math.max(dout_r, m.lv_out[2] - fall)
-    mark(m.hold_in,  m.clip_in,  1, din_l);  mark(m.hold_in,  m.clip_in,  2, din_r)
-    mark(m.hold_out, m.clip_out, 1, dout_l); mark(m.hold_out, m.clip_out, 2, dout_r)
+    m, sl_i, sr_i, n_i, sl_o, sr_o, n_o = meter_update(tr, slot, info.in_fx, info.out_fx)
+  else
+    m = meters[guid]
+    if not m then m = new_meter_state(); meters[guid] = m end
+    sl_i, sr_i, n_i, sl_o, sr_o, n_o = 0, 0, 0, 0, 0, 0
   end
 
   ------------------------------------------------ level match (RMS)
