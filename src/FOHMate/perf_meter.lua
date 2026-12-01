@@ -11,8 +11,17 @@
 PERF_METER_PTS = { { 'in', 'Input', 'The signal entering the rack.' },
                    { 'out', 'Output', 'The signal leaving the rack (the level of its track).' } }
 PERF_METER_RDS = { { 'peak', 'Peak', 'The highest sample: a line holds the peak for a while, the square lights above 0 dB.' },
+                   { 'tp', 'True peak', 'The highest level of the signal between the samples too (4 times oversampled). Measured only while a meter asks for it.' },
                    { 'rmsf', 'RMS fast', 'The averaged level over about 50 ms: follows the signal closely.' },
-                   { 'rmss', 'RMS slow', 'The averaged level over about 300 ms: closer to what the ear hears.' } }
+                   { 'rmss', 'RMS slow', 'The averaged level over about 300 ms: closer to what the ear hears.' },
+                   { 'crest', 'Crest factor', 'Peak minus RMS, in dB: how much the peaks stand out of the average. Low = squashed.' },
+                   { 'corr', 'Correlation', 'Between -1 and +1: +1 the two channels are the same (mono), 0 unrelated (wide), toward -1 they cancel (phase problem). Measured only while a meter asks for it.' },
+                   { 'bal', 'Balance', 'Left against right (slow RMS), in dB: the bar goes toward the louder side.' },
+                   { 'ms', 'Mid / Side', 'The level (slow RMS) of the sum of the channels (Mid) and of their difference (Side). Measured only while a meter asks for it.' } }
+-- how each reading is drawn: db bars (left / right), a single bar from 0 up (crest), a bar around the middle (corr), a
+-- sideways bar (bal), two bars (ms); and the extra measurement it asks the JSFX for (1 true peak, 2 correlation sums)
+PERF_METER_SHAPE = { peak = 'db', tp = 'db', rmsf = 'db', rmss = 'db', ms = 'db', crest = 'up', corr = 'mid', bal = 'side' }
+PERF_METER_BIT = { tp = 1, corr = 2, bal = nil, ms = 2 }
 
 function perf_meter_find(list, key)
   for _, it in ipairs(list) do if it[1] == key then return it end end
@@ -70,17 +79,31 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
     m = meters[reaper.GetTrackGUID(tr)] or new_meter_state()
   end
   local io_in, io_out = rack_io(tr)
-  local mono = (pt == 'in' and io_in or io_out) == W_MONO
-  local lv, hold, clip
+  local st = (pt == 'in') and 0 or 1
+  local sfx = (pt == 'in') and '_in' or '_out'
+  local shape = PERF_METER_SHAPE[rd] or 'db'
+  if PERF_METER_BIT[rd] and not S.no_meters then meter_want(m, st, PERF_METER_BIT[rd]) end
+  local mono = (pt == 'in' and io_in or io_out) == W_MONO and rd ~= 'ms'
+  local lv, hold, clip                                                   -- (db bars)
   local off, nohold = { -150, -150 }, { false, false }
-  if pt == 'in' then
-    lv = (rd == 'rmsf' and m.rf_in) or (rd == 'rmss' and m.rs_in) or m.lv_in
-    hold, clip = m.hold_in, m.clip_in
-  else
-    lv = (rd == 'rmsf' and m.rf_out) or (rd == 'rmss' and m.rs_out) or m.lv_out
-    hold, clip = m.hold_out, m.clip_out
+  local val                                                              -- (the other shapes: one number)
+  local rf, rs, cs = m['rf' .. sfx], m['rs' .. sfx], m['cs' .. sfx]
+  local function pdb(p) return p > 1e-15 and 10.0 * math.log(p, 10) or -150 end
+  if rd == 'peak' then lv, hold, clip = m['lv' .. sfx], m['hold' .. sfx], m['clip' .. sfx]
+  elseif rd == 'tp' then lv, hold, clip = m['tp' .. sfx], m['tphold' .. sfx], m['tpclip' .. sfx]
+  elseif rd == 'rmsf' then lv, hold, clip = rf, off, nohold
+  elseif rd == 'rmss' then lv, hold, clip = rs, off, nohold
+  elseif rd == 'ms' then
+    lv, hold, clip = { pdb((cs[1] + cs[2] + 2 * cs[3]) / 4), pdb(math.max(0, cs[1] + cs[2] - 2 * cs[3]) / 4) }, off, nohold
+  elseif rd == 'crest' then
+    local pk, rm = math.max(m['lv' .. sfx][1], m['lv' .. sfx][2]), math.max(rs[1], rs[2])
+    val = (pk > -100 and rm > -100) and clamp(pk - rm, 0, 30) or 0
+  elseif rd == 'corr' then
+    local den = math.sqrt(cs[1] * cs[2])
+    val = den > 1e-12 and clamp(cs[3] / den, -1, 1) or 0
+  elseif rd == 'bal' then
+    val = (rs[1] > -100 or rs[2] > -100) and clamp(math.max(rs[2], -100) - math.max(rs[1], -100), -12, 12) or 0
   end
-  if rd ~= 'peak' then hold, clip = off, nohold end
   local txt = (ink & 0xFFFFFF00) | 0xC8
   local function label(t, cx, ty, maxw)
     t = fit_text(t, maxw)
@@ -120,7 +143,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   -- half a bar's width at least. The scale is marks only: a short line across each bar's edges (the 0 over the bar)
   local MG, EXT = 8, 3                                                   -- the margin to the control's edge, the marks' reach
   local bw, gx, x2
-  if mono then
+  if mono or PERF_METER_SHAPE[rd] ~= 'db' then
     bw = math.min(w - 2 * (MG + EXT), METER_W * 1.6)
     gx = x + (w - bw) / 2
   else
@@ -130,7 +153,8 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   end
   bw = math.max(bw, 3)
   local by1 = top
-  if rd == 'peak' then                                                   -- the clip squares
+  local two = shape == 'db' and not mono                                 -- two bars (left, right)
+  if shape == 'db' and (rd == 'peak' or rd == 'tp') then                  -- the clip squares
     local cc = function(on) return on and 0xFF2020FF or T.clip_off end
     if mono then ig.DrawList_AddRectFilled(dl, gx, by1, gx + bw, by1 + CLIP_H, cc(clip[1] or clip[2]), 2)
     else
@@ -138,42 +162,75 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
       ig.DrawList_AddRectFilled(dl, x2, by1, x2 + bw, by1 + CLIP_H, cc(clip[2]), 2)
     end
     by1 = by1 + CLIP_H + 2
+  elseif rd == 'ms' then                                                 -- the letters over the two bars
+    label('M', gx + bw / 2, by1, bw + 2)
+    label('S', x2 + bw / 2, by1, bw + 2)
+    by1 = by1 + lh + 1
   end
   local by2 = bot
   if by2 - by1 > 8 then
-    local xs = mono and { gx } or { gx, x2 }
-    local function marks(zero)                                           -- (the 0 mark apart: over the bars)
-      for _, db in ipairs(PERF_METER_TICKS) do
-        if db >= METER_MIN and db <= METER_MAX and (db == 0) == zero then
-          local ty = math.floor(by2 - meter_frac(db) * (by2 - by1)) + 0.5
+    local xs = (shape ~= 'db' or mono) and { gx } or { gx, x2 }
+    -- the marks across the bars: ticks = values, f = where a value is (0..1 from the bottom), the 0 one apart: over the bar
+    local function marks(ticks, f, zero, zv)
+      for _, v in ipairs(ticks) do
+        if (v == zv) == zero and f(v) then
+          local ty = math.floor(by2 - f(v) * (by2 - by1)) + 0.5
           for _, bx in ipairs(xs) do ig.DrawList_AddLine(dl, bx - EXT, ty, bx + bw + EXT, ty, txt, 1) end
         end
       end
     end
-    if show_scale then marks(false) end
-    if mono then
-      draw_bar(dl, gx, by1, by2, bw, math.max(lv[1], lv[2]), math.max(hold[1], hold[2]), clip[1] or clip[2])
-    else
-      draw_bar(dl, gx, by1, by2, bw, lv[1], hold[1], clip[1])
-      draw_bar(dl, x2, by1, by2, bw, lv[2], hold[2], clip[2])
+    local function dbf(v) return (v >= METER_MIN and v <= METER_MAX) and meter_frac(v) or nil end
+    if shape == 'db' then
+      if show_scale then marks(PERF_METER_TICKS, dbf, false, 0) end
+      if mono then
+        draw_bar(dl, gx, by1, by2, bw, math.max(lv[1], lv[2]), math.max(hold[1], hold[2]), clip[1] or clip[2])
+      else
+        draw_bar(dl, gx, by1, by2, bw, lv[1], hold[1], clip[1])
+        draw_bar(dl, x2, by1, by2, bw, lv[2], hold[2], clip[2])
+      end
+      if show_scale then marks(PERF_METER_TICKS, dbf, true, 0) end
+    elseif shape == 'up' or shape == 'mid' then                          -- crest (0 .. 30) or correlation (-1 .. +1)
+      local lo, hi = 0, 30
+      local ticks, zv = { 0, 6, 12, 18, 24, 30 }, 0
+      if shape == 'mid' then lo, hi, ticks = -1, 1, { 1, 0.5, 0, -0.5, -1 } end
+      local function f(v) return (v - lo) / (hi - lo) end
+      if show_scale then marks(ticks, f, false, zv) end
+      ig.DrawList_AddRectFilled(dl, gx, by1, gx + bw, by2, T.meter_bg, 2)
+      local y0 = by2 - f(shape == 'mid' and 0 or lo) * (by2 - by1)
+      local yv = by2 - f(val) * (by2 - by1)
+      ig.DrawList_AddRectFilled(dl, gx, math.min(y0, yv), gx + bw, math.max(y0, yv),
+                                (shape == 'mid' and val < 0) and 0xE04040FF or 0x40C060FF)
+      if show_scale then marks(ticks, f, true, zv) end
+    else                                                                 -- balance: a sideways bar, the middle marked
+      local bh = math.min(12, by2 - by1)
+      local cy = (by1 + by2) / 2
+      local sx1, sx2 = x + MG, x + w - MG
+      local function f(v) return sx1 + (v + 12) / 24 * (sx2 - sx1) end
+      if show_scale then
+        for _, v in ipairs({ -12, -6, 6, 12 }) do ig.DrawList_AddLine(dl, math.floor(f(v)) + 0.5, cy - bh / 2 - EXT, math.floor(f(v)) + 0.5, cy + bh / 2 + EXT, txt, 1) end
+      end
+      ig.DrawList_AddRectFilled(dl, sx1, cy - bh / 2, sx2, cy + bh / 2, T.meter_bg, 2)
+      ig.DrawList_AddRectFilled(dl, math.min(f(0), f(val)), cy - bh / 2, math.max(f(0), f(val)), cy + bh / 2, 0x40C060FF)
+      if show_scale then ig.DrawList_AddLine(dl, math.floor(f(0)) + 0.5, cy - bh / 2 - EXT, math.floor(f(0)) + 0.5, cy + bh / 2 + EXT, txt, 1) end
     end
-    if show_scale then marks(true) end
   end
   if show_lvl then                                               -- the levels (a smaller text, read again 4 times a second)
     local cm = PERF_METER_LV[c.id]
-    if not cm then cm = { t = -1 }; PERF_METER_LV[c.id] = cm end
+    if not cm then cm = { t = -1 } ; PERF_METER_LV[c.id] = cm end
     local now = reaper.time_precise()
-    if now - cm.t >= 0.25 or cm.mono ~= mono then
+    if now - cm.t >= 0.25 or cm.two ~= two then
       local function num(db) return db <= -100 and '-inf' or ('%.1f'):format(db) end
-      cm.t, cm.mono = now, mono
-      cm.a, cm.b = num(mono and math.max(lv[1], lv[2]) or lv[1]), num(lv[2])
+      cm.t, cm.two = now, two
+      if shape == 'db' then cm.a, cm.b = num(two and lv[1] or math.max(lv[1], lv[2])), num(lv[2])
+      elseif shape == 'up' then cm.a = ('%.1f'):format(val)
+      elseif shape == 'mid' then cm.a = ('%.2f'):format(val)
+      else cm.a = ('%+.1f'):format(val) end
     end
     local ps = push_bold(reg_font, PERF_METER_LVL_FONT)
-    if mono then label(cm.a, gx + bw / 2, lvl_y, w - 2 * MG)
-    else
+    if two then
       label(cm.a, gx + bw / 2, lvl_y, 2 * bw)
       label(cm.b, x2 + bw / 2, lvl_y, 2 * bw)
-    end
+    else label(cm.a, x + w / 2, lvl_y, w - 2 * MG) end
     if ps then ig.PopFont(ctx) end
   end
   ig.DrawList_PopClipRect(dl)
@@ -229,6 +286,15 @@ function perf_meter_options(c, several)
   field_caption('Reading', COL)
   k = perf_meter_combo('mrd', PERF_METER_RDS, pm.mrd or 'peak')
   if k then pm.mrd = k; perf_save('Change a control') end
+  local bit = PERF_METER_BIT[pm.mrd or 'peak']
+  if bit and pm.mrack then                                       -- an extra measurement: how many meters ask for it
+    local tr = perf_track(pm.mrack)
+    local mm = tr and meters[reaper.GetTrackGUID(tr)]
+    if mm then
+      local n = meter_asked(mm, (pm.mpt or 'out') == 'in' and 0 or 1, bit)
+      ig.TextDisabled(ctx, ('Measured for %d meter%s on this rack and point. Nothing is measured when no meter asks.'):format(n, n == 1 and '' or 's'))
+    end
+  end
   for _, o in ipairs({ { 'srack', 'Show the rack\'s name (top)', true }, { 'spoint', 'Show the point (bottom)', true },
                        { 'sscale', 'Show the scale', true }, { 'slevel', 'Show the level (numbers)', false } }) do
     local cur = pm[o[1]]; if cur == nil then cur = o[3] end

@@ -23,7 +23,7 @@
 
 local _ENV = setmetatable({}, { __index = _G })
 
-VERSION         = '0.15.117'   -- major.minor.revision, shown in the window's title bar
+VERSION         = '0.15.118'   -- major.minor.revision, shown in the window's title bar
 PREFIX          = 'RACK:'   -- track name prefix (case-insensitive); not editable at run time
 GLOW_M          = 6         -- room left around the racks for the selection glow
 NAME_FONT_SIZE  = 16        -- rack name font (bold)
@@ -38,7 +38,8 @@ OLD_EXT_SECTION = 'LiveRack'          -- the same, before FOH-Mate was renamed (
 METER_NAME      = 'FOHMate Meter'
 METER_PATH      = 'FOHMate/FOHMate_Meter'
 GMEM            = 'FOHMateMeters'
-STRIDE          = 16        -- gmem slots per rack (8 input stage, 8 output stage)
+STRIDE          = 32        -- gmem slots per rack (16 input stage, 16 output stage)
+STAGE_OFF       = 16        -- where the output stage's slots start in a rack's block
 EXT_BYPASS      = 'P_EXT:FOHMate_bypass'
 OLD_EXT_BYPASS  = 'P_EXT:RackPanel_bypass'   -- read once, then moved to EXT_BYPASS
 STATS_FILE      = '/tmp/FOHMate_stats.txt'

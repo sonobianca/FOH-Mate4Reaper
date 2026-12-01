@@ -179,6 +179,9 @@ function new_meter_state()
     lv_in    = { -150, -150 }, lv_out   = { -150, -150 },
     hold_in  = { -150, -150 }, hold_out = { -150, -150 },
     clip_in  = { false, false }, clip_out = { false, false },
+    tp_in = { -150, -150 }, tp_out = { -150, -150 }, tphold_in = { -150, -150 }, tphold_out = { -150, -150 },
+    tpclip_in = { false, false }, tpclip_out = { false, false },
+    cs_in = { 0, 0, 0 }, cs_out = { 0, 0, 0 }, want = {}, asked = {}, hb = 0,
     rf_in = { -150, -150 }, rs_in = { -150, -150 }, rf_out = { -150, -150 }, rs_out = { -150, -150 },
     cnt = -1, stale = 0,
   }
@@ -189,6 +192,8 @@ function reset_markers()
   for _, m in pairs(meters) do
     m.hold_in  = { -150, -150 }; m.hold_out = { -150, -150 }
     m.clip_in  = { false, false }; m.clip_out = { false, false }
+    m.tphold_in, m.tphold_out = { -150, -150 }, { -150, -150 }
+    m.tpclip_in, m.tpclip_out = { false, false }, { false, false }
   end
 end
 
@@ -197,7 +202,7 @@ function mark(hold, clip, i, db)
   if db >= CLIP_DB then clip[i] = true end
 end
 
--- reads (and clears) one stage of one rack from gmem
+-- reads (and clears) one stage of one rack from gmem (the last three: true peak L R and the L x R sum, 0 unless asked for)
 function read_stage(base)
   local pl  = reaper.gmem_read(base)
   local pr  = reaper.gmem_read(base + 1)
@@ -205,12 +210,11 @@ function read_stage(base)
   local sl  = reaper.gmem_read(base + 3)
   local sr  = reaper.gmem_read(base + 4)
   local n   = reaper.gmem_read(base + 5)
-  reaper.gmem_write(base, 0)
-  reaper.gmem_write(base + 1, 0)
-  reaper.gmem_write(base + 3, 0)
-  reaper.gmem_write(base + 4, 0)
-  reaper.gmem_write(base + 5, 0)
-  return pl, pr, cnt, sl, sr, n
+  local tl  = reaper.gmem_read(base + 8)
+  local tr_ = reaper.gmem_read(base + 9)
+  local lr  = reaper.gmem_read(base + 10)
+  for _, o in ipairs({ 0, 1, 3, 4, 5, 8, 9, 10 }) do reaper.gmem_write(base + o, 0) end
+  return pl, pr, cnt, sl, sr, n, tl, tr_, lr
 end
 
 -- The averaged level (RMS) of a stage in dB, two speeds: fast and slow (the power is smoothed, then turned into dB).
@@ -227,6 +231,36 @@ function rms_smooth(fast, slow, sums, n, dt)
   end
 end
 
+-- the L x R correlation sums, smoothed like the slow RMS: cs = { L power, R power, L x R }
+function corr_smooth(cs, sl, sr, slr, n, dt)
+  local al = 1 - math.exp(-dt / RMS_SLOW)
+  local v = { n > 0 and sl / n or 0, n > 0 and sr / n or 0, n > 0 and slr / n or 0 }
+  for i = 1, 3 do cs[i] = cs[i] + al * (v[i] - cs[i]) end
+end
+
+-- A meter asks for an extra measurement (bit 1: true peak, 2: correlation, balance and mid / side) of a stage (0 input,
+-- 1 output). The asking is counted per frame; the next frame it is published to the meter JSFX, which measures only while
+-- somebody asks. meter_asked: how many meters ask for it.
+function meter_want(m, st, bit)
+  local k = (st == 0 and 'i' or 'o') .. bit
+  m.want[k] = (m.want[k] or 0) + 1
+end
+function meter_asked(m, st, bit) return m.asked[(st == 0 and 'i' or 'o') .. bit] or 0 end
+
+function meter_publish(m, slot)
+  m.asked, m.want = m.want, {}
+  for st = 0, 1 do
+    local k = st == 0 and 'i' or 'o'
+    local mask = ((m.asked[k .. '1'] or 0) > 0 and 1 or 0) + ((m.asked[k .. '2'] or 0) > 0 and 2 or 0)
+    if mask ~= 0 then
+      local base = slot * STRIDE + st * STAGE_OFF
+      m.hb = ((m.hb or 0) + 1) % 100000
+      reaper.gmem_write(base + 6, mask)
+      reaper.gmem_write(base + 7, m.hb)
+    end
+  end
+end
+
 -- Reads a rack's meters ONCE a frame (the read clears what the meter JSFX published): the levels, the peak hold, the
 -- averaged levels. Whoever asks first in the frame reads; the others get the same numbers. Returns the rack's meter state,
 -- then the sums of squares and sample counts of the input and output stages (for the level match).
@@ -239,18 +273,20 @@ function meter_update(tr, slot, in_fx, out_fx)
   local now = reaper.time_precise()
   local dt = clamp(now - (m.t or now), 0, 0.25)
   m.t = now
+  meter_publish(m, slot)
   local pl, pr = 0, 0
   local sl_i, sr_i, n_i = 0, 0, 0
   local sl_o, sr_o, n_o = 0, 0, 0
+  local tl_i, tr_i, lr_i, tl_o, tr_o, lr_o = 0, 0, 0, 0, 0, 0
   if in_fx then
     local cnt
-    pl, pr, cnt, sl_i, sr_i, n_i = read_stage(slot * STRIDE)
+    pl, pr, cnt, sl_i, sr_i, n_i, tl_i, tr_i, lr_i = read_stage(slot * STRIDE)
     if cnt ~= m.cnt then m.cnt = cnt; m.stale = 0 else m.stale = m.stale + 1 end
     if m.stale > 8 then pl, pr = 0, 0 end
   end
   if out_fx then
-    local _, _, _, a, b, n = read_stage(slot * STRIDE + 8)
-    sl_o, sr_o, n_o = a, b, n
+    local _, _, _, a, b, n, c, d, e = read_stage(slot * STRIDE + STAGE_OFF)
+    sl_o, sr_o, n_o, tl_o, tr_o, lr_o = a, b, n, c, d, e
   end
   local ol = reaper.Track_GetPeakInfo(tr, 0)
   local o_r = reaper.Track_GetPeakInfo(tr, 1)
@@ -265,6 +301,13 @@ function meter_update(tr, slot, in_fx, out_fx)
   mark(m.hold_out, m.clip_out, 1, dout_l); mark(m.hold_out, m.clip_out, 2, dout_r)
   rms_smooth(m.rf_in,  m.rs_in,  { sl_i, sr_i }, n_i, dt)
   rms_smooth(m.rf_out, m.rs_out, { sl_o, sr_o }, n_o, dt)
+  corr_smooth(m.cs_in, sl_i, sr_i, lr_i, n_i, dt)
+  corr_smooth(m.cs_out, sl_o, sr_o, lr_o, n_o, dt)
+  local ti_l, ti_r, to_l, to_r = amp_to_db(tl_i), amp_to_db(tr_i), amp_to_db(tl_o), amp_to_db(tr_o)
+  m.tp_in[1], m.tp_in[2] = math.max(ti_l, m.tp_in[1] - fall), math.max(ti_r, m.tp_in[2] - fall)
+  m.tp_out[1], m.tp_out[2] = math.max(to_l, m.tp_out[1] - fall), math.max(to_r, m.tp_out[2] - fall)
+  mark(m.tphold_in, m.tpclip_in, 1, ti_l);  mark(m.tphold_in, m.tpclip_in, 2, ti_r)
+  mark(m.tphold_out, m.tpclip_out, 1, to_l); mark(m.tphold_out, m.tpclip_out, 2, to_r)
   m.res = { sl_i, sr_i, n_i, sl_o, sr_o, n_o }
   return m, sl_i, sr_i, n_i, sl_o, sr_o, n_o
 end
