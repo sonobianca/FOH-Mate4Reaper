@@ -401,6 +401,115 @@ end
 
 ---------------------------------------------------------------- design mode
 
+-- The order the controls are stacked in (what covers what) is the order of PERF_CTLS: the last is on top. Arrange: 'front' (Bring to
+-- Front), 'forward' (Bring Forward: above the next control that overlaps it), 'backward' (Send Backward), 'back' (Send to Back).
+-- Frames are stacked by their size, not by this order, so they are left out.
+function perf_arrange(selection, op)
+  local set = {}
+  for _, c in ipairs(selection) do if c.type ~= 'frame' then set[c.id] = true end end
+  if next(set) == nil then return end
+  local list = PERF_CTLS
+  local function layer(c) return c.type == 'line' and 2 or 1 end
+  local function overlaps(a, b)
+    if a.page ~= b.page or layer(a) ~= layer(b) or b.type == 'frame' then return false end
+    local l1, t1, r1, b1 = perf_rect(a)
+    local l2, t2, r2, b2 = perf_rect(b)
+    return l1 <= r2 and r1 >= l2 and t1 <= b2 and b1 >= t2
+  end
+  if op == 'front' or op == 'back' then
+    local keep, mv = {}, {}
+    for _, c in ipairs(list) do if set[c.id] then mv[#mv + 1] = c else keep[#keep + 1] = c end end
+    local all = {}
+    for _, c in ipairs(op == 'front' and keep or mv) do all[#all + 1] = c end
+    for _, c in ipairs(op == 'front' and mv or keep) do all[#all + 1] = c end
+    for i = #list, 1, -1 do list[i] = nil end
+    for i, c in ipairs(all) do list[i] = c end
+  elseif op == 'forward' then
+    for i = #list - 1, 1, -1 do
+      local c = list[i]
+      if set[c.id] then
+        for j = i + 1, #list do
+          if not set[list[j].id] and overlaps(c, list[j]) then table.remove(list, i); table.insert(list, j, c); break end
+        end
+      end
+    end
+  else
+    for i = 2, #list do
+      local c = list[i]
+      if set[c.id] then
+        for j = i - 1, 1, -1 do
+          if not set[list[j].id] and overlaps(c, list[j]) then table.remove(list, i); table.insert(list, j, c); break end
+        end
+      end
+    end
+  end
+  perf_save('Arrange')
+end
+
+-- Copy, Cut, Paste: the copied controls (a copy of each, with its settings) wait in PERF_CLIP; a paste makes new ones a little
+-- to the right and down (more at each paste), on the page shown, and only they are selected.
+PERF_CLIP = nil
+function perf_deep(t, seen)
+  if type(t) ~= 'table' then return t end
+  seen = seen or {}
+  if seen[t] then return seen[t] end
+  local r = {}
+  seen[t] = r
+  for k, v in pairs(t) do r[k] = perf_deep(v, seen) end
+  return r
+end
+
+function perf_copy(selection)
+  local items = {}
+  for _, c in ipairs(PERF_CTLS) do
+    for _, sc in ipairs(selection) do if sc.id == c.id then items[#items + 1] = perf_deep(c) end end
+  end
+  if #items > 0 then PERF_CLIP = { items = items, n = 0 } end
+end
+
+function perf_cut(selection)
+  perf_copy(selection)
+  local ids = {}
+  for _, c in ipairs(selection) do ids[#ids + 1] = c.id end
+  for _, id in ipairs(ids) do perf_remove(id, false) end
+end
+
+function perf_paste()
+  if not PERF_CLIP or #PERF_CLIP.items == 0 then return end
+  PERF_CLIP.n = PERF_CLIP.n + 1
+  local d = PERF_CLIP.n
+  local g = PERF_GRID
+  local l, t, r, b = math.huge, math.huge, -math.huge, -math.huge
+  for _, c in ipairs(PERF_CLIP.items) do
+    local a, b2, c2, d2 = perf_rect(c)
+    l, t, r, b = math.min(l, a), math.min(t, b2), math.max(r, c2), math.max(b, d2)
+  end
+  local dx, dy = d, d
+  if g then                                                      -- kept inside the grid
+    if r + dx > g.cols then dx = math.max(g.cols - r, -l) end
+    if b + dy > g.rows then dy = math.max(g.rows - b, -t) end
+  end
+  local map, new = {}, {}
+  for _, c in ipairs(PERF_CLIP.items) do
+    PERF_SEQ = PERF_SEQ + 1
+    local n = perf_deep(c)
+    map[c.id] = 'c' .. PERF_SEQ
+    n.id, n.page = 'c' .. PERF_SEQ, PERF_PAGE_ID
+    n.col, n.row = n.col + dx, n.row + dy
+    if n.type == 'line' then n.x2, n.y2 = n.x2 + dx, n.y2 + dy end
+    new[#new + 1] = n
+    PERF_CTLS[#PERF_CTLS + 1] = n
+  end
+  local multi = {}
+  for _, n in ipairs(new) do
+    n.owner = nil
+    perf_update_owner(n)
+    multi[n.id] = true
+  end
+  PERF_SEL, PERF_MULTI = new[#new].id, multi                    -- only the new ones are selected
+  perf_save('Paste')
+end
+
 function perf_set_design(on)
   on = on and S.view == 'perf' and not is_locked()
   if on and not S.design then raise_window('perf_lib') end
@@ -1904,6 +2013,23 @@ function draw_perf_panel(w, h, M)
       if ig.BeginPopup(ctx, 'perf_ctl_menu') then
         local c = perf_find(PERF_MENU_ID)
         if c and ig.MenuItem(ctx, 'Control inspector...') then perf_open_cinsp() end
+        local group = (c and PERF_SELSET[c.id]) and perf_selection() or { c }
+        if c then
+          ig.Separator(ctx)
+          if ig.MenuItem(ctx, 'Cut') then perf_cut(group); c = nil end
+          if c and ig.MenuItem(ctx, 'Copy') then perf_copy(group) end
+          if ig.MenuItem(ctx, 'Paste', nil, false, PERF_CLIP ~= nil) then perf_paste() end
+        end
+        if c and ig.BeginMenu(ctx, 'Arrange') then
+          local nf = 0
+          for _, m in ipairs(group) do if m.type ~= 'frame' then nf = nf + 1 end end
+          local ok = nf > 0                                      -- (frames stack by their size)
+          if ig.MenuItem(ctx, 'Bring to Front', nil, false, ok) then perf_arrange(group, 'front') end
+          if ig.MenuItem(ctx, 'Bring Forward', nil, false, ok) then perf_arrange(group, 'forward') end
+          if ig.MenuItem(ctx, 'Send Backward', nil, false, ok) then perf_arrange(group, 'backward') end
+          if ig.MenuItem(ctx, 'Send to Back', nil, false, ok) then perf_arrange(group, 'back') end
+          ig.EndMenu(ctx)
+        end
         if c and c.type == 'xy' and (c.params.pad == 'pairs' or c.params.pad == 'corners') then
           ig.Separator(ctx)
           local any = false
@@ -2149,6 +2275,7 @@ function draw_perf_panel(w, h, M)
 
     if ig.BeginPopup(ctx, 'perf_menu') then
       if ig.MenuItem(ctx, 'Design mode', nil, S.design == true, not is_locked()) then perf_set_design(not S.design) end
+      if S.design and ig.MenuItem(ctx, 'Paste', nil, false, PERF_CLIP ~= nil) then perf_paste() end
       ig.EndPopup(ctx)
     end
     ig.EndChild(ctx)
