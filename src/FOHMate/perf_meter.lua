@@ -24,6 +24,8 @@ function perf_meter_slot(tr)
   for i, t in ipairs(racks) do if t == tr then return math.min(i - 1, 255) end end
 end
 
+PERF_METER_LVL_FONT = 7                                        -- the level numbers: smaller still
+PERF_METER_LV = {}                                             -- (per meter: the numbers shown, kept between refreshes)
 PERF_METER_FONT = 9                                            -- the tiny text of the labels and the scale
 PERF_METER_TICKS = { 5, 0, -5, -10, -20, -40, -80 }          -- the scale's marks (those inside the meter's range)
 
@@ -96,7 +98,13 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
     bot = bot - 1
   end
   local lvl_y
-  if show_lvl then bot = bot - lh; lvl_y = bot; bot = bot - 1 end
+  local lhs = lh                                                         -- the level numbers' own line height (a smaller text)
+  if show_lvl then
+    local ps = push_bold(reg_font, PERF_METER_LVL_FONT)
+    lhs = ig.GetTextLineHeight(ctx)
+    if ps then ig.PopFont(ctx) end
+    bot = bot - lhs; lvl_y = bot; bot = bot - 1
+  end
   -- the bars as one group in the middle, with a comfortable margin to the edges: a stereo meter's two bars are apart by
   -- half a bar's width at least. The scale is marks only: a short line across each bar's edges (the 0 over the bar)
   local MG, EXT = 8, 3                                                   -- the margin to the control's edge, the marks' reach
@@ -140,13 +148,22 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
     end
     if show_scale then marks(true) end
   end
-  if show_lvl then                                               -- the levels: two side by side for a stereo meter
-    local function num(db) return db <= -100 and '-inf' or ('%.1f'):format(db) end
-    if mono then label(num(math.max(lv[1], lv[2])), gx + bw / 2, lvl_y, w - 2 * MG)
-    else
-      label(num(lv[1]), gx + bw / 2, lvl_y, 2 * bw)
-      label(num(lv[2]), x2 + bw / 2, lvl_y, 2 * bw)
+  if show_lvl then                                               -- the levels (a smaller text, read again 4 times a second)
+    local cm = PERF_METER_LV[c.id]
+    if not cm then cm = { t = -1 }; PERF_METER_LV[c.id] = cm end
+    local now = reaper.time_precise()
+    if now - cm.t >= 0.25 or cm.mono ~= mono then
+      local function num(db) return db <= -100 and '-inf' or ('%.1f'):format(db) end
+      cm.t, cm.mono = now, mono
+      cm.a, cm.b = num(mono and math.max(lv[1], lv[2]) or lv[1]), num(lv[2])
     end
+    local ps = push_bold(reg_font, PERF_METER_LVL_FONT)
+    if mono then label(cm.a, gx + bw / 2, lvl_y, w - 2 * MG)
+    else
+      label(cm.a, gx + bw / 2, lvl_y, 2 * bw)
+      label(cm.b, x2 + bw / 2, lvl_y, 2 * bw)
+    end
+    if ps then ig.PopFont(ctx) end
   end
   ig.DrawList_PopClipRect(dl)
   if pushed then ig.PopFont(ctx) end
