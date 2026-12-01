@@ -715,8 +715,8 @@ function perf_xy_params_box(c)
   local corners = ptype == 'corners'
   local W = ig.GetContentRegionAvail(ctx)
   local sz = math.floor(ig.GetFrameHeight(ctx))
-  local bw = sz + 4
-  local sq = clamp(math.floor(W - bw - 12 - (corners and bw or 0)), 80, 150)
+  local bw = corners and (sz + 4) or (2 * sz + 8)                    -- (the left column: a chain button, or the 2 x 2 buttons of an axis)
+  local sq = clamp(math.floor(W - bw - 12 - (corners and bw or 0)), 100, 150)
   local x0, y0 = ig.GetCursorScreenPos(ctx)
   local total = bw + 4 + sq + (corners and bw or 0)
   local shift = math.max(0, math.floor((W - total) / 2))          -- (the square and its chains are centered in the inspector)
@@ -782,26 +782,48 @@ function perf_xy_params_box(c)
   for a, l in pairs(lay) do
     local p = axes[a].params
     local nm = PERF_XY_NAMES[ptype][a]
-    ig.SetCursorScreenPos(ctx, l[1] - sz / 2, l[2] - sz / 2)
-    if chain_button('##xylink' .. a, p.tr ~= nil, sz, p.tr and ('Unlink the %s parameter'):format(nm) or ('Choose the %s parameter...'):format(nm), racks[a]) then
-      if p.tr then
-        p.tr, p.fx, p.idx, p.pname, p.row = nil, nil, nil, nil, nil
-        perf_save('Unlink a control')
-      else perf_open_cpick(axes[a]) end
+    local function link()
+      if chain_button('##xylink' .. a, p.tr ~= nil, sz, p.tr and ('Unlink the %s parameter'):format(nm) or ('Choose the %s parameter...'):format(nm), racks[a]) then
+        if p.tr then
+          p.tr, p.fx, p.idx, p.pname, p.row = nil, nil, nil, nil, nil
+          perf_save('Unlink a control')
+        else perf_open_cpick(axes[a]) end
+      end
     end
-    if not corners then                       -- "go back to the default when released", next to its chain (under it on the left, beside it below)
-      if a == 'y' or a == 'y2' then ig.SetCursorScreenPos(ctx, l[1] - sz / 2, l[2] + sz / 2 + 2)
-      else ig.SetCursorScreenPos(ctx, l[1] + sz / 2 + 2, l[2] - sz / 2) end
+    if corners then
+      ig.SetCursorScreenPos(ctx, l[1] - sz / 2, l[2] - sz / 2)
+      link()
+    else
+      -- the axis' four buttons in a 2 x 2 grid: the link and "go back to the default when released" above, the bookmark (the
+      -- current value becomes the default) and the crosshair (the default is centered on the pad) under them
+      local gap = sz + 4
+      local gx, gy
+      if a == 'y' or a == 'y2' then gx, gy = x0 + 2, l[2] - sz - 2 else gx, gy = l[1] - sz - 2, l[2] - sz / 2 end
+      ig.SetCursorScreenPos(ctx, gx, gy)
+      link()
+      ig.SetCursorScreenPos(ctx, gx + gap, gy)
       local free = (pm.behav or 'basic') == 'basic'
       if return_button('##xyret' .. a, p.ret == true, sz, free and ('Go back to the default when released: ' .. (p.ret and 'on (click to turn off)' or 'off (click to turn on)'))
                        or 'Not with Inertia or Spring: they have their own way of moving', not free) then
         p.ret = not (p.ret == true)
         perf_save('Change a control')
       end
+      local ptr = p.tr and perf_track(p.tr)
+      local linked = ptr and fx_guid_map(ptr)[p.fx] ~= nil
+      local row = linked and perf_row(axes[a])
+      ig.SetCursorScreenPos(ctx, gx, gy + gap)
+      if perf_xy_icon_button('xyd' .. a, 'bookmark', false, linked, ('Use the current value of the %s parameter as its default'):format(nm)) then perf_xy_set_default(c, a) end
+      ig.SetCursorScreenPos(ctx, gx + gap, gy + gap)
+      local can = row and row.def ~= nil
+      if perf_xy_icon_button('xyc' .. a, 'cross', p.cen == true, can and true or false,
+                             ('Center the %s default on the pad (stretches each half)'):format(nm) .. (can and '' or '\nSet a default value first.')) then
+        p.cen = not (p.cen == true)
+        perf_save('Change a control')
+      end
     end
   end
   ig.SetCursorScreenPos(ctx, x0 - shift, y0)
-  ig.Dummy(ctx, W, sq + 4 + (corners and 0 or (sz + 2)))
+  ig.Dummy(ctx, W, sq + 4 + (corners and 0 or (2 * sz + 8)))
 end
 
 -- the options of one axis, in its section: the parameter (its name and where it is now), its name along the axis, its
@@ -852,18 +874,6 @@ function perf_xy_axis_options(c, a)
                                 before_default = function()
                                   local _, v = reaper.TrackFX_GetFormattedParamValue(tr, fxi, pm.idx)
                                   ig.TextDisabled(ctx, ('Value now: %s'):format(v or ''))
-                                end,
-                                after_default = function()
-                                  -- two icon buttons: the current value becomes the default (a bookmark), and the default sits at the middle
-                                  -- of the pad (a crosshair; lit while on). No centering or going back on corners.
-                                  if perf_xy_icon_button('xyd' .. a, 'bookmark', false, true,
-                                                         'Use the current value as the default') then perf_xy_set_default(c, a) end
-                                  if c.params.pad == 'corners' then return end
-                                  ig.SameLine(ctx)
-                                  if perf_xy_icon_button('xyc' .. a, 'cross', pm.cen == true, row.def ~= nil,
-                                                         'Center the default on the pad (stretches each half)' .. (row.def ~= nil and '' or '\nSet a default value first.')) then
-                                    pm.cen = not (pm.cen == true); perf_save('Change a control')
-                                  end
                                 end })
     end
   end
