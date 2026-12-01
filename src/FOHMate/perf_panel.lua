@@ -1477,7 +1477,7 @@ function perf_valuebox(c, dl, x, y, w, h, ink, design, sel_col, selected)
     if entered then
       local tn, tu, tis = param_text_split((t:gsub(',', '.')))
       local unit = select(2, param_text_split(vtxt))
-      local nv = tis and param_find_value(tr, fxi, pm.idx, tonumber(tn), tu ~= '' and tu or unit)
+      local nv = tis and param_find_value(tr, fxi, pm.idx, tn, tu ~= '' and tu or unit)
       if nv then reaper.TrackFX_SetParamNormalized(tr, fxi, pm.idx, nv) end
       cm.edit = nil
     elseif ig.IsItemDeactivated(ctx) then cm.edit = nil end

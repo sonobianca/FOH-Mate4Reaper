@@ -639,6 +639,9 @@ end
 -- nearest, then between its neighbours by halving (16 times, for a text that rises or falls there).
 -- Nothing when no position prints that unit.
 function param_find_value(tr, fxi, idx, num, unit)
+  local raw
+  if type(num) == 'string' then raw, num = num, tonumber(num) end         -- (the typed text: its sign is known)
+  if not num then return nil end
   local ok = param_fmt(tr, fxi, idx, 0)
   if not ok then return math.max(0, math.min(1, num / 100)) end        -- no text from the FX: a percentage
   local function at(v)
@@ -646,8 +649,16 @@ function param_find_value(tr, fxi, idx, num, unit)
     if isnum then return tonumber(n), u end
   end
   local N, best, bd = 400, nil, nil
+  local vals, neg = {}, false
   for i = 0, N do
     local n, u = at(i / N)
+    vals[i] = { n, u }
+    if n and n < 0 and u:lower() == unit:lower() then neg = true end
+  end
+  -- Setting 'A level typed in dB is negative': 6 means -6, +6 means +6 (not for a range with no negative value)
+  if raw and CFG.db_neg == 1 and neg and unit:lower() == 'db' and num > 0 and not raw:find('+', 1, true) then num = -num end
+  for i = 0, N do
+    local n, u = table.unpack(vals[i])
     if n and u:lower() == unit:lower() then
       local d = math.abs(n - num)
       if not bd or d < bd then best, bd = i, d end
@@ -688,7 +699,7 @@ function param_typed_value(tr, fxi, r, kind, text)
   -- print the value now without a unit and every other position with one: "107.3" / "135.0 Hz")
   local cur = param_text_at(tr, fxi, r.idx, reaper.TrackFX_GetParamNormalized(tr, fxi, r.idx))
   local _, cu = param_text_split(cur or '')
-  local v = param_find_value(tr, fxi, r.idx, tonumber(tn), tu ~= '' and tu or cu)
+  local v = param_find_value(tr, fxi, r.idx, tn, tu ~= '' and tu or cu)
   if not v then return nil end
   if kind.steps and kind.steps > 1 then v = param_on_step(v, kind.steps) end
   if r.lim == 'list' and r.vals and #r.vals > 0 then
@@ -1530,7 +1541,7 @@ function draw_param_row_settings(P, tr, fxi, first, row, k, o)
         update({ def = false })
       else
         local tn, tu, tis = param_text_split(t)
-        local nv = tis and param_find_value(tr, fxi, ix, tonumber(tn), tu ~= '' and tu or unit)
+        local nv = tis and param_find_value(tr, fxi, ix, tn, tu ~= '' and tu or unit)
         if nv then update({ def = nv }) end
       end
     end
@@ -1651,7 +1662,7 @@ function draw_param_row_settings(P, tr, fxi, first, row, k, o)
     local function rfind(typed, unit)
       local tn, tu, tis = param_text_split((typed:gsub(',', '.')))
       if not tis then return nil end
-      return param_find_value(tr, fxi, ix, tonumber(tn), tu ~= '' and tu or unit)
+      return param_find_value(tr, fxi, ix, tn, tu ~= '' and tu or unit)
     end
     -- how the control turns with the limits (param_map): the full range, and Limit only values (one
     -- range) or Skip the gaps (several)
@@ -1805,7 +1816,7 @@ function draw_param_row_settings(P, tr, fxi, first, row, k, o)
         if rv then P.ve, P.ve_i = typed, i end
         if isnum and ig.IsItemDeactivatedAfterEdit(ctx) and P.ve_i == i then
           local tn, tu, tis = param_text_split((P.ve:gsub(',', '.')))
-          local nv = tis and param_find_value(tr, fxi, ix, tonumber(tn), tu ~= '' and tu or unit)
+          local nv = tis and param_find_value(tr, fxi, ix, tn, tu ~= '' and tu or unit)
           if nv then local nvals = copy(); nvals[i] = nv; put(nvals) end
         end
         if unit ~= '' then

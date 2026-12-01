@@ -94,7 +94,7 @@ function perf_button_value(c, tr, fxi, key, caption, dflt)
   if isnum and ig.IsItemDeactivatedAfterEdit(ctx) then
     local t = (st.t or ''):gsub(',', '.')
     local tn, tu, tis = param_text_split(t)
-    local nv = tis and param_find_value(tr, fxi, pm.idx, tonumber(tn), tu ~= '' and tu or unit)
+    local nv = tis and param_find_value(tr, fxi, pm.idx, tn, tu ~= '' and tu or unit)
     if nv then pm[key] = nv; perf_save('Change a control') end
   end
   ig.SameLine(ctx)
