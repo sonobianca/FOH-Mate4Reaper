@@ -425,7 +425,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   -- the dynamic range: a thin bracket beside each meter bar (not on the Sidechain or FX meter points)
   local dr_on = pm.dr == true and (pt == 'in' or pt == 'out') and shape == 'db' and not S.no_meters
   local dr = dr_on and perf_meter_dr(c, m, sfx, tonumber(pm.drw or '3') or 3)
-  local DW, DG = 5, 2                                                    -- a bracket's width, its gap to the meter
+  local DW, DG = 5, 6                                                    -- a bracket's width, its gap to the meter
   local lvl_y, dr_y
   if show_lvl and dr_on then bot = bot - lhs; dr_y = bot; bot = bot - 1 end
   if show_lvl then bot = bot - lhs; lvl_y = bot; bot = bot - 1 end
@@ -500,9 +500,8 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
           local ya, yb = math.floor(by2 - fr(t) * (by2 - by1)) + 0.5, math.floor(by2 - fr(b) * (by2 - by1)) + 0.5
           yb = math.max(yb, ya + 2)
           local bc = (ink & 0xFFFFFF00) | 0xB0
-          for i, bx in ipairs({ gx - DG - DW, rx }) do
+          for i, lx in ipairs({ gx - DG, rx }) do                -- (the same distance from its meter bar on both sides)
             -- a bracket (a line with a short tick at each end, pointing at the meter)
-            local lx = math.floor((i == 1) and (bx + DW - 0.5) or (bx + 0.5)) + 0.5
             local dx = (i == 1) and 4 or -4
             ig.DrawList_AddLine(dl, lx, ya, lx, yb, bc, 1.5)
             ig.DrawList_AddLine(dl, lx - dx / 8, ya, lx + dx, ya, bc, 1.5)
