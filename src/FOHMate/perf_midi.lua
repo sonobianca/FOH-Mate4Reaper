@@ -481,14 +481,15 @@ function perf_midi_badge(dl, x, y, s, text, id)
   else
     hov = mouse_in(x, y, x + s, y + s) and ig.IsWindowHovered(ctx, ig.HoveredFlags_ChildWindows())
   end
-  local col = hov and 0xFFFFFFFF or 0x38D8A0FF
-  ig.DrawList_AddRectFilled(dl, x, y, x + s, y + s, hov and 0x38D8A0B0 or 0x20202080, 3)
-  ig.DrawList_AddRect(dl, x, y, x + s, y + s, col, 3, 0, 1)
-  local cx, cy, r = x + s / 2, y + s / 2 + s * 0.05, s * 0.28
-  ig.DrawList_AddCircle(dl, cx, cy, r, col, 0, 1)
+  -- a solid green badge with a dark DIN connector on it: it can not be missed on any background
+  ig.DrawList_AddRectFilled(dl, x - 1, y - 1, x + s + 1, y + s + 1, 0x101010C0, 4)
+  ig.DrawList_AddRectFilled(dl, x, y, x + s, y + s, hov and 0xFFFFFFFF or 0x38D8A0FF, 3)
+  local col = 0x102018FF
+  local cx, cy, r = x + s / 2, y + s / 2 + s * 0.06, s * 0.30
+  ig.DrawList_AddCircle(dl, cx, cy, r, col, 0, 1.2)
   for i = 0, 4 do
     local a = math.pi * (1 + i / 4)
-    ig.DrawList_AddCircleFilled(dl, cx + math.cos(a) * r * 0.6, cy + math.sin(a) * r * 0.6, math.max(0.8, s * 0.05), col, 0)
+    ig.DrawList_AddCircleFilled(dl, cx + math.cos(a) * r * 0.6, cy + math.sin(a) * r * 0.6, math.max(0.9, s * 0.055), col, 0)
   end
   if hov and text then ig.SetTooltip(ctx, text .. '\nClick: show it in the MIDI assignments window') end
   return hov, clicked
@@ -895,7 +896,7 @@ end
 -- each with its axis' letter). Returns a list of { x, y, s, u (the unit), label }.
 local function badges_of(c, g)
   local x1, y1, x2 = perf_bounds(c, g)
-  local s = 12
+  local s = 14
   local out = {}
   local units = perf_midi_units(c)
   local right = x2 - 3
