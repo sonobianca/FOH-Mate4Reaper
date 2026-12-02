@@ -3,7 +3,7 @@
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are not kept here: they go to `docs/archive/TESTING-done-YYYY-MM-DD.md` at the end of each day
 (one file per day, never read at the start of a session).
-New items get the next free number (next: 372).
+New items get the next free number (next: 373).
 
 ## Open
 
@@ -11,7 +11,7 @@ New items get the next free number (next: 372).
 
 - [ ] 370. (0.15.189) The + in the Macros row of the parameter window is centered in its square box, and a little in from the right edge.
 
-- [ ] 371. (0.15.190) In the parameter window, each macro's row has the design mode pencil at the right end, centered in its square (same place as the + of the Macros row; hover: 'Edit the macro'). Clicking it opens the Macro window for that macro without selecting the row. Check it reads on a light and a dark theme.
+- [ ] 372. (0.15.191) The pencil on a macro row is centered in its square: the drawing moved a little toward the tip (the eraser end looked heavier), and the square sits on whole pixels (also the + of the Macros row). The design mode pencil moves the same fraction of a pixel.
 
 ## Delayed (back to it later)
 

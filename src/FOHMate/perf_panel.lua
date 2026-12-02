@@ -546,7 +546,8 @@ function draw_pencil(dl, x, y, s, on, enabled, hov, ink_in)
   ig.DrawList_AddRect(dl, x, y, x + s, y + s, (hov and enabled) and col or ((ink & 0xFFFFFF00) | math.floor(a * 0.7)), ROUNDING, 0, hov and 2 or 1)
 
   -- the pencil is a rod along (ux, uy), from the tip to the eraser; nx, ny is across it
-  local cx, cy = x + s / 2, y + s / 2
+  -- (the eraser end is the heavier one: the rod sits a little toward the tip, so the drawing looks centered in its frame)
+  local cx, cy = x + s / 2 - s * 0.04, y + s / 2 + s * 0.04
   local len, half = s * 0.78, s * 0.095
   local ux, uy = 0.7071, -0.7071
   local nx, ny = 0.7071, 0.7071

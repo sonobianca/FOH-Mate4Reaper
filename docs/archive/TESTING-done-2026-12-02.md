@@ -6,3 +6,5 @@
 - [x] 367 (0.15.185) Macros step 1: C2-C9 passed (lanes, position slider, linking encoders/sliders, menu, save/reopen, undo, MIDI); the + was not centered (redone in 0.15.189, C234).
 - [x] 368 (0.15.187) Chain button opens the parameter window, Unlink button in it: passed.
 - [x] 369 (0.15.188) The window opens on the current link: passed.
+- [x] 370 (0.15.189) The + of the Macros row centered: passed.
+- [ ] 371 (0.15.190) Pencil on macro rows: works and reads well, but not perfectly centered (redone in 0.15.191, 372).
