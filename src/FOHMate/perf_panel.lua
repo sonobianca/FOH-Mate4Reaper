@@ -1622,25 +1622,34 @@ function perf_valuebox(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local lines = {}
   if pm.show_value ~= false then lines[#lines + 1] = { live and vtxt or '-', true } end
   if pm.show_name then lines[#lines + 1] = { caption, false } end
-  local ty = y + (h - #lines * lh) / 2
+  -- a meter's number: a big bold font whose size depends only on the box (never on what is written): the height allows, and the
+  -- longest number ('-100.0 LUFS') still fits the width. The same size for every reading.
+  local bigfs, biglh
+  if ms and live and pm.show_value ~= false then
+    if not PERF_BIGREF then
+      local p = push_bold(head_font, 100)
+      PERF_BIGREF = math.max(1, ig.CalcTextSize(ctx, '-100.0 LUFS'))
+      if p then ig.PopFont(ctx) end
+    end
+    bigfs = math.max(8, math.min(h * (pm.show_name and 0.46 or 0.62), (w - 12) / PERF_BIGREF * 100, 96))
+    local p = push_bold(head_font, bigfs)
+    biglh = ig.GetTextLineHeight(ctx)
+    if p then ig.PopFont(ctx) end
+  end
+  local total = 0
+  for _, ln in ipairs(lines) do total = total + ((bigfs and ln[2]) and biglh or lh) end
+  local ty = y + (h - total) / 2
   ig.DrawList_PushClipRect(dl, x + 2, y + 2, x + w - 2, y + h - 2, true)
   for _, ln in ipairs(lines) do
-    local big = ms and ln[2] and live                         -- a meter's number: as big as the box allows
-    local fs, pushed = nil, false
+    local big = bigfs and ln[2]
+    local pushed = false
     local lhh = lh
     if big then
-      fs = math.min(h * (#lines > 1 and 0.5 or 0.62), 72)
-      pushed = push_bold(reg_font, fs)
-      local tw = ig.CalcTextSize(ctx, ln[1])
-      if tw > w - 8 then
-        if pushed then ig.PopFont(ctx) end
-        fs = math.max(8, fs * (w - 8) / tw)
-        pushed = push_bold(reg_font, fs)
-      end
-      lhh = ig.GetTextLineHeight(ctx)
-      if #lines == 1 then ty = y + (h - lhh) / 2 end
+      pushed = push_bold(head_font, bigfs)
+      lhh = biglh
     end
-    local t = fit_text(ln[1], w - 8)
+    local t = ln[1]
+    if not big then t = fit_text(t, w - 8) end
     local col = live and ink or (grey | 0x90)
     if not ln[2] then col = (col & 0xFFFFFF00) | 0xB0 end
     ig.DrawList_AddText(dl, math.floor(x + (w - ig.CalcTextSize(ctx, t)) / 2), math.floor(ty), col, t)

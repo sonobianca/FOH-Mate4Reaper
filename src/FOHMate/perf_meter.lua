@@ -538,6 +538,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   -- the dynamic range: a thin bracket beside each meter bar (not on the Sidechain or FX meter points)
   local dr_on = pm.dr == true and (pt == 'in' or pt == 'out') and shape == 'db' and not S.no_meters
   local dr = dr_on and perf_meter_dr(c, m, sfx, tonumber(pm.drw or '3') or 3)
+  local DRM = 12                                                         -- with the range brackets: the margin from the frame to the bars (the brackets sit in it)
   local DW, DG = 5, 6                                                    -- a bracket's width, its gap to the meter
   local lvl_y, dr_y
   if show_lvl and dr_on then bot = bot - lhs; dr_y = bot; bot = bot - 1 end
@@ -547,10 +548,10 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local MG, EXT = 8, 3                                                   -- the margin to the control's edge, the marks' reach
   local bw, gx, x2
   if mono or shape ~= 'db' then
-    bw = math.min(w - 2 * (MG + EXT) - (dr_on and 2 * (DW + DG) or 0), METER_W * 1.6)
+    bw = math.min(w - 2 * (dr_on and DRM or (MG + EXT)), METER_W * 1.6)
     gx = x + (w - bw) / 2
   else
-    bw = math.min((w - 2 * MG - (dr_on and 2 * (DW + DG) or 0)) / 2.5, METER_W * 0.8)
+    bw = math.min((w - 2 * (dr_on and DRM or MG)) / 2.5, METER_W * 0.8)
     gx = x + (w - 2.5 * bw) / 2
     x2 = gx + 1.5 * bw
   end
@@ -613,7 +614,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
           local ya, yb = math.floor(by2 - fr(t) * (by2 - by1)) + 0.5, math.floor(by2 - fr(b) * (by2 - by1)) + 0.5
           yb = math.max(yb, ya + 2)
           local bc = (ink & 0xFFFFFF00) | 0xB0
-          for i, lx in ipairs({ gx - DG, rx }) do                -- (the same distance from its meter bar on both sides)
+          for i, lx in ipairs({ math.floor(x + 4) + 0.5, math.floor(x + w - 4) + 0.5 }) do      -- (close to the frame's edges, the same distance on both sides)
             -- a bracket (a line with a short tick at each end, pointing at the meter)
             local dx = (i == 1) and 4 or -4
             ig.DrawList_AddLine(dl, lx, ya, lx, yb, bc, 1.5)
