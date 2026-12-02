@@ -10,7 +10,7 @@
 -- enabled in REAPER's preferences (MIDI_GetRecentInputEvent), read once a frame. In MIDI learn mode (the DIN button) the selected
 -- controls listen: the first message gets assigned to all of them.
 
-PERF_MIDI = { seq = nil, in_t = -10, out_t = -10, listen = false, rt = {}, selkey = '', rows = {}, fbs = {}, xy = {} }
+PERF_MIDI = { seq = nil, in_t = -10, out_t = -10, listen = false, rt = {}, selkey = '', rows = {}, fbs = {}, xy = {}, flash = {} }
 -- feedback to the controller (LED rings, motorised faders): on or off, and which MIDI output (an index of REAPER's MIDI outputs)
 PERF_MIDI.fb = reaper.GetExtState(EXT_SECTION, 'midi_fb') == '1'
 PERF_MIDI.out = tonumber(reaper.GetExtState(EXT_SECTION, 'midi_out'))
@@ -61,6 +61,7 @@ function perf_midi_assign(c, msg)
   pm.mk, pm.mn, pm.mc = msg.kind, msg.num, msg.ch
   pm.mm = pm.mm or 'abs'
   PERF_MIDI.rt[c.id] = nil
+  PERF_MIDI.flash[c.id] = reaper.time_precise()                 -- (it flashes: assigned)
 end
 
 -- An XY pad in MIDI learn: the first message goes to its first axis (X), the next different one to the next (Y...). The same message
@@ -342,6 +343,7 @@ local function handle(msg)
       for _, e in pairs(nrows > 0 and PERF_MIDI.rows or {}) do
         if valid(e.tr) then params_update(e.tr, e.guid, e.idx, { mk = msg.kind, mn = msg.num, mc = msg.ch }) end
         PERF_MIDI.rt['r:' .. e.guid .. ':' .. e.idx] = nil
+        if valid(e.tr) then PERF_MIDI.flash['r:' .. PERF_MIDI.rowkey(e.tr, { guid = e.guid, idx = e.idx })] = reaper.time_precise() end
       end
       PERF_MIDI.rowcache = nil
       PERF_MIDI.listen = waiting                                         -- (done: the next message does not assign again)
@@ -427,6 +429,8 @@ function perf_midi_overlay(dl, g)
     if perf_midi_can(c) and perf_visible(c, g) then
       local x1, y1, x2, y2 = perf_bounds(c, g)
       x1, y1, x2, y2 = x1 + 1, y1 + 1, x2 - 1, y2 - 1
+      local fk = flash_k(c.id)
+      if fk then ig.DrawList_AddRectFilled(dl, x1, y1, x2, y2, 0x38D8A000 | math.floor(0xB0 * fk), 6) end
       local on, a = PERF_SELSET[c.id], nil
       for _, u in ipairs(perf_midi_units(c)) do if perf_midi_of(u) then a = true; break end end
       if on then
@@ -441,10 +445,21 @@ function perf_midi_overlay(dl, g)
   end
 end
 
+-- the flash of something just assigned: a green fill that fades in 0.6 s (k: 1 .. 0, nil when over)
+local function flash_k(key)
+  local t = PERF_MIDI.flash[key]
+  if not t then return nil end
+  local k = 1 - (reaper.time_precise() - t) / 0.6
+  if k <= 0 then PERF_MIDI.flash[key] = nil; return nil end
+  return k
+end
+
 -- the outline of a quick access row in MIDI learn (the same colors as the Performance panel's controls)
 function perf_midi_row_outline(dl, x1, y1, x2, y2, tr, r)
   local sel = PERF_MIDI.rows[PERF_MIDI.rowkey(tr, r)]
   x1, y1, x2, y2 = x1 + 1, y1 + 1, x2 - 1, y2 - 1
+  local fk = flash_k('r:' .. PERF_MIDI.rowkey(tr, r))
+  if fk then ig.DrawList_AddRectFilled(dl, x1, y1, x2, y2, 0x38D8A000 | math.floor(0xB0 * fk), 6) end
   if sel then
     local k = PERF_MIDI.listen and (0.5 + 0.5 * math.sin(reaper.time_precise() * 5)) or 1
     for i = 3, 1, -1 do
@@ -876,29 +891,47 @@ local function first_assigned(c)
   for _, u in ipairs(perf_midi_units(c)) do if perf_midi_of(u) then return u end end
 end
 
+-- the badges of a control: one badge for a control, one for each assigned axis of an XY pad (side by side from the top right corner,
+-- each with its axis' letter). Returns a list of { x, y, s, u (the unit), label }.
+local function badges_of(c, g)
+  local x1, y1, x2 = perf_bounds(c, g)
+  local s = 12
+  local out = {}
+  local units = perf_midi_units(c)
+  local right = x2 - 3
+  for i = #units, 1, -1 do                                         -- (right to left, so the first axis is the leftmost)
+    local u = units[i]
+    if perf_midi_of(u) then
+      local lab = u.type == 'xy' and (u.axis:upper()) or nil
+      local w = s + (lab and (#lab * 6 + 2) or 0)
+      right = right - w
+      table.insert(out, 1, { x = right, y = y1 + 3, s = s, u = u, label = lab })
+      right = right - 2
+    end
+  end
+  return out
+end
+
 function perf_midi_badges(dl, g)
   for _, c in ipairs(PERF_CTLS) do
     if perf_visible(c, g) then
-      local u = first_assigned(c)
-      if u then
-        local x, y, s = badge_rect(c, g)
-        local nn = 0
-        for _, u2 in ipairs(perf_midi_units(c)) do if perf_midi_of(u2) then nn = nn + 1 end end
-        perf_midi_badge(dl, x, y, s, nn > 1 and (nn .. ' MIDI assignments') or perf_midi_text(perf_midi_of(u)))
+      for _, b in ipairs(badges_of(c, g)) do
+        local txt = perf_midi_text(perf_midi_of(b.u))
+        if b.label then txt = (XY_AXIS_NAMES[b.u.axis] or b.label) .. ': ' .. txt end
+        perf_midi_badge(dl, b.x, b.y, b.s, txt)
+        if b.label then ig.DrawList_AddText(dl, b.x + b.s + 2, b.y + 1, 0xFFFFFFC0, b.label) end
       end
     end
   end
 end
 
--- the unit (its list key) whose control has its badge under (mx, my), if any
+-- the unit whose badge is under (mx, my), if any
 function perf_midi_badge_at(g, mx, my)
   for i = #PERF_CTLS, 1, -1 do
     local c = PERF_CTLS[i]
     if perf_visible(c, g) then
-      local u = first_assigned(c)
-      if u then
-        local x, y, s = badge_rect(c, g)
-        if mx >= x and mx <= x + s and my >= y and my <= y + s then return u.id end
+      for _, b in ipairs(badges_of(c, g)) do
+        if mx >= b.x and mx <= b.x + b.s and my >= b.y and my <= b.y + b.s then return b.u.id end
       end
     end
   end
