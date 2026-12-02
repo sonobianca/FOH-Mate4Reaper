@@ -457,6 +457,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local fx = pt == 'fx' and perf_meter_fx(c, tr, slot)                   -- the FX meter: before / after one FX
   local fxs = pm.fxs or 'after'
   if pt == 'fx' and fxs == 'change' then shape = 'side' end
+  local vchange = pt == 'fx' and fxs == 'change' and pm.fxv == true       -- the change standing up: a bar around the middle, up = gain, down = reduction
   local lufs = rd:sub(1, 4) == 'lufs' and pt ~= 'sc' and pt ~= 'fx'                  -- a loudness meter
   local mono_pt = (pt == 'in' and io_in or io_out) == W_MONO                -- (a mono point has no sides)
   local ms = pm.ms == true and shape == 'db' and pt ~= 'sc' and pt ~= 'fx' and not lufs and not mono_pt                            -- Mid / Side instead of Left / Right
@@ -544,7 +545,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
     ig.DrawList_AddRect(dl, x, ty, x + w, ty + fh, rc.border, 3, 0, 1)
     label(t, x + w / 2, ty + 2, w - 8)
   end
-  local horiz = shape == 'side' or shape == 'mid'                        -- (correlation, balance: lying down, one row high)
+  local horiz = (shape == 'side' or shape == 'mid') and not vchange                        -- (correlation, balance: lying down, one row high)
   local fy1, fy2 = y, y + h
   if horiz then                                                          -- no room for frames of their own: the labels sit in the meter's frame
   elseif show_rack then
@@ -680,6 +681,15 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
       ig.DrawList_AddRectFilled(dl, gx, by1, gx + bw, by2, T.meter_bg, 2)
       ig.DrawList_AddRectFilled(dl, gx, by2 - f(val) * (by2 - by1), gx + bw, by2, 0x40C060FF)
       if show_scale then marks(ticks, f, true, 0) end
+    elseif vchange then                                                  -- the change of an FX (-24 .. +24 dB), standing up
+      local lo, hi = -24, 24
+      local cticks = { -24, -12, -6, 6, 12, 24 }
+      local function f(v) return (v - lo) / (hi - lo) end
+      if show_scale then marks(cticks, f, false, 0) end
+      ig.DrawList_AddRectFilled(dl, gx, by1, gx + bw, by2, T.meter_bg, 2)
+      local y0, yv = by2 - f(0) * (by2 - by1), by2 - f(val) * (by2 - by1)
+      ig.DrawList_AddRectFilled(dl, gx, math.min(y0, yv), gx + bw, math.max(y0, yv), val < 0 and 0xE0A040FF or 0x40C060FF)
+      if show_scale then marks(cticks, f, true, 0) end
     else                                                                 -- correlation (-1 .. +1) or balance (-12 .. +12 dB): lying down
       local lo, hi = -12, 12
       local ticks = { -12, -6, 6, 12 }
@@ -792,7 +802,11 @@ function perf_meter_fx_options(c, COL)
   end
   field_caption('Show', COL)
   local k = perf_meter_combo('mfxs', PERF_METER_FXS, pm.fxs or 'after')
-  if k then pm.fxs = k; perf_meter_turn(c, k == 'change'); perf_save('Change a control') end
+  if k then pm.fxs = k; perf_meter_turn(c, k == 'change' and pm.fxv ~= true); perf_save('Change a control') end
+  if (pm.fxs or 'after') == 'change' then
+    local rv, v = ig.Checkbox(ctx, 'Vertical (up = gain, down = reduction)', pm.fxv == true)
+    if rv then pm.fxv = v; perf_meter_turn(c, not v); perf_save('Change a control') end
+  end
   field_caption('Reading', COL)
   k = perf_meter_combo('mrd', PERF_METER_FXRDS, (pm.mrd == 'rmsf' or pm.mrd == 'rmss') and pm.mrd or 'peak')
   if k then pm.mrd = k; perf_save('Change a control') end
