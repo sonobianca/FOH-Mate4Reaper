@@ -489,7 +489,7 @@ function draw_perf_cinsp()
         end
         if perf_dial(c) then ig.TextDisabled(ctx, 'A 1 x 1 control shows no text.') end
         -- direction, default, limits and curve: the control's own (not the parameter's)
-        if txt and perf_dial(c) then
+        if txt and pm.tr and pm.idx ~= nil and perf_dial(c) then
           ig.Separator(ctx)
           local row = perf_row(c)
           local k = param_kind(tr, fxi, row)
