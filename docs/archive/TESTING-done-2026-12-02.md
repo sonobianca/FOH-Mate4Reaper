@@ -8,3 +8,4 @@
 - [x] 369 (0.15.188) The window opens on the current link: passed.
 - [x] 370 (0.15.189) The + of the Macros row centered: passed.
 - [ ] 371 (0.15.190) Pencil on macro rows: works and reads well, but not perfectly centered (redone in 0.15.191, 372).
+- [x] 372 (0.15.191) Pencil drawing and pixels: looks ok; vertical position in the row was off (redone in 0.15.192, 373).

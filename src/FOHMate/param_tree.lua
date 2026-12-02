@@ -355,7 +355,8 @@ function draw_tree(P, D, o)
         end
         if sp.pencil then                                   -- the design mode pencil, in the same square as the +
           local bs = 16
-          draw_pencil(dl, math.floor(ix + iw - 26), math.floor(midy + 1 - 8), bs, false, true, on_plus and ig.IsItemHovered(ctx), TXT)
+          draw_pencil(dl, math.floor(ix + iw - 26), math.floor(midy + 3 - 8), bs,     -- (a macro row is lower than the Macros row: its square sits 2 px lower)
+                       false, true, on_plus and ig.IsItemHovered(ctx), TXT)
         end
         local rcol = sp.right and (ix + iw * 0.5)           -- the kind and value column: the same place on every line
         local pushed = sp.font and push_bold(sp.font, sp.size)
