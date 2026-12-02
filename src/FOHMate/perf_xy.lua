@@ -661,6 +661,10 @@ function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
         perf_xy_text(dl, left and (px + 6) or (px + side - 6 - ig.CalcTextSize(ctx, t)), yy, t, ink)
         yy = yy + lh
       end
+      if S.design then                             -- the MIDI badge of this axis: next to its name
+        local nw = ig.CalcTextSize(ctx, lines[1])
+        PERF_MIDI.xyb[c.id .. ':' .. A.a] = { x = left and (px + 6 + nw + 5) or (px + side - 6 - nw - 5 - 14), y = top - 1, f = FRAME }
+      end
       return #lines
     end
     local function lines_of(A) return (pm.show_value and A.live) and 2 or 1 end

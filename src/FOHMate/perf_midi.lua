@@ -903,7 +903,7 @@ local function badges_of(c, g)
   for i = #units, 1, -1 do                                         -- (right to left, so the first axis is the leftmost)
     local u = units[i]
     local pos = u.type == 'xy' and PERF_MIDI.xyb[u.id]
-    if pos and pos.f >= FRAME - 1 and perf_midi_of(u) and (u.axis == 'x' or u.axis == 'y') then
+    if pos and pos.f >= FRAME - 1 and perf_midi_of(u) then
       table.insert(out, { x = pos.x, y = pos.y, s = s, u = u })                    -- (an XY pad's badge: next to its axis' name)
     elseif perf_midi_of(u) then
       local lab = u.type == 'xy' and (u.axis:upper()) or nil
