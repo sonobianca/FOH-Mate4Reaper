@@ -211,7 +211,7 @@ function perf_new_params(label, kind)
 end
 
 -- what only some kinds of control keep, as k=v pairs (values: s text, n number, b yes / no)
-PERF_EXTRA = { label = { 'text', 'multi', 'ha', 'va', 'size', 'font' }, frame = { 'title', 'title_bottom', 'title_ha', 'title_box', 'title_in', 'col', 'tcol', 'bg' }, valuebox = { 'editable', 'msrc', 'mkey', 'psrc', 'pkey' }, encoder = { 'psrc', 'pkey' }, slider = { 'psrc', 'pkey' }, meter = { 'mrack', 'mpt', 'mrd', 'mfx', 'pfx', 'fxs', 'srack', 'spoint', 'srd', 'sscale', 'slevel', 'ms', 'dr', 'drw', 'lfs', 'fxv' }, xy = { 'pad', 'fall', 'behav', 'bw', 'bfr', 'bbo', 'bk', 'bd', 'bst', 'cen', 'ret', 'marks', 'grid', 'ycap', 'ycen', 'yret', 'ytr', 'yfx', 'yidx', 'ypname', 'ykind', 'yrow' }, line = { 'end1', 'end2', 'pattern', 'thick', 'col' } }
+PERF_EXTRA = { label = { 'text', 'multi', 'ha', 'va', 'size', 'font' }, frame = { 'title', 'title_bottom', 'title_ha', 'title_box', 'title_in', 'col', 'tcol', 'bg' }, valuebox = { 'editable', 'msrc', 'mkey', 'psrc', 'pkey' }, encoder = { 'psrc', 'pkey', 'mk', 'mn', 'mc', 'mm', 'mpu' }, slider = { 'psrc', 'pkey', 'mk', 'mn', 'mc', 'mm', 'mpu' }, button = { 'mk', 'mn', 'mc' }, meter = { 'mrack', 'mpt', 'mrd', 'mfx', 'pfx', 'fxs', 'srack', 'spoint', 'srd', 'sscale', 'slevel', 'ms', 'dr', 'drw', 'lfs', 'fxv' }, xy = { 'pad', 'fall', 'behav', 'bw', 'bfr', 'bbo', 'bk', 'bd', 'bst', 'cen', 'ret', 'marks', 'grid', 'ycap', 'ycen', 'yret', 'ytr', 'yfx', 'yidx', 'ypname', 'ykind', 'yrow' }, line = { 'end1', 'end2', 'pattern', 'thick', 'col' } }
 function perf_xesc(t) return ((t or ''):gsub('[%%,;=\n\r]', function(ch) return ('%%%02X'):format(ch:byte()) end)) end
 PERF_XY_SLOTS = { 'x', 'y', 'x2', 'y2' }          -- the parameters of an XY pad: x is the pad's own params, the others pm.y, pm.x2, pm.y2
 PERF_XY_SUF = { 'cap', 'cen', 'ret', 'tr', 'fx', 'idx', 'pname', 'kind', 'row' }
@@ -1710,7 +1710,9 @@ end
 function draw_perf_panel(w, h, M)
   perf_load_if_needed()
   local x, y = ig.GetCursorScreenPos(ctx)
+  if is_locked() and S.midi_learn then S.midi_learn, PERF_MIDI.listen = false, false end     -- (Show mode: no MIDI learn)
   local bg = ((S.daylight and CFG.perf_panel_col_day or CFG.perf_panel_col) << 8) | 0xFF
+  if S.midi_learn then bg = mix(bg, S.daylight and 0xB8A0FFFF or 0x4A2E8CFF, 0.45) end        -- (MIDI learn: the background shows it)
   local border = S.daylight and 0x707070FF or 0xFFFFFFFF
   ig.PushStyleColor(ctx, ig.Col_ChildBg(), bg)
   ig.PushStyleVar(ctx, ig.StyleVar_ChildRounding(), ROUNDING + 2)
@@ -1730,12 +1732,29 @@ function draw_perf_panel(w, h, M)
     local can = not is_locked()                              -- Show mode: no pencil, the title box takes the whole width
     local bgap = pad                                         -- the pencil button sits beside the title box, as tall as it
     local nbtn = S.design and 4 or 1                         -- design mode: cog, magnet, grid, pencil; otherwise the pencil
-    local tbw = can and (w - 2 * pad - nbtn * (th + bgap)) or (w - 2 * pad)
-    ig.DrawList_AddRect(pdl, x + pad, y + pad, x + pad + tbw, y + pad + th, border, ROUNDING, 0, 1)
+    -- at the very left: the two MIDI LEDs (in, out) stacked, then (Edit mode) the DIN button that turns MIDI learn on
+    local ledw = math.max(8, math.floor(th * 0.34))
+    local leftw = ledw + bgap + (can and (th + bgap) or 0)
+    draw_midi_leds(pdl, x + pad, y + pad, ledw, th)
+    if can then
+      local dx0 = x + pad + ledw + bgap
+      ig.SetCursorScreenPos(ctx, dx0, y + pad)
+      ig.InvisibleButton(ctx, 'perf_din', th, th)
+      draw_din_icon(pdl, dx0, y + pad, th, S.midi_learn == true, ig.IsItemHovered(ctx))
+      if ig.IsItemClicked(ctx, 0) then
+        S.midi_learn = not S.midi_learn
+        PERF_MIDI.listen = false
+        PERF_MIDI.selkey = ''
+      end
+      if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, S.midi_learn and 'MIDI learn is on: click a control, then send a CC or a note. Click again to leave.' or 'MIDI learn: assign CCs and notes to the controls') end
+    end
+    local tbw = (can and (w - 2 * pad - nbtn * (th + bgap)) or (w - 2 * pad)) - leftw
+    local tx0 = x + pad + leftw
+    ig.DrawList_AddRect(pdl, tx0, y + pad, tx0 + tbw, y + pad + th, border, ROUNDING, 0, 1)
     local pushed = push_bold(name_font, fs)
     local title = 'Performance'
     local tw, lh = ig.CalcTextSize(ctx, title), ig.GetTextLineHeight(ctx)
-    ig.DrawList_AddText(pdl, x + pad + (tbw - tw) / 2, y + pad + (th - lh) / 2, ink, title)
+    ig.DrawList_AddText(pdl, tx0 + (tbw - tw) / 2, y + pad + (th - lh) / 2, ink, title)
     if pushed then ig.PopFont(ctx) end
 
     -- the pencil button beside the title box: design mode (Edit mode only; hidden in Show mode)
@@ -1952,6 +1971,19 @@ function draw_perf_panel(w, h, M)
           end
         end
       else
+        if S.midi_learn and not S.design then                  -- MIDI learn out of design mode: a click only selects
+          local mx, my = ig.GetMousePos(ctx)
+          perf_selection()
+          if over and ig.IsMouseClicked(ctx, 0) then
+            local hit = perf_hit(g, mx, my)
+            if hit and has_mod('ctrl') or hit and has_mod('shift') then
+              if PERF_SELSET[hit] then PERF_MULTI[hit] = nil else PERF_MULTI[hit] = true; PERF_SEL = hit end
+              if PERF_SEL and not PERF_MULTI[PERF_SEL] then PERF_SEL = next(PERF_MULTI) end
+            elseif hit then PERF_SEL, PERF_MULTI = hit, { [hit] = true }
+            else PERF_SEL, PERF_MULTI = nil, {} end
+          end
+          hint_hovered('MIDI learn: click a control to select it, then send a CC or a note  \194\183  ' .. mod_label('ctrl') .. ' or Shift: several controls')
+        end
         -- (Alt / Option held in design mode: the controls take the mouse, so the click is looked for on the area itself)
         local rclick = ig.IsItemClicked(ctx, 1)
         if alt and not rclick and ig.IsWindowHovered(ctx) and ig.IsMouseClicked(ctx, 1) then
@@ -2033,7 +2065,7 @@ function draw_perf_panel(w, h, M)
               covered = top_x >= cx and top_x <= cx + cw and top_y >= cy and top_y <= cy + chh
             end
             if draw then
-              draw(c, pdl, cx + 2, cy + 2, cw - 4, chh - 4, ink, (S.design and not alt) or covered, T.glow, selected)
+              draw(c, pdl, cx + 2, cy + 2, cw - 4, chh - 4, ink, (S.design and not alt) or S.midi_learn or covered, T.glow, selected)
             else
               local ts = math.min(cw, chh, cs * 1.2) - 8
               ctl_thumb(pdl, c.type, cx + (cw - ts) / 2, cy + (chh - ts) / 2, ts, ink)
@@ -2070,6 +2102,7 @@ function draw_perf_panel(w, h, M)
           end
         end
       end
+      if S.midi_learn then perf_midi_overlay(pdl, g) end
       if ig.BeginPopup(ctx, 'perf_ctl_menu') then
         local c = perf_find(PERF_MENU_ID)
         if c and ig.MenuItem(ctx, 'Control inspector...') then perf_open_cinsp() end

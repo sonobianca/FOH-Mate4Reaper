@@ -492,6 +492,7 @@ function draw_perf_cinsp()
           draw_param_row_settings(CINSP_P, tr, fxi, { guid = pm.fx, idx = pm.idx, name = pm.pname }, row, k,
                                   { update = pm.upd, find = function() return pm.row end, control = true })
         end
+        if not multi and PERF_MIDI_TYPES[c.type] then perf_midi_options(c) end
       end
     end
     if c and multi then
