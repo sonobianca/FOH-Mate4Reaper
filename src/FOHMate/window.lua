@@ -806,9 +806,8 @@ function draw_perf_column(inf, x, y, w, h, M, ps, e)
         elseif r.mk and not is_locked() and ry + rh > cy and ry < cy + ch then
           local bs = math.max(9, math.floor(11 * f))
           local bx2 = left and (bx + 2) or (bx + box_w - bs - 2)
-          if perf_midi_badge(dl, bx2, ry + 2, bs, perf_midi_text(perf_midi_of_row(r))) and ig.IsMouseClicked(ctx, 0) then
-            perf_midi_show('r:' .. PERF_MIDI.rowkey(tr, r))
-          end
+          local _, hit = perf_midi_badge(dl, bx2, ry + 2, bs, perf_midi_text(perf_midi_of_row(r)), '##mb' .. k)
+          if hit then perf_midi_show('r:' .. PERF_MIDI.rowkey(tr, r)) end
         end
         if drag_prev_row == row_key then
           -- the row being dragged stays behind, faded

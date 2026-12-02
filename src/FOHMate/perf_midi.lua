@@ -243,12 +243,12 @@ end
 
 local function handle(msg)
   if S.midi_learn and PERF_MIDI.listen and not msg.off then
-    local sel = learners()
+    local sel = S.view == 'perf' and learners() or {}
     local nrows = 0
-    for _ in pairs(PERF_MIDI.rows) do nrows = nrows + 1 end
+    if S.view == 'quick' then for _ in pairs(PERF_MIDI.rows) do nrows = nrows + 1 end end
     if #sel > 0 or nrows > 0 then
       for _, c in ipairs(sel) do perf_midi_assign(c, msg) end
-      for _, e in pairs(PERF_MIDI.rows) do
+      for _, e in pairs(nrows > 0 and PERF_MIDI.rows or {}) do
         if valid(e.tr) then params_update(e.tr, e.guid, e.idx, { mk = msg.kind, mn = msg.num, mc = msg.ch }) end
         PERF_MIDI.rt['r:' .. e.guid .. ':' .. e.idx] = nil
       end
@@ -258,8 +258,8 @@ local function handle(msg)
       return
     end
   end
-  drive(msg)
-  drive_rows(msg)
+  -- the two views do not overlap: the Performance view answers to its controls only, the Quick access view to its rows only
+  if S.view == 'perf' then drive(msg) elseif S.view == 'quick' then drive_rows(msg) end
 end
 
 -- Reads the new MIDI messages and handles them. Called every frame.
@@ -365,8 +365,15 @@ end
 
 -- the small MIDI badge on a corner of an assigned row or control (out of MIDI learn): a DIN connector with no frame. Returns true
 -- when the pointer is on it. (x, y): its top left corner, s: its size.
-function perf_midi_badge(dl, x, y, s, text)
-  local hov = mouse_in(x, y, x + s, y + s) and ig.IsWindowHovered(ctx, ig.HoveredFlags_ChildWindows())
+function perf_midi_badge(dl, x, y, s, text, id)
+  local hov, clicked
+  if id then                                                   -- a button of its own (a row): it takes the click
+    ig.SetCursorScreenPos(ctx, x, y)
+    ig.InvisibleButton(ctx, id, s, s)
+    hov, clicked = ig.IsItemHovered(ctx), ig.IsItemClicked(ctx, 0)
+  else
+    hov = mouse_in(x, y, x + s, y + s) and ig.IsWindowHovered(ctx, ig.HoveredFlags_ChildWindows())
+  end
   local col = hov and 0xFFFFFFFF or 0x38D8A0FF
   ig.DrawList_AddRectFilled(dl, x, y, x + s, y + s, hov and 0x38D8A0B0 or 0x20202080, 3)
   ig.DrawList_AddRect(dl, x, y, x + s, y + s, col, 3, 0, 1)
@@ -377,7 +384,7 @@ function perf_midi_badge(dl, x, y, s, text)
     ig.DrawList_AddCircleFilled(dl, cx + math.cos(a) * r * 0.6, cy + math.sin(a) * r * 0.6, math.max(0.8, s * 0.05), col, 0)
   end
   if hov and text then ig.SetTooltip(ctx, text .. '\nClick: show it in the MIDI assignments window') end
-  return hov
+  return hov, clicked
 end
 
 -- the MIDI assignments window opens with an assignment in sight (key: 'c:<control id>' or 'r:<rack>:<fx>:<index>')
@@ -519,7 +526,7 @@ function draw_perf_midi_list()
     local items = {}
     local pidx = {}
     for i, pg in ipairs(PERF_PAGES) do pidx[pg.id] = { i, pg.name } end
-    for _, c in ipairs(PERF_CTLS) do
+    for _, c in ipairs(S.view == 'perf' and PERF_CTLS or {}) do          -- (only the view being used: the two do not overlap)
       if PERF_MIDI_TYPES[c.type] then
         local pm = c.params
         local name = (pm.caption and pm.caption ~= '' and pm.caption) or pm.pname or (PERF_MIDI_TYPE_NAMES[c.type] .. ' ' .. c.id)
@@ -534,7 +541,7 @@ function draw_perf_midi_list()
           selected = PERF_SELSET[c.id] == true }
       end
     end
-    for ti, tr in ipairs(racks or {}) do
+    for ti, tr in ipairs(S.view == 'quick' and racks or {}) do
       if valid(tr) then
         local trn = raw_name(tr)
         local gm = fx_guid_map(tr)
@@ -583,7 +590,8 @@ function draw_perf_midi_list()
       if L.desc then return kx > ky end
       return kx < ky
     end)
-    ig.TextDisabled(ctx, ('%d of %d controls and rows that take a message'):format(#rows, total))
+    if S.view == 'rack' then ig.TextColored(ctx, 0xFFB040FF, 'Switch to the Quick access or the Performance view: each one has its own assignments.')
+    else ig.TextDisabled(ctx, (S.view == 'perf' and 'Performance view: the controls' or 'Quick access view: the parameter rows') .. ('  -  %d of %d that take a message'):format(#rows, total)) end
 
     local flags = ig.TableFlags_RowBg() | ig.TableFlags_BordersInnerV() | ig.TableFlags_ScrollY() | ig.TableFlags_Resizable()
     if ig.BeginTable(ctx, 'midi_tbl', 9, flags, 0, -1) then
