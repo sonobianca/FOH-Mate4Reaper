@@ -60,6 +60,19 @@ local function target(c)
     -- direction: 0 .. 127 is the stretch the control turns through (its lowest to its highest allowed place)
     local A = perf_xy_axis(c, 'x')
     if A.live then
+      -- the handle remembers where the controller put it (the control's own memo), the pink dot shows the value that results
+      local cm = PERF_MM[c.id]
+      if not cm then cm = {}; PERF_MM[c.id] = cm end
+      cm.M = A.M
+      cm.jump_fn = cm.jump_fn or function(cc, prev)
+        local m = cm.M
+        local dir = (cc >= prev) and 1 or -1
+        if m.inv then dir = -dir end
+        local x = param_map_skip(m, param_map_flip(m, cc), dir)
+        return x and param_map_flip(m, x) or prev
+      end
+      A.mm = cm
+      A.cpos = param_ctl_pos(A.M, A.norm, cm, nil)
       local lo, span = A.ta, A.tb - A.ta
       if span > 1e-6 then
         return function() return clamp((A.cpos - lo) / span, 0, 1) end,
