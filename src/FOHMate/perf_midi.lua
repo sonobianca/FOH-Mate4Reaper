@@ -14,6 +14,15 @@ PERF_MIDI = { seq = nil, in_t = -10, out_t = -10, listen = false, rt = {}, selke
 -- feedback to the controller (LED rings, motorised faders): on or off, and which MIDI output (an index of REAPER's MIDI outputs)
 PERF_MIDI.fb = reaper.GetExtState(EXT_SECTION, 'midi_fb') == '1'
 PERF_MIDI.out = tonumber(reaper.GetExtState(EXT_SECTION, 'midi_out'))
+-- the flash of something just assigned: a green fill that fades in 0.6 s (k: 1 .. 0, nil when over)
+function perf_midi_flash_k(key)
+  local t = PERF_MIDI.flash[key]
+  if not t then return nil end
+  local k = 1 - (reaper.time_precise() - t) / 0.6
+  if k <= 0 then PERF_MIDI.flash[key] = nil; return nil end
+  return k
+end
+
 PERF_MIDI_TYPES = { encoder = true, slider = true, button = true }               -- what a message can drive (and a value box you can type in)
 PERF_MIDI_TYPE_NAMES = { encoder = 'Encoder', slider = 'Slider', button = 'Button', xy = 'XY pad', valuebox = 'Value box' }
 
@@ -429,7 +438,7 @@ function perf_midi_overlay(dl, g)
     if perf_midi_can(c) and perf_visible(c, g) then
       local x1, y1, x2, y2 = perf_bounds(c, g)
       x1, y1, x2, y2 = x1 + 1, y1 + 1, x2 - 1, y2 - 1
-      local fk = flash_k(c.id)
+      local fk = perf_midi_flash_k(c.id)
       if fk then ig.DrawList_AddRectFilled(dl, x1, y1, x2, y2, 0x38D8A000 | math.floor(0xB0 * fk), 6) end
       local on, a = PERF_SELSET[c.id], nil
       for _, u in ipairs(perf_midi_units(c)) do if perf_midi_of(u) then a = true; break end end
@@ -445,20 +454,11 @@ function perf_midi_overlay(dl, g)
   end
 end
 
--- the flash of something just assigned: a green fill that fades in 0.6 s (k: 1 .. 0, nil when over)
-local function flash_k(key)
-  local t = PERF_MIDI.flash[key]
-  if not t then return nil end
-  local k = 1 - (reaper.time_precise() - t) / 0.6
-  if k <= 0 then PERF_MIDI.flash[key] = nil; return nil end
-  return k
-end
-
 -- the outline of a quick access row in MIDI learn (the same colors as the Performance panel's controls)
 function perf_midi_row_outline(dl, x1, y1, x2, y2, tr, r)
   local sel = PERF_MIDI.rows[PERF_MIDI.rowkey(tr, r)]
   x1, y1, x2, y2 = x1 + 1, y1 + 1, x2 - 1, y2 - 1
-  local fk = flash_k('r:' .. PERF_MIDI.rowkey(tr, r))
+  local fk = perf_midi_flash_k('r:' .. PERF_MIDI.rowkey(tr, r))
   if fk then ig.DrawList_AddRectFilled(dl, x1, y1, x2, y2, 0x38D8A000 | math.floor(0xB0 * fk), 6) end
   if sel then
     local k = PERF_MIDI.listen and (0.5 + 0.5 * math.sin(reaper.time_precise() * 5)) or 1
