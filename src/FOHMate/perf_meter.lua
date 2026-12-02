@@ -425,7 +425,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   -- the dynamic range: a thin bracket beside each meter bar (not on the Sidechain or FX meter points)
   local dr_on = pm.dr == true and (pt == 'in' or pt == 'out') and shape == 'db' and not S.no_meters
   local dr = dr_on and perf_meter_dr(c, m, sfx, tonumber(pm.drw or '3') or 3)
-  local DW, DG = 4, 2                                                    -- a bracket's width, its gap to the meter
+  local DW, DG = 5, 2                                                    -- a bracket's width, its gap to the meter
   local lvl_y, dr_y
   if show_lvl and dr_on then bot = bot - lhs; dr_y = bot; bot = bot - 1 end
   if show_lvl then bot = bot - lhs; lvl_y = bot; bot = bot - 1 end
@@ -490,18 +490,23 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
       if show_scale then marks(ticks, dbf, true, 0) end
       if dr then                                                         -- the range bars: the left one touches the meter's left side, the right one its right side
         local rx = (mono and gx or x2) + bw + DG
-        for i, bx in ipairs({ gx - DG - DW, rx }) do
-          local t, b = dr.top[i], dr.bot[i]
-          if t then
-            local function fr(v) return clamp((v - rlo) / (rhi - rlo), 0, 1) end
-            local ya, yb = by2 - fr(t) * (by2 - by1), by2 - fr(b) * (by2 - by1)
-            -- a thin bracket (a line with a short tick at each end, pointing at the meter), in a discreet color
-            local lx = (i == 1) and (bx + DW - 0.5) or (bx + 0.5)
-            local dx = (i == 1) and 3 or -3
-            yb = math.max(yb, ya + 2)
-            ig.DrawList_AddLine(dl, lx, ya, lx, yb, dim, 1)
-            ig.DrawList_AddLine(dl, lx, ya, lx + dx, ya, dim, 1)
-            ig.DrawList_AddLine(dl, lx, yb, lx + dx, yb, dim, 1)
+        -- one span for both sides (the widest of the two channels), so the brackets mirror each other
+        local t, b = nil, nil
+        for i = 1, 2 do
+          if dr.top[i] then t, b = math.max(t or -150, dr.top[i]), math.min(b or 1e9, dr.bot[i]) end
+        end
+        if t then
+          local function fr(v) return clamp((v - rlo) / (rhi - rlo), 0, 1) end
+          local ya, yb = math.floor(by2 - fr(t) * (by2 - by1)) + 0.5, math.floor(by2 - fr(b) * (by2 - by1)) + 0.5
+          yb = math.max(yb, ya + 2)
+          local bc = (ink & 0xFFFFFF00) | 0xB0
+          for i, bx in ipairs({ gx - DG - DW, rx }) do
+            -- a bracket (a line with a short tick at each end, pointing at the meter)
+            local lx = math.floor((i == 1) and (bx + DW - 0.5) or (bx + 0.5)) + 0.5
+            local dx = (i == 1) and 4 or -4
+            ig.DrawList_AddLine(dl, lx, ya, lx, yb, bc, 1.5)
+            ig.DrawList_AddLine(dl, lx - dx / 8, ya, lx + dx, ya, bc, 1.5)
+            ig.DrawList_AddLine(dl, lx - dx / 8, yb, lx + dx, yb, bc, 1.5)
           end
         end
       end
