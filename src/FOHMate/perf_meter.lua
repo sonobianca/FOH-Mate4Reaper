@@ -46,6 +46,8 @@ end
 
 PERF_METER_LVL_FONT = 7                                        -- the level numbers: smaller still
 PERF_METER_LV = {}                                             -- (per meter: the numbers shown, kept between refreshes)
+PERF_METER_LFS = { s = { 9, 7 }, m = { 11, 9 }, l = { 13, 11 } }       -- the label sizes to choose from (Small is the original)
+PERF_METER_LFSL = { { 's', 'Small' }, { 'm', 'Medium' }, { 'l', 'Large' } }
 PERF_METER_FONT = 9                                            -- the tiny text of the labels and the scale
 PERF_METER_TICKS = { 5, 0, -5, -10, -20, -40, -80 }          -- the scale's marks (those inside the meter's range)
 
@@ -332,7 +334,8 @@ end
 -- X: what draw_tree gives (its row drawing and the places of its lines).
 function perf_meter_tree_rows(X)
   local c = perf_find(CPICK.for_id)
-  if not c or c.type ~= 'valuebox' then return end
+  if not c or (c.type ~= 'valuebox' and c.type ~= 'encoder' and c.type ~= 'slider') then return end
+  local show_meters = c.type == 'valuebox'                              -- (a meter's readings are for display only)
   local P = X.P
   local function branch(key, depth, name, children)
     local opened = P.open[key] == true
@@ -355,40 +358,59 @@ function perf_meter_tree_rows(X)
     local any = false
     for _, pg in ipairs(PERF_PAGES) do
       local list = {}
-      for _, k in ipairs(PERF_CTLS) do if k.page == pg.id and k.type == 'meter' then list[#list + 1] = k end end
+      for _, k in ipairs(PERF_CTLS) do
+        if k.page == pg.id and ((k.type == 'meter' and show_meters) or k.type == 'xy') then list[#list + 1] = k end
+      end
       if #list > 0 then
         any = true
         branch('FM:pg:' .. pg.id, 1, pg.name, function()
           for _, k in ipairs(list) do
-            local tr = k.params.mrack and perf_track(k.params.mrack)
-            local pt = perf_meter_find(PERF_METER_PTS, k.params.mpt or 'out')[2]
-            local ok = tr ~= nil and (k.params.mpt == 'in' or k.params.mpt == 'out' or k.params.mpt == nil)
-            branch('FM:m:' .. k.id, 2, ('Meter %s  (%s, %s)'):format(k.id, tr and perf_meter_rack_name(tr) or 'no rack', pt), function()
-              for _, it in ipairs(PERF_METER_KEYS) do
-                local key = 'M:' .. k.id .. ':' .. it[1]
-                X.draw_row({ id = key, sel = ok and key or nil, depth = 3, h = X.h_par, check = true, nobox = true,
-                             name = it[2] .. (ok and '' or '  (only a meter on Input or Output)'), col = ok and X.TXT or T.dim })
-              end
-            end)
+            if k.type == 'xy' then
+              local bh = ({ basic = 'Basics', inertia = 'Inertia', spring = 'Spring' })[k.params.behav or 'basic']
+              branch('FM:x:' .. k.id, 2, ('XY pad %s  (%s)'):format(k.id, bh), function()
+                local props = perf_props_of(k)
+                for _, p in ipairs(props) do
+                  local key = 'X:' .. k.id .. ':' .. p[1]
+                  X.draw_row({ id = key, sel = key, depth = 3, h = X.h_par, check = true, nobox = true, name = p[2], col = X.TXT })
+                end
+                if #props == 0 then
+                  X.draw_row({ id = 'FM:np:' .. k.id, depth = 3, h = X.h_par, check = true, nobox = true,
+                               name = 'No physics: set Inertia or Spring in its Inspector', col = T.dim })
+                end
+              end)
+            else
+              local tr = k.params.mrack and perf_track(k.params.mrack)
+              local pt = perf_meter_find(PERF_METER_PTS, k.params.mpt or 'out')[2]
+              local ok = tr ~= nil and (k.params.mpt == 'in' or k.params.mpt == 'out' or k.params.mpt == nil)
+              branch('FM:m:' .. k.id, 2, ('Meter %s  (%s, %s)'):format(k.id, tr and perf_meter_rack_name(tr) or 'no rack', pt), function()
+                for _, it in ipairs(PERF_METER_KEYS) do
+                  local key = 'M:' .. k.id .. ':' .. it[1]
+                  X.draw_row({ id = key, sel = ok and key or nil, depth = 3, h = X.h_par, check = true, nobox = true,
+                               name = it[2] .. (ok and '' or '  (only a meter on Input or Output)'), col = ok and X.TXT or T.dim })
+                end
+              end)
+            end
           end
         end)
       end
     end
-    if not any then X.draw_row({ id = 'FM:none', depth = 1, h = X.h_par, check = true, nobox = true, name = 'No meter on the panel yet.', col = T.dim }) end
+    if not any then X.draw_row({ id = 'FM:none', depth = 1, h = X.h_par, check = true, nobox = true, name = 'Nothing to link on the panel yet.', col = T.dim }) end
   end)
   if X.rowmid[0] then X.guide(X.L + X.aw / 2, y0, X.rowmid[0]) end
 end
 
 -- the row picked in the link window ('M:<meter id>:<reading>'): the value box shows that reading. Returns true when it was one.
 function perf_meter_pick_key(key)
-  local mid, rd = key:match('^M:([^:]+):(.+)$')
-  if not mid then return false end
+  local kind, id, what = key:match('^([MX]):([^:]+):(.+)$')
+  if not kind then return false end
   local c = perf_find(CPICK.for_id)
-  if c and c.type == 'valuebox' then
+  if c then
     local pm = c.params
     pm.tr, pm.fx, pm.idx, pm.pname, pm.row = nil, nil, nil, nil, nil
-    pm.msrc, pm.mkey, pm.editable = mid, rd, false
-    perf_save('Link a control to a meter')
+    pm.msrc, pm.mkey, pm.psrc, pm.pkey = nil, nil, nil, nil
+    if kind == 'M' then pm.msrc, pm.mkey = id, what else pm.psrc, pm.pkey = id, what end
+    if c.type == 'valuebox' then pm.editable = false end
+    perf_save('Link a control')
   end
   CPICK.win = false
   return true
@@ -410,7 +432,8 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
     ig.DrawList_AddRect(dl, x, y, x + w, y + h, grey | 0x30, 4, 0, 1)
   end
   if selected then ig.DrawList_AddRect(dl, x - PERF_SEL_PAD, y - PERF_SEL_PAD, x + w + PERF_SEL_PAD, y + h + PERF_SEL_PAD, sel_col, 6, 0, 2) end
-  local pushed = push_bold(reg_font, PERF_METER_FONT)
+  local FS = PERF_METER_LFS[pm.lfs or 's'] or PERF_METER_LFS.s            -- the size of the labels: the rack's name and the point (1), the reading (2)
+  local pushed = push_bold(reg_font, FS[1])
   local lh = ig.GetTextLineHeight(ctx)
   if not live then
     ig.DrawList_PushClipRect(dl, x + 2, y + 2, x + w - 2, y + h - 2, true)
@@ -497,7 +520,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   -- the labels' frames are outside the meter's own frame, as wide as it: the rack's name above, the point below
   local lhs = lh                                                         -- the small text's line height (the reading, the level numbers)
   do
-    local ps = push_bold(reg_font, PERF_METER_LVL_FONT)
+    local ps = push_bold(reg_font, FS[2])
     lhs = ig.GetTextLineHeight(ctx)
     if ps then ig.PopFont(ctx) end
   end
@@ -510,7 +533,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   end
   local dim = (ink & 0xFFFFFF00) | 0x80                                  -- the reading's discreet color
   local function small(t, cx, ty, maxw)                                  -- a small, discreet text
-    local ps = push_bold(reg_font, PERF_METER_LVL_FONT)
+    local ps = push_bold(reg_font, FS[2])
     t = fit_text(t, maxw)
     ig.DrawList_AddText(dl, math.floor(cx - ig.CalcTextSize(ctx, t) / 2), math.floor(ty), dim, t)
     if ps then ig.PopFont(ctx) end
@@ -545,7 +568,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   if horiz and (show_rack or show_pt or show_rd) then                    -- the rack's name left, the reading in the middle, the point right
     local nm = (pm.caption and pm.caption ~= '') and pm.caption or perf_meter_rack_name(tr)
     local pn = ptname
-    local ps = push_bold(reg_font, PERF_METER_LVL_FONT)
+    local ps = push_bold(reg_font, FS[2])
     local rdw = show_rd and ig.CalcTextSize(ctx, rdname) or 0
     if ps then ig.PopFont(ctx) end
     local side = (w - 12 - rdw - 8) / 2
@@ -879,6 +902,9 @@ function perf_meter_options(c, several)
       ig.PopTextWrapPos(ctx)
     end
   end
+  field_caption('Label size', 70)
+  local kf = perf_meter_combo('mlfs', PERF_METER_LFSL, pm.lfs or 's')
+  if kf then pm.lfs = kf; perf_save('Change a control') end
   for _, o in ipairs({ { 'srack', 'Show the rack\'s name (top)', true }, { 'spoint', 'Show the point (bottom)', true }, { 'srd', 'Show the reading (under the point)', true },
                        { 'sscale', 'Show the scale', true }, { 'slevel', 'Show the level (numbers)', false } }) do
     local cur = pm[o[1]]; if cur == nil then cur = o[3] end

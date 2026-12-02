@@ -211,7 +211,7 @@ function perf_new_params(label, kind)
 end
 
 -- what only some kinds of control keep, as k=v pairs (values: s text, n number, b yes / no)
-PERF_EXTRA = { label = { 'text', 'multi', 'ha', 'va', 'size', 'font' }, frame = { 'title', 'title_bottom', 'title_ha', 'title_box', 'title_in', 'col', 'tcol', 'bg' }, valuebox = { 'editable', 'msrc', 'mkey' }, meter = { 'mrack', 'mpt', 'mrd', 'mfx', 'pfx', 'fxs', 'srack', 'spoint', 'srd', 'sscale', 'slevel', 'ms', 'dr', 'drw' }, xy = { 'pad', 'behav', 'bw', 'bfr', 'bbo', 'bk', 'bd', 'bst', 'cen', 'ret', 'marks', 'grid', 'ycap', 'ycen', 'yret', 'ytr', 'yfx', 'yidx', 'ypname', 'ykind', 'yrow' }, line = { 'end1', 'end2', 'pattern', 'thick', 'col' } }
+PERF_EXTRA = { label = { 'text', 'multi', 'ha', 'va', 'size', 'font' }, frame = { 'title', 'title_bottom', 'title_ha', 'title_box', 'title_in', 'col', 'tcol', 'bg' }, valuebox = { 'editable', 'msrc', 'mkey', 'psrc', 'pkey' }, encoder = { 'psrc', 'pkey' }, slider = { 'psrc', 'pkey' }, meter = { 'mrack', 'mpt', 'mrd', 'mfx', 'pfx', 'fxs', 'srack', 'spoint', 'srd', 'sscale', 'slevel', 'ms', 'dr', 'drw', 'lfs' }, xy = { 'pad', 'fall', 'behav', 'bw', 'bfr', 'bbo', 'bk', 'bd', 'bst', 'cen', 'ret', 'marks', 'grid', 'ycap', 'ycen', 'yret', 'ytr', 'yfx', 'yidx', 'ypname', 'ykind', 'yrow' }, line = { 'end1', 'end2', 'pattern', 'thick', 'col' } }
 function perf_xesc(t) return ((t or ''):gsub('[%%,;=\n\r]', function(ch) return ('%%%02X'):format(ch:byte()) end)) end
 PERF_XY_SLOTS = { 'x', 'y', 'x2', 'y2' }          -- the parameters of an XY pad: x is the pad's own params, the others pm.y, pm.x2, pm.y2
 PERF_XY_SUF = { 'cap', 'cen', 'ret', 'tr', 'fx', 'idx', 'pname', 'kind', 'row' }
@@ -1197,10 +1197,12 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local live = mm and not mm.missing
   local cm = PERF_MM[c.id]                             -- the control's own memo (where it is turned to, the wheel...)
   if not cm then cm = {}; PERF_MM[c.id] = cm end
-  local base = pm.color and (((pm.color << 8) | 0xFF)) or (live and param_row_color(fx_color(tr, pm.fx, track_color(tr)), r)) or 0x808080FF
+  local pr                                             -- linked to a property of an XY pad (FOH-Mate > Controls), not to a parameter
+  if pm.psrc then tr, fxi, r, mm = nil, nil, nil, nil; pr = perf_prop(c); live = pr ~= nil end
+  local base = pm.color and (((pm.color << 8) | 0xFF)) or (pr and 0x6FB4FFFF) or (live and param_row_color(fx_color(tr, pm.fx, track_color(tr)), r)) or 0x808080FF
   -- pointed at: the control lightens its outline like every control does (draw_encoder, draw_slider...), and its FX
   -- glows in its rack above, in the color of the control, as the quick access rows' FX do
-  if live and not design and ig.IsWindowHovered(ctx) and mouse_in(x, y, x + w, y + h) then
+  if live and not pr and not design and ig.IsWindowHovered(ctx) and mouse_in(x, y, x + w, y + h) then
     row_hot_now, row_hot_col_now = pm.fx, base
     hint_hovered('Drag or scroll: change the value' .. ((pm.row and pm.row.def) and '  \194\183  double-click: the default' or ''))
   end
@@ -1213,7 +1215,7 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
   if selected then ig.DrawList_AddRect(dl, x - PERF_SEL_PAD, y - PERF_SEL_PAD, x + w + PERF_SEL_PAD, y + h + PERF_SEL_PAD, sel_col, 8, 0, 2) end
   local lh = ig.GetTextLineHeight(ctx)
   local tiny = c.cw == 1 and c.ch == 1
-  local caption = (pm.caption and pm.caption ~= '') and pm.caption or (live and pm.pname or (pm.tr and 'Parameter missing' or 'No parameter'))
+  local caption = (pm.caption and pm.caption ~= '') and pm.caption or (pr and pr.name) or (live and pm.pname or ((pm.tr or pm.psrc) and 'Parameter missing' or 'No parameter'))
   local show_name = pm.show_name and not tiny
   local show_value = pm.show_value and not tiny and live
   local rows = (show_name and 1 or 0) + (show_value and 1 or 0)
@@ -1242,7 +1244,9 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
     kcx, kcy = sx + sw / 2, sy + sh / 2
   end
   local norm, vtxt, kind = 0, '', nil
-  if live then
+  if pr then
+    norm, vtxt = pr.norm, pr.text
+  elseif live then
     norm = reaper.TrackFX_GetParamNormalized(tr, fxi, pm.idx)
     if norm ~= mm.norm or FRAME - (mm.f_txt or -99) >= 30 then
       local _, txt = reaper.TrackFX_GetFormattedParamValue(tr, fxi, pm.idx)
@@ -1253,7 +1257,12 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
   end
   local on = live or pm.color
   local cl = { body = on and rc.sec_bg or (grey | 0x20), col = on and rc.border or (grey | 0x80), ptr = live and T.dots or T.dim }
-  if live then
+  if pr then
+    local o = { body = cl.body, col = cl.col, ptr = cl.ptr, s = f, def = pr.def, static = design and true or nil }
+    local newv
+    if slider then newv = draw_slider('pc' .. c.id, slider, norm, o) else newv = draw_encoder('pc' .. c.id, kcx, kcy, kr, norm, o) end
+    if newv then pr.apply(newv) end
+  elseif live then
     local newv = draw_param_ctl('pc' .. c.id, tr, fxi, r, kind, kind.kind, cm, norm, kcx, kcy, kr, f, cl, 'perfpanel', design, slider)
     if newv then reaper.TrackFX_SetParamNormalized(tr, fxi, pm.idx, newv) end
   else
@@ -1566,9 +1575,12 @@ function perf_valuebox(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local cm = PERF_MM[c.id]
   if not cm then cm = {}; PERF_MM[c.id] = cm end
   local ms                                                      -- a display of a meter's reading (instead of a parameter)
-  if pm.msrc then
+  if pm.msrc or pm.psrc then
     tr, fxi, r, mm = nil, nil, nil, nil
-    ms = perf_meter_value(c)
+    if pm.psrc then
+      local pr = perf_prop(c)
+      ms = pr and { text = pr.text, name = pr.name, base = 0x6FB4FFFF }
+    else ms = perf_meter_value(c) end
     live = ms ~= nil
     if ms and (cm.mt or 0) + 0.12 < reaper.time_precise() then cm.mt, cm.mtext = reaper.time_precise(), ms.text end   -- (the text moves 8 times a second)
     if ms then ms.text = cm.mtext or ms.text end
@@ -1672,7 +1684,7 @@ function perf_assign(c, t)
   if pm.tr ~= newtr or pm.fx ~= t.guid or pm.idx ~= t.idx then pm.row = nil end   -- (limits and curve of another parameter mean nothing here)
   local changed = pm.tr ~= newtr or pm.fx ~= t.guid or pm.idx ~= t.idx
   pm.tr, pm.fx, pm.idx, pm.pname = newtr, t.guid, t.idx, t.name
-  pm.msrc, pm.mkey = nil, nil                    -- (no longer a display of a meter)
+  pm.msrc, pm.mkey, pm.psrc, pm.pkey = nil, nil, nil, nil     -- (no longer a display of a meter or a property)
   if c.type == 'button' and changed then       -- a new parameter: its range, its unit; the values start at its two ends
     pm.off_val, pm.on_val = 0, 1
     local fxi = fx_guid_map(t.tr)[t.guid]

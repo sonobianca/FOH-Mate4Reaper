@@ -391,7 +391,12 @@ function draw_perf_cinsp()
         if not multi then                                  -- (each control has its own parameter)
         ig.Text(ctx, 'Parameter')
         if pm.tr then txt, tr, fxi = perf_link_text(pm) end
-        if pm.msrc then
+        if pm.psrc then
+          local pad = perf_find(pm.psrc)
+          local info = pm.pkey and perf_prop_info(pm.pkey)
+          ig.TextWrapped(ctx, (pad and pad.type == 'xy' and info) and ('FOH-Mate  >  XY pad %s  >  %s'):format(pad.id, info[2]) or 'The XY pad is gone.')
+          ig.TextDisabled(ctx, c.type == 'valuebox' and 'A display: it only shows the value.' or 'Turning it in Show mode is for now only: the panel keeps the values set in design mode (hold Alt in design mode to change those).')
+        elseif pm.msrc then
           ig.TextWrapped(ctx, perf_meter_link_text(pm) or 'The meter is gone (or it reads a point that is not on a rack).')
           ig.TextDisabled(ctx, 'A display: it only shows the reading.')
         elseif txt then
@@ -403,9 +408,9 @@ function draw_perf_cinsp()
         else
           ig.TextDisabled(ctx, 'No parameter linked yet.')
         end
-        if chain_button('##lnk', pm.tr ~= nil or pm.msrc ~= nil, math.floor(ig.GetFrameHeight(ctx)), (pm.tr or pm.msrc) and 'Unlink' or 'Choose the parameter...') then
-          if pm.tr or pm.msrc then
-            pm.tr, pm.fx, pm.idx, pm.pname, pm.msrc, pm.mkey = nil, nil, nil, nil, nil, nil
+        if chain_button('##lnk', pm.tr ~= nil or pm.msrc ~= nil or pm.psrc ~= nil, math.floor(ig.GetFrameHeight(ctx)), (pm.tr or pm.msrc or pm.psrc) and 'Unlink' or 'Choose the parameter...') then
+          if pm.tr or pm.msrc or pm.psrc then
+            pm.tr, pm.fx, pm.idx, pm.pname, pm.msrc, pm.mkey, pm.psrc, pm.pkey = nil, nil, nil, nil, nil, nil, nil, nil
             perf_save('Unlink a control')
           else perf_open_cpick(c) end
         end

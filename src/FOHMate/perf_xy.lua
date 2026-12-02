@@ -120,7 +120,7 @@ end
 -- when it hits an edge; k, zeta: the spring's stiffness and damping; stretch: how elastic the hold on the pointer is.
 PERF_XY_PHYS_DEFAULT = { bw = 0.2, bfr = 0.35, bbo = 0.4, bk = 0.5, bd = 0.68, bst = 0 }
 function perf_xy_phys(pm)
-  local function v(k) local x = pm[k]; if x == nil then x = PERF_XY_PHYS_DEFAULT[k] end; return clamp(x, 0, 1) end
+  local function v(k) local x = pm.rt and pm.rt[k]; if x == nil then x = pm[k] end; if x == nil then x = PERF_XY_PHYS_DEFAULT[k] end; return clamp(x, 0, 1) end
   return { mass = 0.3 + 3.7 * v('bw'), friction = 0.4 + 8 * v('bfr') ^ 1.5, bounce = (pm.behav == 'inertia') and v('bbo') or 0,
            k = 20 + 580 * v('bk') ^ 2, zeta = 0.05 + 1.2 * v('bd') ^ 3.4, stretch = v('bst') }
 end
@@ -410,7 +410,7 @@ end
 -- (projection on the diagonal) ^ fall-off.
 
 PERF_XY_CORNERS = { { 'x', -1, 1 }, { 'y', 1, 1 }, { 'x2', -1, -1 }, { 'y2', 1, -1 } }
-function perf_xy_fall(pm) return clamp(pm.fall or 1, 0.25, 4) end
+function perf_xy_fall(pm) return clamp((pm.rt and pm.rt.fall) or pm.fall or 1, 0.25, 4) end
 
 -- the color of an axis' rack (nil: nothing linked and no color of its own)
 function perf_xy_base(c, A)
@@ -1070,10 +1070,55 @@ end
 -- An XY pad that is not shown (on another page, outside the grid, the panel closed) goes on moving: a handle with inertia glides
 -- on, one with a spring returns to its rest place, and the parameters follow. Called every frame.
 function perf_tick_hidden()
+  if PERF_PROP_DIRTY and not ig.IsMouseDown(ctx, 0) then PERF_PROP_DIRTY = false; perf_save('Change a control') end   -- (a property turned in design mode: saved when let go)
   for _, c in ipairs(PERF_CTLS) do
     if c.type == 'xy' then
       local st = PERF_MM[c.id .. ':xy']
       if st and st.mov and (st.drawn or 0) < FRAME - 1 then perf_xy(c, nil, 0, 0, 200, 200, 0xFFFFFFFF, 'tick', 0, false) end
     end
   end
+end
+
+-- The XY pad's physics as properties a control can show or turn (FOH-Mate > Controls in the parameter link window): the key in the
+-- pad's settings, its name, where it applies, its range (lo, hi), its default, a tip. In Show mode a turn is only for now (pm.rt,
+-- not saved: the panel comes back with the values set in design mode); in design mode (Alt held) it changes the saved value.
+PERF_PROPS = {
+  { 'bw', 'Weight', { inertia = true, spring = true }, 0, 1, 0.2 },
+  { 'bfr', 'Friction', { inertia = true }, 0, 1, 0.35 },
+  { 'bbo', 'Bounciness', { inertia = true }, 0, 1, 0.4 },
+  { 'bk', 'Stiffness', { spring = true }, 0, 1, 0.5 },
+  { 'bd', 'Damping', { spring = true }, 0, 1, 0.68 },
+  { 'bst', 'Stretchiness', { spring = true }, 0, 1, 0 },
+  { 'fall', 'Fall-off', { corners = true }, 0.25, 4, 1 },
+}
+
+function perf_prop_info(key) for _, p in ipairs(PERF_PROPS) do if p[1] == key then return p end end end
+
+-- the properties of an XY pad that apply to how it is set now
+function perf_props_of(tc)
+  local out = {}
+  local bh = tc.params.behav or 'basic'
+  for _, p in ipairs(PERF_PROPS) do
+    if p[3][bh] or (p[3].corners and tc.params.pad == 'corners') then out[#out + 1] = p end
+  end
+  return out
+end
+
+-- the property a control (encoder, slider, value box) is linked to (pm.psrc: the pad's id, pm.pkey): { norm, def, text, name, apply } or nil
+function perf_prop(c)
+  local pm = c.params
+  local tc = pm.psrc and perf_find(pm.psrc)
+  local info = pm.pkey and perf_prop_info(pm.pkey)
+  if not tc or tc.type ~= 'xy' or not info then return nil end
+  local tp, key, lo, hi = tc.params, info[1], info[4], info[5]
+  local v = tp.rt and tp.rt[key]
+  if v == nil then v = tp[key] end
+  if v == nil then v = info[6] end
+  return { norm = clamp((v - lo) / (hi - lo), 0, 1), def = (info[6] - lo) / (hi - lo), text = ('%.2f'):format(v),
+           name = info[2] .. ' (XY pad ' .. tc.id .. ')',
+           apply = function(n)
+             local nv = lo + clamp(n, 0, 1) * (hi - lo)
+             if S.design then tp[key] = nv; if tp.rt then tp.rt[key] = nil end; PERF_PROP_DIRTY = true
+             else tp.rt = tp.rt or {}; tp.rt[key] = nv end
+           end }
 end
