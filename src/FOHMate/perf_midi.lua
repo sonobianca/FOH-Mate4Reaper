@@ -392,6 +392,7 @@ function perf_midi_show(key)
   local L = PERF_MIDI_LIST
   L.find, L.page, L.typ, L.kind, L.ch, L.show = '', '', '', '', '', 'assigned'
   L.focus = key
+  L.sel, L.anchor = { [key] = true }, key
   S.midi_list = true
   raise_window('perf_midi_list')
 end
@@ -488,7 +489,7 @@ end
 
 ---------------------------------------------------------------- the list of assignments
 
-PERF_MIDI_LIST = { find = '', page = '', typ = '', kind = '', ch = '', show = 'assigned', sort = 'page', desc = false }
+PERF_MIDI_LIST = { find = '', page = '', typ = '', kind = '', ch = '', show = 'assigned', sort = 'page', desc = false, sel = {} }
 PERF_MIDI_TYPE_NAMES = { encoder = 'Encoder', slider = 'Slider', button = 'Button' }
 
 local function list_combo(id, width, cur_label, items, cur_key)
@@ -513,6 +514,7 @@ function draw_perf_midi_list()
   ig.SetNextWindowSizeConstraints(ctx, 800, 300, 100000, 100000)               -- (never so small that the list is cropped)
   local vis, open = begin_window('perf_midi_list', 'MIDI assignments', 860, 460, true)
   if vis then
+    CONFIRM_HOST = 'midilist'                                   -- a question asked here opens here
     local L = PERF_MIDI_LIST
     -- the search box, then the filters: they flow onto the next line when the window is narrow
     local avail = ig.GetContentRegionAvail(ctx)
@@ -617,8 +619,25 @@ function draw_perf_midi_list()
       if L.desc then return kx > ky end
       return kx < ky
     end)
+    local nsel = 0
+    for _ in pairs(L.sel) do nsel = nsel + 1 end
     if S.view == 'rack' then ig.TextColored(ctx, 0xFFB040FF, 'Switch to the Quick access or the Performance view: each one has its own assignments.')
     else ig.TextDisabled(ctx, (S.view == 'perf' and 'Performance view: the controls' or 'Quick access view: the parameter rows') .. ('  -  %d of %d that take a message'):format(#rows, total)) end
+
+    -- the selection: click a row, Cmd / Shift + click for several (Shift: a stretch of rows); Delete removes the assignments of the selection
+    local chosen = {}
+    for _, it in ipairs(rows) do if L.sel[it.key] and it.a then chosen[#chosen + 1] = it end end
+    ig.SameLine(ctx)
+    if #chosen == 0 and ig.BeginDisabled then ig.BeginDisabled(ctx, true) end
+    local ask = ig.SmallButton(ctx, ('Delete selected (%d)##mldel'):format(#chosen))
+    if #chosen == 0 and ig.EndDisabled then ig.EndDisabled(ctx) end
+    if #chosen > 0 and ig.IsWindowFocused(ctx, ig.FocusedFlags_RootAndChildWindows()) and not ig.IsAnyItemActive(ctx)
+       and (ig.IsKeyPressed(ctx, ig.Key_Delete()) or ig.IsKeyPressed(ctx, ig.Key_Backspace())) then ask = true end
+    if ask and #chosen > 0 then
+      local list = chosen
+      request_confirm(('Remove the MIDI assignment of %d selected %s?'):format(#list, #list == 1 and 'item' or 'items'),
+        function() for _, it in ipairs(list) do it.put({ mk = false, mn = false, mc = false, mm = false, mpu = false }) end end, 'Remove')
+    end
 
     local flags = ig.TableFlags_RowBg() | ig.TableFlags_BordersInnerV() | ig.TableFlags_ScrollY() | ig.TableFlags_Resizable()
     if ig.BeginTable(ctx, 'midi_tbl', 9, flags, 0, -1) then
@@ -640,14 +659,35 @@ function draw_perf_midi_list()
       end
       local del
       local focused = false
-      for _, it in ipairs(rows) do
+      for ri, it in ipairs(rows) do
         local a = it.a
         ig.TableNextRow(ctx)
         ig.TableSetColumnIndex(ctx, 0)
         local isfocus = L.focus == it.key
-        if ig.Selectable(ctx, it.name .. (it.typ ~= 'row' and ('  (' .. it.id .. ')') or '') .. '##ml' .. it.key, it.selected or isfocus) then it.go() end       -- a click goes to it
+        local on = L.sel[it.key] == true
+        if on and ig.TableSetBgColor then ig.TableSetBgColor(ctx, ig.TableBgTarget_RowBg0(), 0x3A70C060) end
+        if ig.Selectable(ctx, it.name .. (it.typ ~= 'row' and ('  (' .. it.id .. ')') or '') .. '##ml' .. it.key, on) then
+          if has_mod('shift') and L.anchor then                                 -- a stretch of rows, from the one picked last
+            local a1, b1
+            for i2, r2 in ipairs(rows) do
+              if r2.key == L.anchor then a1 = i2 end
+              if r2.key == it.key then b1 = i2 end
+            end
+            if a1 and b1 then
+              if a1 > b1 then a1, b1 = b1, a1 end
+              if not has_mod('ctrl') then L.sel = {} end
+              for i2 = a1, b1 do L.sel[rows[i2].key] = true end
+            end
+          elseif has_mod('ctrl') then
+            if on then L.sel[it.key] = nil else L.sel[it.key] = true end
+            L.anchor = it.key
+          else
+            L.sel, L.anchor = { [it.key] = true }, it.key
+          end
+        end
+        if ig.IsItemHovered(ctx) and ig.IsMouseDoubleClicked(ctx, 0) then it.go() end             -- double-click: go to it
         if isfocus then ig.SetScrollHereY(ctx, 0.4); focused = true end
-        if ig.IsItemHovered(ctx) and it.typ ~= 'row' then ig.SetTooltip(ctx, 'Click: go to this control (its page, selected)') end
+        if ig.IsItemHovered(ctx) and it.typ ~= 'row' then ig.SetTooltip(ctx, 'Click: select  \194\183  Cmd / Shift + click: several  \194\183  double-click: go to this control (its page)') end
         ig.TableSetColumnIndex(ctx, 1); ig.AlignTextToFramePadding(ctx); ig.Text(ctx, it.pg[2])
         ig.TableSetColumnIndex(ctx, 2); ig.Text(ctx, it.typname)
         ig.TableSetColumnIndex(ctx, 3)
@@ -688,8 +728,11 @@ function draw_perf_midi_list()
       if del then del.put({ mk = false, mn = false, mc = false, mm = false, mpu = false }) end
       ig.EndTable(ctx)
     end
+    draw_confirm('midilist')
+    CONFIRM_HOST = nil
     ig.End(ctx)
   end
+  if confirm and confirm.host == 'midilist' and not (vis and open) then confirm = nil end
   if not open then S.midi_list = false end
 end
 
