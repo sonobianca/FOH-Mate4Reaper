@@ -18,12 +18,18 @@ PERF_METER_RDS = { { 'peak', 'Peak', 'The highest sample: a line holds the peak 
                    { 'rmss', 'RMS slow', 'The averaged level over about 300 ms: closer to what the ear hears.' },
                    { 'crest', 'Crest factor', 'Peak minus RMS, in dB: how much the peaks stand out of the average. Low = squashed.' },
                    { 'corr', 'Correlation', 'Between -1 and +1: +1 the two channels are the same (mono), 0 unrelated (wide), toward -1 they cancel (phase problem). Measured only while a meter asks for it.' },
-                   { 'bal', 'Balance', 'Left against right (slow RMS), in dB: the bar goes toward the louder side.' } }
+                   { 'bal', 'Balance', 'Left against right (slow RMS), in dB: the bar goes toward the louder side.' },
+                   { 'lufsm', 'LUFS momentary', 'The loudness of the last 400 ms (K-weighted, ITU-R BS.1770), both channels together. Measured only while a meter asks for it.' },
+                   { 'lufss', 'LUFS short-term', 'The loudness of the last 3 seconds. Measured only while a meter asks for it.' },
+                   { 'lufsi', 'LUFS integrated', 'The loudness since the last reset (a click on a meter), gated as the standard says: blocks under -70 LUFS and under the average minus 10 LU are left out. Measured only while a meter asks for it.' } }
+PERF_METER_LUFS_TICKS = { 0, -14, -23, -40, -60 }                      -- the scale of a loudness meter: -60 .. 0
+PERF_METER_DRWS = { { '3', '3 seconds' }, { '10', '10 seconds' }, { '30', '30 seconds' }, { '0', 'Since the last reset' } }
 -- how each reading is drawn: db bars (left / right), a single bar from 0 up (crest), a bar around the middle (corr), a
 -- sideways bar (bal); and the extra measurement it asks the JSFX for (1 true peak, 2 correlation sums)
-PERF_METER_SHAPE = { peak = 'db', tp = 'db', rmsf = 'db', rmss = 'db', crest = 'up', corr = 'mid', bal = 'side' }
+PERF_METER_SHAPE = { peak = 'db', tp = 'db', rmsf = 'db', rmss = 'db', crest = 'up', corr = 'mid', bal = 'side', lufsm = 'db', lufss = 'db', lufsi = 'db' }
 -- the extra measurement a reading asks the JSFX for (bits: 1 true peak, 2 L x R sums, 4 mid / side peak, 8 mid / side true peak)
 function perf_meter_bit(rd, ms)
+  if rd:sub(1, 4) == 'lufs' then return 16 end
   if ms then return (rd == 'peak' and 4) or (rd == 'tp' and 8) or ((rd == 'rmsf' or rd == 'rmss') and 2) or nil end
   return (rd == 'tp' and 1) or (rd == 'corr' and 2) or nil
 end
@@ -201,6 +207,50 @@ function perf_meter_fx(c, tr, slot)
   end
   return k
 end
+-- The dynamic range along a meter: the highest peak (top) and the lowest level (bottom: the fast RMS, above -70 so silence does not
+-- count) of each channel over a window, kept in buckets of 0.1 s. win: seconds, 0 = since the last reset.
+PERF_METER_DR = {}
+function perf_meter_dr(c, m, sfx, win)
+  local d = PERF_METER_DR[c.id]
+  if not d then d = { buf = {}, b0 = 1, tb = 0, top = {}, bot = {}, sp = { -150, -150 }, sr = { 1e9, 1e9 } }; PERF_METER_DR[c.id] = d end
+  if d.f == FRAME then return d end
+  d.f = FRAME
+  local now = reaper.time_precise()
+  local lv, rf = m['lv' .. sfx], m['rf' .. sfx]
+  local cur = d.cur
+  if not cur then cur = { pk = { -150, -150 }, rm = { 1e9, 1e9 } }; d.cur = cur end
+  for i = 1, 2 do
+    if lv[i] > cur.pk[i] then cur.pk[i] = lv[i] end
+    if rf[i] > -70 and rf[i] < cur.rm[i] then cur.rm[i] = rf[i] end
+  end
+  if now - d.tb >= 0.1 then
+    d.tb = now
+    d.buf[#d.buf + 1] = { now, cur.pk[1], cur.pk[2], cur.rm[1], cur.rm[2] }
+    for i = 1, 2 do
+      d.sp[i] = math.max(d.sp[i], cur.pk[i])
+      d.sr[i] = math.min(d.sr[i], cur.rm[i])
+    end
+    d.cur = nil
+    local buf = d.buf
+    while buf[d.b0] and now - buf[d.b0][1] > 30 do d.b0 = d.b0 + 1 end
+    if d.b0 > 400 then local nb = {}; for i = d.b0, #buf do nb[#nb + 1] = buf[i] end; d.buf, d.b0 = nb, 1; buf = nb end
+    local top, bot = { -150, -150 }, { 1e9, 1e9 }
+    if win == 0 then top, bot = { d.sp[1], d.sp[2] }, { d.sr[1], d.sr[2] }
+    else
+      for i = #buf, d.b0, -1 do
+        local e = buf[i]
+        if now - e[1] > win then break end
+        top[1], top[2] = math.max(top[1], e[2]), math.max(top[2], e[3])
+        bot[1], bot[2] = math.min(bot[1], e[4]), math.min(bot[2], e[5])
+      end
+    end
+    for i = 1, 2 do
+      if top[i] > -149 and bot[i] < 1e8 then d.top[i], d.bot[i] = top[i], math.min(bot[i], top[i]) else d.top[i], d.bot[i] = nil, nil end
+    end
+  end
+  return d
+end
+
 function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local pm = c.params
   local tr = pm.mrack and perf_track(pm.mrack)
@@ -246,7 +296,8 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local fx = pt == 'fx' and perf_meter_fx(c, tr, slot)                   -- the FX meter: before / after one FX
   local fxs = pm.fxs or 'after'
   if pt == 'fx' and fxs == 'change' then shape = 'side' end
-  local ms = pm.ms == true and shape == 'db' and pt ~= 'sc' and pt ~= 'fx'                            -- Mid / Side instead of Left / Right
+  local lufs = rd:sub(1, 4) == 'lufs' and pt ~= 'sc' and pt ~= 'fx'                  -- a loudness meter
+  local ms = pm.ms == true and shape == 'db' and pt ~= 'sc' and pt ~= 'fx' and not lufs                            -- Mid / Side instead of Left / Right
   local bit = perf_meter_bit(rd, ms)
   if bit and not S.no_meters then meter_want(m, st, bit) end
   local mono = (pt == 'in' and io_in or io_out) == W_MONO and not ms
@@ -262,6 +313,10 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
     elseif rd == 'tp' then lv, hold, clip = m['mst' .. sfx], m['msth' .. sfx], m['mstc' .. sfx]
     elseif rd == 'rmsf' then lv, hold, clip = midside(cf), off, nohold
     else lv, hold, clip = midside(cs), off, nohold end
+  elseif lufs then
+    local lk = m['lk' .. sfx]
+    local v = rd == 'lufsm' and lk.mom or (rd == 'lufss' and lk.short or lk.int)
+    lv, hold, clip, mono = { v, v }, off, nohold, true
   elseif rd == 'peak' then lv, hold, clip = m['lv' .. sfx], m['hold' .. sfx], m['clip' .. sfx]
   elseif rd == 'tp' then lv, hold, clip = m['tp' .. sfx], m['tphold' .. sfx], m['tpclip' .. sfx]
   elseif rd == 'rmsf' then lv, hold, clip = rf, off, nohold
@@ -367,17 +422,22 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
     if show_rd then small(rdname, x + w / 2, top - 1 + (lh - lhs) / 2, w - 12) end
     top = top + lh + 2
   end
-  local lvl_y
+  -- the dynamic range: a thin bar beside each meter bar (not on the Sidechain or FX meter points)
+  local dr_on = pm.dr == true and (pt == 'in' or pt == 'out') and shape == 'db' and not S.no_meters
+  local dr = dr_on and perf_meter_dr(c, m, sfx, tonumber(pm.drw or '3') or 3)
+  local DW, DG = 5, 2                                                    -- a bar's width, its gap to the meter
+  local lvl_y, dr_y
+  if show_lvl and dr_on then bot = bot - lhs; dr_y = bot; bot = bot - 1 end
   if show_lvl then bot = bot - lhs; lvl_y = bot; bot = bot - 1 end
   -- the bars as one group in the middle, with a comfortable margin to the edges: a stereo meter's two bars are apart by
   -- half a bar's width at least. The scale is marks only: a short line across each bar's edges (the 0 over the bar)
   local MG, EXT = 8, 3                                                   -- the margin to the control's edge, the marks' reach
   local bw, gx, x2
   if mono or shape ~= 'db' then
-    bw = math.min(w - 2 * (MG + EXT), METER_W * 1.6)
+    bw = math.min(w - 2 * (MG + EXT) - (dr_on and 2 * (DW + DG) or 0), METER_W * 1.6)
     gx = x + (w - bw) / 2
   else
-    bw = math.min((w - 2 * MG) / 2.5, METER_W * 0.8)
+    bw = math.min((w - 2 * MG - (dr_on and 2 * (DW + DG) or 0)) / 2.5, METER_W * 0.8)
     gx = x + (w - 2.5 * bw) / 2
     x2 = gx + 1.5 * bw
   end
@@ -410,16 +470,36 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
         end
       end
     end
-    local function dbf(v) return (v >= METER_MIN and v <= METER_MAX) and meter_frac(v) or nil end
+    local rlo, rhi, ticks = METER_MIN, METER_MAX, PERF_METER_TICKS
+    if lufs then rlo, rhi, ticks = -60, 0, PERF_METER_LUFS_TICKS end
+    local function dbf(v) return (v >= rlo and v <= rhi) and (v - rlo) / (rhi - rlo) or nil end
+    local function lufs_bar(bx, v)
+      ig.DrawList_AddRectFilled(dl, bx, by1, bx + bw, by2, T.meter_bg, 2)
+      local f = clamp((v - rlo) / (rhi - rlo), 0, 1)
+      if v > -100 and f > 0 then ig.DrawList_AddRectFilled(dl, bx, by2 - f * (by2 - by1), bx + bw, by2, 0x40C0B0FF, 2) end
+    end
     if shape == 'db' then
-      if show_scale then marks(PERF_METER_TICKS, dbf, false, 0) end
-      if mono then
+      if show_scale then marks(ticks, dbf, false, 0) end
+      if lufs then lufs_bar(gx, lv[1])
+      elseif mono then
         draw_bar(dl, gx, by1, by2, bw, math.max(lv[1], lv[2]), math.max(hold[1], hold[2]), clip[1] or clip[2])
       else
         draw_bar(dl, gx, by1, by2, bw, lv[1], hold[1], clip[1])
         draw_bar(dl, x2, by1, by2, bw, lv[2], hold[2], clip[2])
       end
-      if show_scale then marks(PERF_METER_TICKS, dbf, true, 0) end
+      if show_scale then marks(ticks, dbf, true, 0) end
+      if dr then                                                         -- the range bars: the left one touches the meter's left side, the right one its right side
+        local rx = (mono and gx or x2) + bw + DG
+        for i, bx in ipairs({ gx - DG - DW, rx }) do
+          local t, b = dr.top[i], dr.bot[i]
+          if t then
+            local function fr(v) return clamp((v - rlo) / (rhi - rlo), 0, 1) end
+            local ya, yb = by2 - fr(t) * (by2 - by1), by2 - fr(b) * (by2 - by1)
+            ig.DrawList_AddRectFilled(dl, bx, by1, bx + DW, by2, T.meter_bg, 2)
+            ig.DrawList_AddRectFilled(dl, bx, ya, bx + DW, math.max(yb, ya + 2), 0xC8A040FF, 2)
+          end
+        end
+      end
     elseif shape == 'up' then                                            -- crest (0 .. 30)
       local lo, hi = 0, 30
       local ticks = { 0, 6, 12, 18, 24, 30 }
@@ -452,6 +532,12 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
     if now - cm.t >= 0.25 or cm.two ~= two then
       local function num(db) return db <= -100 and '-inf' or ('%.1f'):format(db) end
       cm.t, cm.two = now, two
+      cm.dr = nil
+      if dr and dr.top[1] then
+        local sp = 0
+        for i = 1, 2 do if dr.top[i] then sp = math.max(sp, dr.top[i] - dr.bot[i]) end end
+        cm.dr = ('DR %.1f'):format(sp)
+      end
       if shape == 'db' then cm.a, cm.b = num(two and lv[1] or math.max(lv[1], lv[2])), num(lv[2])
       elseif shape == 'up' then cm.a = ('%.1f'):format(val)
       elseif shape == 'mid' then cm.a = ('%.2f'):format(val)
@@ -462,6 +548,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
       label(cm.a, gx + bw / 2, lvl_y, 2 * bw)
       label(cm.b, x2 + bw / 2, lvl_y, 2 * bw)
     else label(cm.a, x + w / 2, lvl_y, w - 2 * MG) end
+    if dr_y and cm.dr then label(cm.dr, x + w / 2, dr_y, w - 2 * MG) end
     if ps then ig.PopFont(ctx) end
   end
   ig.DrawList_PopClipRect(dl)
@@ -472,6 +559,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
     if ig.IsItemClicked(ctx, 0) then
       reset_markers()
       for _, k in pairs(PERF_METER_SCS) do k.hold, k.clip = { -150, -150 }, { false, false } end
+      for _, d in pairs(PERF_METER_DR) do d.buf, d.b0, d.cur, d.sp, d.sr = {}, 1, nil, { -150, -150 }, { 1e9, 1e9 }; d.top, d.bot = {}, {} end
       for _, k in pairs(FXTAP_ST) do for _, sd in ipairs({ 'a', 'b' }) do k[sd].hold, k[sd].clip = { -150, -150 }, { false, false } end end
     end
     if ig.IsItemHovered(ctx) then
@@ -600,10 +688,20 @@ function perf_meter_options(c, several)
     perf_save('Change a control')
   end
   end
-  if pm.mpt ~= 'sc' and pm.mpt ~= 'fx' and PERF_METER_SHAPE[pm.mrd or 'peak'] == 'db' then              -- Mid / Side instead of Left / Right, for any of these readings
+  if pm.mpt ~= 'sc' and pm.mpt ~= 'fx' and PERF_METER_SHAPE[pm.mrd or 'peak'] == 'db' and (pm.mrd or ''):sub(1, 4) ~= 'lufs' then              -- Mid / Side instead of Left / Right, for any of these readings
     local rv, v = ig.Checkbox(ctx, 'Mid / Side instead of Left / Right', pm.ms == true)
     if rv then pm.ms = v; perf_save('Change a control') end
     if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'The bars show the sum of the channels (Mid) and their difference (Side). Measured only while a meter asks for it.') end
+  end
+  if pm.mpt ~= 'sc' and pm.mpt ~= 'fx' and PERF_METER_SHAPE[pm.mrd or 'peak'] == 'db' then   -- the dynamic range beside the bars
+    local rv, v = ig.Checkbox(ctx, 'Show the dynamic range (a bar beside each meter bar)', pm.dr == true)
+    if rv then pm.dr = v; perf_save('Change a control') end
+    if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'The top follows the highest peak, the bottom the lowest level (fast RMS above -70 dB), over the window below. The number under the meter (with the Level numbers) is the span in dB.') end
+    if pm.dr == true then
+      field_caption('Range over', 70)
+      local k = perf_meter_combo('mdrw', PERF_METER_DRWS, pm.drw or '3')
+      if k then pm.drw = k; perf_save('Change a control') end
+    end
   end
   local bit = pm.mpt ~= 'sc' and pm.mpt ~= 'fx' and perf_meter_bit(pm.mrd or 'peak', pm.ms == true and PERF_METER_SHAPE[pm.mrd or 'peak'] == 'db')
   if bit and pm.mrack then                                       -- an extra measurement: how many meters ask for it

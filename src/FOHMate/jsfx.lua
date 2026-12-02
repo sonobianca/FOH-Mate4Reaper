@@ -14,8 +14,8 @@ desc:FOHMate Meter
 // their blocks come after the racks' ones, 8 stages of 16 words per rack).
 // Publishes peak and RMS data to the panel through gmem. A rack's block is 32 words: 16 per stage.
 //   +0 +1 peak L R, +2 blocks, +3 +4 sum of squares L R, +5 samples          (always)
-//   +6 request mask (1 true peak, 2 L x R sum, 4 mid / side peak, 8 mid / side true peak), +7 heartbeat   (written by the panel)
-//   +8 +9 true peak L R, +10 sum of L x R, +11 +12 peak mid side, +13 +14 true peak mid side            (only when asked)
+//   +6 request mask (1 true peak, 2 L x R sum, 4 mid / side peak, 8 mid / side true peak, 16 loudness), +7 heartbeat   (written by the panel)
+//   +8 +9 true peak L R, +10 sum of L x R, +11 +12 peak mid side, +13 +14 true peak mid side, +15 sum of the K-weighted squares L + R (only when asked)
 // The extra measurements run only for half a second after the panel's last heartbeat: no meter asks, no extra CPU.
 options:gmem=FOHMateMeters
 
@@ -43,6 +43,24 @@ slr = 0;
 l0 = l1 = l2 = l3 = 0;
 r0 = r1 = r2 = r3 = 0;
 mp = sp = mtp = stp = 0;
+sk = 0;
+zl1 = zl2 = zl3 = zl4 = zr1 = zr2 = zr3 = zr4 = 0;
+// K-weighting of the loudness (ITU-R BS.1770): a high shelf, then a high pass, worked out for the sample rate
+kk = tan($pi * 1681.974450955533 / srate);
+kq = 0.7071752369554196;
+kvh = 10 ^ (3.999843853973347 / 20);
+kvb = kvh ^ 0.4996667741545416;
+ka = 1 + kk / kq + kk * kk;
+s1b0 = (kvh + kvb * kk / kq + kk * kk) / ka;
+s1b1 = 2 * (kk * kk - kvh) / ka;
+s1b2 = (kvh - kvb * kk / kq + kk * kk) / ka;
+s1a1 = 2 * (kk * kk - 1) / ka;
+s1a2 = (1 - kk / kq + kk * kk) / ka;
+kk = tan($pi * 38.13547087602444 / srate);
+kq = 0.5003270373238773;
+ka = 1 + kk / kq + kk * kk;
+s2a1 = 2 * (kk * kk - 1) / ka;
+s2a2 = (1 - kk / kq + kk * kk) / ka;
 m0 = m1 = m2 = m3 = 0;
 s0 = s1 = s2 = s3 = 0;
 
@@ -63,6 +81,7 @@ act_tp = (mask & 1) != 0;
 act_lr = (mask & 2) != 0;
 act_ms = (mask & 4) != 0;
 act_mt = (mask & 8) != 0;
+act_lu = (mask & 16) != 0;
 gmem[base + 0] = max(gmem[base + 0], bpl);
 gmem[base + 1] = max(gmem[base + 1], bpr);
 gmem[base + 2] += 1;
@@ -73,6 +92,7 @@ act_tp ? ( gmem[base + 8] = max(gmem[base + 8], tpl); gmem[base + 9] = max(gmem[
 act_lr ? gmem[base + 10] += slr;
 act_ms ? ( gmem[base + 11] = max(gmem[base + 11], mp); gmem[base + 12] = max(gmem[base + 12], sp); );
 act_mt ? ( gmem[base + 13] = max(gmem[base + 13], mtp); gmem[base + 14] = max(gmem[base + 14], stp); );
+act_lu ? gmem[base + 15] += sk;
 bpl = 0;
 bpr = 0;
 ssl = 0;
@@ -85,6 +105,7 @@ mp = 0;
 sp = 0;
 mtp = 0;
 stp = 0;
+sk = 0;
 
 @sample
 a = abs(spl0);
@@ -100,6 +121,14 @@ act_tp ? (
   r0 = r1; r1 = r2; r2 = r3; r3 = spl1;
   tpl = max(tpl, tpk(l0, l1, l2, l3));
   tpr = max(tpr, tpk(r0, r1, r2, r3));
+);
+act_lu ? (
+  kx = spl0; ky = s1b0 * kx + zl1; zl1 = s1b1 * kx - s1a1 * ky + zl2; zl2 = s1b2 * kx - s1a2 * ky;
+  kv = ky + zl3; zl3 = -2 * ky - s2a1 * kv + zl4; zl4 = ky - s2a2 * kv;
+  sk += kv * kv;
+  kx = spl1; ky = s1b0 * kx + zr1; zr1 = s1b1 * kx - s1a1 * ky + zr2; zr2 = s1b2 * kx - s1a2 * ky;
+  kv = ky + zr3; zr3 = -2 * ky - s2a1 * kv + zr4; zr4 = ky - s2a2 * kv;
+  sk += kv * kv;
 );
 (act_ms || act_mt) ? (
   mid = (spl0 + spl1) * 0.5;

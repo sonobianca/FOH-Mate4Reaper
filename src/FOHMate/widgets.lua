@@ -177,6 +177,52 @@ end
 
 ---------------------------------------------------------------- meters
 
+-- The loudness (LUFS, ITU-R BS.1770) of a stage: the meter JSFX sends the sums of the K-weighted squares, only while a meter asks.
+-- momentary: the last 400 ms, short-term: the last 3 s, integrated: the average of every 400 ms block since the last reset that
+-- is above -70 LUFS and above the average of those minus 10 LU (blocks every 0.1 s, kept in a histogram of 0.1 LU steps).
+function new_lufs() return { h = {}, h0 = 1, bins = {}, mom = -150, short = -150, int = -150, tb = 0, ti = 0 } end
+
+function lufs_db(s, n) return (n > 0 and s > 1e-15) and (-0.691 + 10.0 * math.log(s / n, 10)) or -150 end
+
+function lufs_feed(lk, now, s, n, asked)
+  if not asked then lk.on, lk.h, lk.h0 = nil, {}, 1; lk.mom, lk.short = -150, -150; return end
+  lk.on = lk.on or now
+  if now - lk.on < 0.6 then return end                      -- (the JSFX has just been asked: its first numbers are not whole)
+  local h = lk.h
+  h[#h + 1] = { now, s, n }
+  while h[lk.h0] and now - h[lk.h0][1] > 3 do lk.h0 = lk.h0 + 1 end
+  if lk.h0 > 300 then local nh = {}; for i = lk.h0, #h do nh[#nh + 1] = h[i] end; lk.h, lk.h0 = nh, 1; h = nh end
+  local sm, nm, ss, ns = 0, 0, 0, 0
+  for i = #h, lk.h0, -1 do
+    local e = h[i]
+    ss, ns = ss + e[2], ns + e[3]
+    if now - e[1] <= 0.4 then sm, nm = sm + e[2], nm + e[3] end
+  end
+  lk.mom, lk.short = lufs_db(sm, nm), lufs_db(ss, ns)
+  if now - lk.tb >= 0.1 then                                -- a block for the integrated loudness
+    lk.tb = now
+    if lk.mom > -70 and lk.mom < 10 then
+      local i = math.floor((lk.mom + 70) * 10)
+      lk.bins[i] = (lk.bins[i] or 0) + 1
+    end
+  end
+  if now - lk.ti >= 0.25 then                               -- and the integrated value, four times a second
+    lk.ti = now
+    local cnt, e = 0, 0
+    for i, c in pairs(lk.bins) do cnt, e = cnt + c, e + c * 10.0 ^ ((-70 + (i + 0.5) / 10 + 0.691) / 10) end
+    if cnt == 0 then lk.int = -150
+    else
+      local gate = -0.691 + 10.0 * math.log(e / cnt, 10) - 10
+      local cnt2, e2 = 0, 0
+      for i, c in pairs(lk.bins) do
+        local l = -70 + (i + 0.5) / 10
+        if l >= gate then cnt2, e2 = cnt2 + c, e2 + c * 10.0 ^ ((l + 0.691) / 10) end
+      end
+      lk.int = cnt2 > 0 and (-0.691 + 10.0 * math.log(e2 / cnt2, 10)) or -150
+    end
+  end
+end
+
 function new_meter_state()
   return {
     lv_in    = { -150, -150 }, lv_out   = { -150, -150 },
@@ -190,13 +236,14 @@ function new_meter_state()
     mst_in = { -150, -150 }, mst_out = { -150, -150 }, msth_in = { -150, -150 }, msth_out = { -150, -150 },
     mstc_in = { false, false }, mstc_out = { false, false }, want = {}, asked = {}, hb = 0,
     rf_in = { -150, -150 }, rs_in = { -150, -150 }, rf_out = { -150, -150 }, rs_out = { -150, -150 },
-    cnt = -1, stale = 0,
+    cnt = -1, stale = 0, lk_in = new_lufs(), lk_out = new_lufs(),
   }
 end
 
 -- one click on any meter resets every peak hold line and clip marker
 function reset_markers()
   for _, m in pairs(meters) do
+    m.lk_in, m.lk_out = new_lufs(), new_lufs()                              -- (the integrated loudness starts again)
     m.hold_in  = { -150, -150 }; m.hold_out = { -150, -150 }
     m.clip_in  = { false, false }; m.clip_out = { false, false }
     m.tphold_in, m.tphold_out = { -150, -150 }, { -150, -150 }
@@ -221,8 +268,8 @@ function read_stage(base)
   local sr  = reaper.gmem_read(base + 4)
   local n   = reaper.gmem_read(base + 5)
   local x = {}
-  for i = 8, 14 do x[i - 7] = reaper.gmem_read(base + i) end
-  for _, o in ipairs({ 0, 1, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14 }) do reaper.gmem_write(base + o, 0) end
+  for i = 8, 15 do x[i - 7] = reaper.gmem_read(base + i) end
+  for _, o in ipairs({ 0, 1, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15 }) do reaper.gmem_write(base + o, 0) end
   return pl, pr, cnt, sl, sr, n, x
 end
 
@@ -247,7 +294,7 @@ function corr_smooth(cs, sl, sr, slr, n, dt, tau)
   for i = 1, 3 do cs[i] = cs[i] + al * (v[i] - cs[i]) end
 end
 
--- A meter asks for an extra measurement (bit 1: true peak, 2: correlation and mid / side RMS, 4: mid / side peak, 8: mid / side true peak) of a stage (0 input,
+-- A meter asks for an extra measurement (bit 1: true peak, 2: correlation and mid / side RMS, 4: mid / side peak, 8: mid / side true peak, 16: loudness) of a stage (0 input,
 -- 1 output). The asking is counted per frame; the next frame it is published to the meter JSFX, which measures only while
 -- somebody asks. meter_asked: how many meters ask for it.
 function meter_want(m, st, bit)
@@ -261,7 +308,7 @@ function meter_publish(m, slot)
   for st = 0, 1 do
     local k = st == 0 and 'i' or 'o'
     local mask = 0
-    for _, bit in ipairs({ 1, 2, 4, 8 }) do if (m.asked[k .. bit] or 0) > 0 then mask = mask + bit end end
+    for _, bit in ipairs({ 1, 2, 4, 8, 16 }) do if (m.asked[k .. bit] or 0) > 0 then mask = mask + bit end end
     if mask ~= 0 then
       local base = slot * STRIDE + st * STAGE_OFF
       m.hb = ((m.hb or 0) + 1) % 100000
@@ -287,7 +334,7 @@ function meter_update(tr, slot, in_fx, out_fx)
   local pl, pr = 0, 0
   local sl_i, sr_i, n_i = 0, 0, 0
   local sl_o, sr_o, n_o = 0, 0, 0
-  local x_i, x_o = { 0, 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0, 0 }
+  local x_i, x_o = { 0, 0, 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0, 0, 0 }
   if in_fx then
     local cnt
     pl, pr, cnt, sl_i, sr_i, n_i, x_i = read_stage(slot * STRIDE)
@@ -325,6 +372,8 @@ function meter_update(tr, slot, in_fx, out_fx)
   lvl('tp', 'tphold', 'tpclip', '_in', x_i[1], x_i[2]);   lvl('tp', 'tphold', 'tpclip', '_out', x_o[1], x_o[2])
   lvl('msp', 'msph', 'mspc', '_in', x_i[4], x_i[5]);      lvl('msp', 'msph', 'mspc', '_out', x_o[4], x_o[5])
   lvl('mst', 'msth', 'mstc', '_in', x_i[6], x_i[7]);      lvl('mst', 'msth', 'mstc', '_out', x_o[6], x_o[7])
+  lufs_feed(m.lk_in, now, x_i[8] or 0, n_i, (m.asked['i16'] or 0) > 0)
+  lufs_feed(m.lk_out, now, x_o[8] or 0, n_o, (m.asked['o16'] or 0) > 0)
   m.res = { sl_i, sr_i, n_i, sl_o, sr_o, n_o }
   return m, sl_i, sr_i, n_i, sl_o, sr_o, n_o
 end
