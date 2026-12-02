@@ -10,7 +10,7 @@
 -- enabled in REAPER's preferences (MIDI_GetRecentInputEvent), read once a frame. In MIDI learn mode (the DIN button) the selected
 -- controls listen: the first message gets assigned to all of them.
 
-PERF_MIDI = { seq = nil, in_t = -10, out_t = -10, listen = false, rt = {}, selkey = '', rows = {}, fbs = {}, xy = {}, flash = {}, xyb = {} }
+PERF_MIDI = { seq = nil, in_t = -10, out_t = -10, listen = false, rt = {}, selkey = '', rows = {}, fbs = {}, xy = {}, flash = {}, xyb = {}, xyh = {} }
 -- feedback to the controller (LED rings, motorised faders): on or off, and which MIDI output (an index of REAPER's MIDI outputs)
 PERF_MIDI.fb = reaper.GetExtState(EXT_SECTION, 'midi_fb') == '1'
 PERF_MIDI.out = tonumber(reaper.GetExtState(EXT_SECTION, 'midi_out'))
@@ -156,11 +156,25 @@ local function target(c)
     end
     if not fn then return nil end
     local ax = c.axis
-    return function() local ux, uy = fn.derived(); return ax == 'x' and ux or uy end,
+    -- the handle's place is remembered here: the other axis keeps the place the controller gave it (the parameters can not always
+    -- give it back exactly), until the handle is moved from somewhere else
+    local function curfn() return PERF_MM[pad.id .. ':xyfn'] end
+    local function mem()
+      local dx, dy = curfn().derived()
+      local m = PERF_MIDI.xyh[pad.id]
+      if not m or math.abs(dx - m.dx) > 0.02 or math.abs(dy - m.dy) > 0.02 then
+        m = { ux = dx, uy = dy, dx = dx, dy = dy }
+        PERF_MIDI.xyh[pad.id] = m
+      end
+      return m
+    end
+    return function() local m = mem(); return ax == 'x' and m.ux or m.uy end,
            function(n)
-             local ux, uy = fn.derived()
-             if ax == 'x' then ux = clamp(n, 0, 1) else uy = clamp(n, 0, 1) end
-             fn.apply(ux, uy)
+             local m = mem()
+             if ax == 'x' then m.ux = clamp(n, 0, 1) else m.uy = clamp(n, 0, 1) end
+             curfn().apply(m.ux, m.uy)
+             perf_xy(pad, nil, 0, 0, 200, 200, 0xFFFFFFFF, 'tick', 0, false)          -- (read the pad again: where the parameters really are now)
+             m.dx, m.dy = curfn().derived()
            end
   end
   if pm.psrc then
