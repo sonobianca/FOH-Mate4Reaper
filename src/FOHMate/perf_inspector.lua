@@ -51,6 +51,21 @@ function perf_open_cpick(c)
     CPICK.sel, CPICK.anchor = { [key] = true }, key
     CPICK.reveal = { guid = pm.fx, idx = pm.idx }
   end
+  -- linked to a macro, a property of an XY pad or a meter reading: its branch opens and its row is selected and scrolled to
+  local key
+  if pm.macro then
+    CPICK.open['MAC'] = true
+    key = 'MC:' .. pm.macro
+  elseif pm.psrc or pm.msrc then
+    local src = perf_find(pm.psrc or pm.msrc)
+    if src then
+      CPICK.open['FM'], CPICK.open['FM:ctl'] = true, true
+      CPICK.open['FM:pg:' .. src.page] = true
+      CPICK.open[(pm.psrc and 'FM:x:' or 'FM:m:') .. src.id] = true
+      key = (pm.psrc and ('X:%s:%s'):format(src.id, pm.pkey)) or ('M:%s:%s'):format(src.id, pm.mkey)
+    end
+  end
+  if key then CPICK.sel, CPICK.anchor, CPICK.scroll_key = { [key] = true }, key, key end
   raise_window('perf_cpick')
 end
 
