@@ -47,6 +47,7 @@ function draw_perf_cpick()
   if vis then
     local c = perf_find(CPICK.for_id)
     ig.TextDisabled(ctx, c and ('For the control %s. Pick one parameter, in any rack.'):format(c.id) or 'That control is gone.')
+    if c then perf_meter_pick_tree(c) end                     -- (a display value box can also show a meter's reading)
     if c then draw_tree(CPICK, param_pick_data(CPICK), PERF_TREE_ONE) end
     ig.End(ctx)
   end
@@ -389,7 +390,10 @@ function draw_perf_cinsp()
         if not multi then                                  -- (each control has its own parameter)
         ig.Text(ctx, 'Parameter')
         if pm.tr then txt, tr, fxi = perf_link_text(pm) end
-        if txt then
+        if pm.msrc then
+          ig.TextWrapped(ctx, perf_meter_link_text(pm) or 'The meter is gone (or it reads a point that is not on a rack).')
+          ig.TextDisabled(ctx, 'A display: it only shows the reading.')
+        elseif txt then
           ig.TextWrapped(ctx, txt)
           local _, v = reaper.TrackFX_GetFormattedParamValue(tr, fxi, pm.idx)
           ig.TextDisabled(ctx, ('Value now: %s'):format(v or ''))
@@ -398,9 +402,9 @@ function draw_perf_cinsp()
         else
           ig.TextDisabled(ctx, 'No parameter linked yet.')
         end
-        if chain_button('##lnk', pm.tr ~= nil, math.floor(ig.GetFrameHeight(ctx)), pm.tr and 'Unlink the parameter' or 'Choose the parameter...') then
-          if pm.tr then
-            pm.tr, pm.fx, pm.idx, pm.pname = nil, nil, nil, nil
+        if chain_button('##lnk', pm.tr ~= nil or pm.msrc ~= nil, math.floor(ig.GetFrameHeight(ctx)), (pm.tr or pm.msrc) and 'Unlink' or 'Choose the parameter...') then
+          if pm.tr or pm.msrc then
+            pm.tr, pm.fx, pm.idx, pm.pname, pm.msrc, pm.mkey = nil, nil, nil, nil, nil, nil
             perf_save('Unlink a control')
           else perf_open_cpick(c) end
         end

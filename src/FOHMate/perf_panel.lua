@@ -211,7 +211,7 @@ function perf_new_params(label, kind)
 end
 
 -- what only some kinds of control keep, as k=v pairs (values: s text, n number, b yes / no)
-PERF_EXTRA = { label = { 'text', 'multi', 'ha', 'va', 'size', 'font' }, frame = { 'title', 'title_bottom', 'title_ha', 'title_box', 'title_in', 'col', 'tcol', 'bg' }, valuebox = { 'editable' }, meter = { 'mrack', 'mpt', 'mrd', 'mfx', 'pfx', 'fxs', 'srack', 'spoint', 'srd', 'sscale', 'slevel', 'ms', 'dr', 'drw' }, xy = { 'pad', 'behav', 'bw', 'bfr', 'bbo', 'bk', 'bd', 'bst', 'cen', 'ret', 'marks', 'grid', 'ycap', 'ycen', 'yret', 'ytr', 'yfx', 'yidx', 'ypname', 'ykind', 'yrow' }, line = { 'end1', 'end2', 'pattern', 'thick', 'col' } }
+PERF_EXTRA = { label = { 'text', 'multi', 'ha', 'va', 'size', 'font' }, frame = { 'title', 'title_bottom', 'title_ha', 'title_box', 'title_in', 'col', 'tcol', 'bg' }, valuebox = { 'editable', 'msrc', 'mkey' }, meter = { 'mrack', 'mpt', 'mrd', 'mfx', 'pfx', 'fxs', 'srack', 'spoint', 'srd', 'sscale', 'slevel', 'ms', 'dr', 'drw' }, xy = { 'pad', 'behav', 'bw', 'bfr', 'bbo', 'bk', 'bd', 'bst', 'cen', 'ret', 'marks', 'grid', 'ycap', 'ycen', 'yret', 'ytr', 'yfx', 'yidx', 'ypname', 'ykind', 'yrow' }, line = { 'end1', 'end2', 'pattern', 'thick', 'col' } }
 function perf_xesc(t) return ((t or ''):gsub('[%%,;=\n\r]', function(ch) return ('%%%02X'):format(ch:byte()) end)) end
 PERF_XY_SLOTS = { 'x', 'y', 'x2', 'y2' }          -- the parameters of an XY pad: x is the pad's own params, the others pm.y, pm.x2, pm.y2
 PERF_XY_SUF = { 'cap', 'cen', 'ret', 'tr', 'fx', 'idx', 'pname', 'kind', 'row' }
@@ -1565,11 +1565,21 @@ function perf_valuebox(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local live = mm and not mm.missing
   local cm = PERF_MM[c.id]
   if not cm then cm = {}; PERF_MM[c.id] = cm end
-  local base = pm.color and (((pm.color << 8) | 0xFF)) or (live and param_row_color(fx_color(tr, pm.fx, track_color(tr)), r)) or 0x808080FF
+  local ms                                                      -- a display of a meter's reading (instead of a parameter)
+  if pm.msrc then
+    tr, fxi, r, mm = nil, nil, nil, nil
+    ms = perf_meter_value(c)
+    live = ms ~= nil
+    if ms and (cm.mt or 0) + 0.12 < reaper.time_precise() then cm.mt, cm.mtext = reaper.time_precise(), ms.text end   -- (the text moves 8 times a second)
+    if ms then ms.text = cm.mtext or ms.text end
+  end
+  local base = pm.color and (((pm.color << 8) | 0xFF)) or (ms and ms.base) or (live and param_row_color(fx_color(tr, pm.fx, track_color(tr)), r)) or 0x808080FF
   local rc = rack_colors(base, false)
   local grey = (ink & 0xFFFFFF00)
   local vtxt = ''
-  if live then
+  if ms then
+    vtxt = ms.text
+  elseif live then
     local norm = reaper.TrackFX_GetParamNormalized(tr, fxi, pm.idx)
     if norm ~= cm.norm or FRAME - (cm.f_txt or -99) >= 30 then
       local _, txt = reaper.TrackFX_GetFormattedParamValue(tr, fxi, pm.idx)
@@ -1577,7 +1587,7 @@ function perf_valuebox(c, dl, x, y, w, h, ink, design, sel_col, selected)
     end
     vtxt = cm.vtxt or ''
   end
-  local hov = live and pm.editable and not design and ig.IsWindowHovered(ctx) and mouse_in(x, y, x + w, y + h)
+  local hov = live and not ms and pm.editable and not design and ig.IsWindowHovered(ctx) and mouse_in(x, y, x + w, y + h)
   if hov and not cm.edit then
     row_hot_now, row_hot_col_now = pm.fx, base
     hint_hovered('Double-click: type a value')
@@ -1588,8 +1598,8 @@ function perf_valuebox(c, dl, x, y, w, h, ink, design, sel_col, selected)
   ig.DrawList_AddRect(dl, x, y, x + w, y + h, line, 6, 0, 1)
   if selected then ig.DrawList_AddRect(dl, x - PERF_SEL_PAD, y - PERF_SEL_PAD, x + w + PERF_SEL_PAD, y + h + PERF_SEL_PAD, sel_col, 8, 0, 2) end
   local lh = ig.GetTextLineHeight(ctx)
-  local caption = (pm.caption and pm.caption ~= '') and pm.caption or (live and pm.pname or (pm.tr and 'Parameter missing' or 'No parameter'))
-  if cm.edit and live and not design then            -- typing a value
+  local caption = (pm.caption and pm.caption ~= '') and pm.caption or (ms and ms.name) or (live and pm.pname or ((pm.tr or pm.msrc) and 'Parameter missing' or 'No parameter'))
+  if cm.edit and live and not ms and not design then            -- typing a value
     ig.SetCursorScreenPos(ctx, x + 4, y + (h - lh - 4) / 2)
     ig.SetNextItemWidth(ctx, w - 8)
     if cm.edit_new then ig.SetKeyboardFocusHere(ctx); cm.edit_new = false end
@@ -1604,7 +1614,7 @@ function perf_valuebox(c, dl, x, y, w, h, ink, design, sel_col, selected)
     elseif ig.IsItemDeactivated(ctx) then cm.edit = nil end
     return
   end
-  if pm.editable and live and not design then      -- (design: only drawn)
+  if pm.editable and live and not ms and not design then      -- (design: only drawn)
     ig.SetCursorScreenPos(ctx, x, y)
     ig.InvisibleButton(ctx, '##vb' .. c.id, w, h)
     if ig.IsItemHovered(ctx) and ig.IsMouseDoubleClicked(ctx, 0) then cm.edit, cm.edit_new = vtxt, true end
@@ -1615,11 +1625,27 @@ function perf_valuebox(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local ty = y + (h - #lines * lh) / 2
   ig.DrawList_PushClipRect(dl, x + 2, y + 2, x + w - 2, y + h - 2, true)
   for _, ln in ipairs(lines) do
+    local big = ms and ln[2] and live                         -- a meter's number: as big as the box allows
+    local fs, pushed = nil, false
+    local lhh = lh
+    if big then
+      fs = math.min(h * (#lines > 1 and 0.5 or 0.62), 72)
+      pushed = push_bold(reg_font, fs)
+      local tw = ig.CalcTextSize(ctx, ln[1])
+      if tw > w - 8 then
+        if pushed then ig.PopFont(ctx) end
+        fs = math.max(8, fs * (w - 8) / tw)
+        pushed = push_bold(reg_font, fs)
+      end
+      lhh = ig.GetTextLineHeight(ctx)
+      if #lines == 1 then ty = y + (h - lhh) / 2 end
+    end
     local t = fit_text(ln[1], w - 8)
     local col = live and ink or (grey | 0x90)
     if not ln[2] then col = (col & 0xFFFFFF00) | 0xB0 end
     ig.DrawList_AddText(dl, math.floor(x + (w - ig.CalcTextSize(ctx, t)) / 2), math.floor(ty), col, t)
-    ty = ty + lh
+    ty = ty + lhh
+    if pushed then ig.PopFont(ctx) end
   end
   ig.DrawList_PopClipRect(dl)
 end
@@ -1636,6 +1662,7 @@ function perf_assign(c, t)
   if pm.tr ~= newtr or pm.fx ~= t.guid or pm.idx ~= t.idx then pm.row = nil end   -- (limits and curve of another parameter mean nothing here)
   local changed = pm.tr ~= newtr or pm.fx ~= t.guid or pm.idx ~= t.idx
   pm.tr, pm.fx, pm.idx, pm.pname = newtr, t.guid, t.idx, t.name
+  pm.msrc, pm.mkey = nil, nil                    -- (no longer a display of a meter)
   if c.type == 'button' and changed then       -- a new parameter: its range, its unit; the values start at its two ends
     pm.off_val, pm.on_val = 0, 1
     local fxi = fx_guid_map(t.tr)[t.guid]

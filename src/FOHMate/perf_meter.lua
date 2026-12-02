@@ -251,6 +251,124 @@ function perf_meter_dr(c, m, sfx, win)
   return d
 end
 
+-- a rack's meter readings of this frame (read once a frame whoever asks first)
+function perf_meter_state(tr, slot)
+  local m0 = meters[reaper.GetTrackGUID(tr)]
+  if m0 and m0.f == FRAME then return m0 end
+  local info = chain_info(tr)
+  return meter_update(tr, slot, info.in_fx, info.out_fx)
+end
+
+-- Meter readings a display value box can show (Parameter link window > FOH-Mate > Controls > page > meter): { key, name, unit, bit }.
+-- bit: the extra measurement it asks the meter JSFX for.
+PERF_METER_KEYS = { { 'peakl', 'Peak left', 'dB' }, { 'peakr', 'Peak right', 'dB' }, { 'tp', 'True peak', 'dB', 1 },
+                    { 'rmsf', 'RMS fast', 'dB' }, { 'rmss', 'RMS slow', 'dB' }, { 'crest', 'Crest factor', 'dB' },
+                    { 'corr', 'Correlation', '', 2 }, { 'bal', 'Balance', 'dB' },
+                    { 'lufsm', 'LUFS momentary', 'LUFS', 16 }, { 'lufss', 'LUFS short-term', 'LUFS', 16 }, { 'lufsi', 'LUFS integrated', 'LUFS', 16 },
+                    { 'drspan', 'Dynamic range', 'dB' }, { 'drtop', 'Range top (highest peak)', 'dB' }, { 'drbot', 'Range bottom (lowest level)', 'dB' } }
+
+-- the text of a reading of a meter control for a value box (pm.msrc: the meter's id, pm.mkey: the reading): { text, name, base } or nil
+-- when the meter is gone or its point is not one of the rack's (Sidechain and FX meter points: not yet). Asks for the measurement.
+function perf_meter_value(c)
+  local pm = c.params
+  local mc = pm.msrc and perf_find(pm.msrc)
+  if not mc or mc.type ~= 'meter' or S.no_meters then return nil end
+  local mp = mc.params
+  local tr = mp.mrack and perf_track(mp.mrack)
+  local slot = tr and perf_meter_slot(tr)
+  local pt = mp.mpt or 'out'
+  if not slot or (pt ~= 'in' and pt ~= 'out') then return nil end
+  local info = perf_meter_find(PERF_METER_KEYS, pm.mkey)
+  local m = perf_meter_state(tr, slot)
+  local st = pt == 'in' and 0 or 1
+  local sfx = pt == 'in' and '_in' or '_out'
+  if info[4] then meter_want(m, st, info[4]) end
+  local k = pm.mkey
+  local v                                                                  -- the number (nil: nothing to show yet)
+  local function mx(a) return math.max(a[1], a[2]) end
+  if k == 'peakl' then v = m['lv' .. sfx][1]
+  elseif k == 'peakr' then v = m['lv' .. sfx][2]
+  elseif k == 'tp' then v = mx(m['tp' .. sfx])
+  elseif k == 'rmsf' then v = mx(m['rf' .. sfx])
+  elseif k == 'rmss' then v = mx(m['rs' .. sfx])
+  elseif k == 'crest' then
+    local pk, rm = mx(m['lv' .. sfx]), mx(m['rs' .. sfx])
+    v = (pk > -100 and rm > -100) and clamp(pk - rm, 0, 60) or 0
+  elseif k == 'corr' then
+    local cs = m['cs' .. sfx]
+    local den = math.sqrt(cs[1] * cs[2])
+    v = den > 1e-12 and clamp(cs[3] / den, -1, 1) or 0
+  elseif k == 'bal' then
+    local rs = m['rs' .. sfx]
+    v = (rs[1] > -100 or rs[2] > -100) and (math.max(rs[2], -100) - math.max(rs[1], -100)) or 0
+  elseif k == 'lufsm' then v = m['lk' .. sfx].mom
+  elseif k == 'lufss' then v = m['lk' .. sfx].short
+  elseif k == 'lufsi' then v = m['lk' .. sfx].int
+  else                                                                     -- the dynamic range of the meter (its window)
+    local d = perf_meter_dr(mc, m, sfx, tonumber(mp.drw or '3') or 3)
+    local t, b
+    for i = 1, 2 do if d.top[i] then t, b = math.max(t or -150, d.top[i]), math.min(b or 1e9, d.bot[i]) end end
+    if t then v = (k == 'drtop' and t) or (k == 'drbot' and b) or (t - b) end
+  end
+  local text
+  if v == nil then text = '-'
+  elseif k == 'corr' then text = ('%.2f'):format(v)
+  elseif k == 'bal' then text = ('%+.1f dB'):format(v)
+  elseif v <= -100 then text = '-inf ' .. info[3]
+  else text = ('%.1f %s'):format(v, info[3]) end
+  return { text = text:gsub('%s+$', ''), name = info[2] .. ' (' .. perf_meter_rack_name(tr) .. ')', base = track_color(tr) }
+end
+
+-- "FOH-Mate > Meter c12 (Rack, Input) > LUFS integrated" for the Inspector
+function perf_meter_link_text(pm)
+  local mc = pm.msrc and perf_find(pm.msrc)
+  if not mc or mc.type ~= 'meter' then return nil end
+  local tr = mc.params.mrack and perf_track(mc.params.mrack)
+  local pt = perf_meter_find(PERF_METER_PTS, mc.params.mpt or 'out')[2]
+  return ('FOH-Mate  >  Meter %s (%s, %s)  >  %s'):format(mc.id, tr and perf_meter_rack_name(tr) or '?', pt, perf_meter_find(PERF_METER_KEYS, pm.mkey)[2])
+end
+
+-- the part of the parameter link window for a display value box: FOH-Mate > Controls > page > meter > its readings
+function perf_meter_pick_tree(c)
+  if c.type ~= 'valuebox' then return end
+  if not ig.TreeNode(ctx, 'FOH-Mate##fmroot') then return end
+  if ig.TreeNode(ctx, 'Controls##fmctl') then
+    local any = false
+    for _, pg in ipairs(PERF_PAGES) do
+      local meters_here = {}
+      for _, k in ipairs(PERF_CTLS) do if k.page == pg.id and k.type == 'meter' then meters_here[#meters_here + 1] = k end end
+      if #meters_here > 0 then
+        any = true
+        if ig.TreeNode(ctx, pg.name .. '##fmpg' .. pg.id) then
+          for _, k in ipairs(meters_here) do
+            local tr = k.params.mrack and perf_track(k.params.mrack)
+            local pt = perf_meter_find(PERF_METER_PTS, k.params.mpt or 'out')[2]
+            local ok = tr ~= nil and (k.params.mpt == 'in' or k.params.mpt == 'out' or k.params.mpt == nil)
+            if ig.TreeNode(ctx, ('Meter %s  (%s, %s)##fmm%s'):format(k.id, tr and perf_meter_rack_name(tr) or 'no rack', pt, k.id)) then
+              if not ok then ig.TextDisabled(ctx, 'Only a meter on a rack\'s Input or Output can be read here (for now).') end
+              for _, it in ipairs(PERF_METER_KEYS) do
+                if ig.Selectable(ctx, it[2] .. '##fmk' .. k.id .. it[1], c.params.msrc == k.id and c.params.mkey == it[1], ok and 0 or ig.SelectableFlags_Disabled()) then
+                  local pm = c.params
+                  pm.tr, pm.fx, pm.idx, pm.pname, pm.row = nil, nil, nil, nil, nil
+                  pm.msrc, pm.mkey, pm.editable = k.id, it[1], false
+                  perf_save('Link a control to a meter')
+                  CPICK.win = false
+                end
+              end
+              ig.TreePop(ctx)
+            end
+          end
+          ig.TreePop(ctx)
+        end
+      end
+    end
+    if not any then ig.TextDisabled(ctx, 'No meter on the panel yet.') end
+    ig.TreePop(ctx)
+  end
+  ig.TreePop(ctx)
+  ig.Separator(ctx)
+end
+
 function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local pm = c.params
   local tr = pm.mrack and perf_track(pm.mrack)
@@ -280,12 +398,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local show_scale, show_lvl = pm.sscale ~= false, pm.slevel == true
   local m
   if not S.no_meters then
-    local m0 = meters[reaper.GetTrackGUID(tr)]
-    if m0 and m0.f == FRAME then m = m0
-    else
-      local info = chain_info(tr)
-      m = meter_update(tr, slot, info.in_fx, info.out_fx)
-    end
+    m = perf_meter_state(tr, slot)
   else
     m = meters[reaper.GetTrackGUID(tr)] or new_meter_state()
   end
