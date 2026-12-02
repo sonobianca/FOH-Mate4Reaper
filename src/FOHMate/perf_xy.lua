@@ -517,6 +517,7 @@ function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
     end
   end
 
+  PERF_MM[c.id .. ':xyfn'] = { apply = apply, derived = derived, f = FRAME }        -- (what a MIDI message moves: the handle, whatever the parameters)
   if design == 'tick' then                                   -- (not on show: only the motion goes on, see perf_tick_hidden)
     if st.mov then
       perf_xy_motion(st, pm, false, (not corners and A4.x.live and A4.x.def_pos) and perf_xy_warp(A4.x, A4.x.def_pos) or 0.5,
@@ -918,7 +919,6 @@ function perf_xy_axis_options(c, a)
                                   local _, v = reaper.TrackFX_GetFormattedParamValue(tr, fxi, pm.idx)
                                   ig.TextDisabled(ctx, ('Value now: %s'):format(v or ''))
                                 end })
-      perf_midi_axis_options(c, a)                              -- (the MIDI message that moves this axis)
     end
   end
   ig.PopID(ctx)
@@ -1074,6 +1074,7 @@ function perf_xy_options(c, multi)
     ig.Spacing(ctx)
     perf_xy_params_box(c)
     if section_header('Behaviour', true, true) then perf_xy_behaviour_options(c) end
+    if section_header('MIDI', false, true) then perf_midi_pad_options(c) end
     local ptype = pm.pad or 'basic'
     for _, a in ipairs(PERF_XY_ORDER[ptype] or PERF_XY_ORDER.basic) do
       local title = PERF_XY_NAMES[ptype][a]

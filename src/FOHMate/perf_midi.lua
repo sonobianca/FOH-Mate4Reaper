@@ -34,13 +34,15 @@ end
 
 -- The things that take a message in a control, as units: the control itself, or for an XY pad each of its axes (kept in the axis'
 -- own settings). A unit has id, type, params (where the assignment is kept), and for an axis: c (the pad) and axis.
-local XY_AXIS_NAMES = { x = 'X axis', y = 'Y axis', x2 = 'X2 axis', y2 = 'Y2 axis' }
+local XY_AXIS_NAMES = { x = 'X (across)', y = 'Y (up)' }
 function perf_midi_units(c)
   if c.type ~= 'xy' then return perf_midi_can(c) and { c } or {} end
   local out = {}
-  for _, a in ipairs(PERF_XY_ORDER[c.params.pad or 'basic'] or PERF_XY_ORDER.basic) do
+  -- A message belongs to the control, not to its parameters: an XY pad has two (across and up) whatever its kind; the control moves
+  -- its parameters. (Their settings are kept in the settings of the pad's first two axes.)
+  for _, a in ipairs({ 'x', 'y' }) do
     local ax = perf_axis(c, a)
-    out[#out + 1] = { id = c.id .. ':' .. a, type = 'xy', params = ax.params, c = c, axis = a, axname = XY_AXIS_NAMES[a] or a }
+    out[#out + 1] = { id = c.id .. ':' .. a, type = 'xy', params = ax.params, c = c, axis = a, axname = a == 'x' and 'Across (X)' or 'Up (Y)' }
   end
   return out
 end
@@ -78,17 +80,18 @@ end
 -- out: the controller is still moving) and then the next axis glows and listens. Two messages that arrive together go to the first
 -- and the second axis in the order they came. Returns true while the pad still waits for more.
 PERF_MIDI.xyflash = {}
+local function pad_live(c)                                          -- (a pad with at least one parameter linked)
+  for _, a in ipairs(PERF_XY_SLOTS) do if perf_xy_axis(c, a).live then return true end end
+  return false
+end
+
 local function assign_xy(c, msg)
   local st = PERF_MIDI.xy[c.id]
   if not st then st = { i = 1, used = {} }; PERF_MIDI.xy[c.id] = st end
   local now = reaper.time_precise()
   local units = perf_midi_units(c)
   local u
-  while st.i <= #units do                                        -- (an axis with no parameter is left out)
-    local cand = units[st.i]
-    if perf_xy_axis(c, cand.axis).live then u = cand; break end
-    st.i = st.i + 1
-  end
+  if st.i <= #units and pad_live(c) then u = units[st.i] end
   if not u then PERF_MIDI.xy[c.id] = nil; return false end
   if st.wait and now < st.wait and st.frame ~= FRAME then return true end        -- (the pause: what comes later is not taken)
   local mk = msg.kind .. ':' .. msg.num .. ':' .. msg.ch
@@ -99,9 +102,7 @@ local function assign_xy(c, msg)
   st.i = st.i + 1
   st.frame, st.wait = FRAME, now + 0.6
   if st.only then PERF_MIDI.xy[c.id] = nil; return false end                       -- (one axis asked for: done)
-  for j = st.i, #units do
-    if perf_xy_axis(c, units[j].axis).live then return true end
-  end
+  if st.i <= #units then return true end
   PERF_MIDI.xy[c.id] = nil
   return false
 end
@@ -138,12 +139,29 @@ end
 -- what a message moves: get() the position 0..1, set(n) puts it there. The linked FX parameter, or an XY pad's property.
 local function target(c)
   local pm = c.params
-  if c.type == 'xy' then                                         -- one axis of an XY pad
-    local A = perf_xy_axis(c.c, c.axis)
-    if A.live then
-      return function() return clamp(A.cpos, 0, 1) end, function(n) perf_xy_apply(A, clamp(n, 0, 1)) end
+  if c.type == 'xy' then                                         -- one axis of an XY pad: the handle across or up
+    local pad = c.c
+    if (pad.params.pad or 'basic') == 'basic' then
+      local A = perf_xy_axis(pad, c.axis)
+      if A.live then
+        return function() return clamp(A.cpos, 0, 1) end, function(n) perf_xy_apply(A, clamp(n, 0, 1)) end
+      end
+      return nil
     end
-    return nil
+    -- a Pairs or Corners pad: the handle moves all its parameters (the pad gives how, drawn or not)
+    local fn = PERF_MM[pad.id .. ':xyfn']
+    if not fn or fn.f ~= FRAME then
+      perf_xy(pad, nil, 0, 0, 200, 200, 0xFFFFFFFF, 'tick', 0, false)
+      fn = PERF_MM[pad.id .. ':xyfn']
+    end
+    if not fn then return nil end
+    local ax = c.axis
+    return function() local ux, uy = fn.derived(); return ax == 'x' and ux or uy end,
+           function(n)
+             local ux, uy = fn.derived()
+             if ax == 'x' then ux = clamp(n, 0, 1) else uy = clamp(n, 0, 1) end
+             fn.apply(ux, uy)
+           end
   end
   if pm.psrc then
     local pr = perf_prop(c)
@@ -1038,6 +1056,26 @@ function perf_midi_axis_options(c, a)
         PERF_SEL, PERF_MULTI = c.id, { [c.id] = true }
         PERF_MIDI.selkey = c.id .. ','
         PERF_MIDI.xy[c.id] = { i = idx, only = true }                    -- (this axis only)
+      end, false, 'x' .. u.id)
+  end
+end
+
+-- the MIDI section of an XY pad, in its Inspector: two messages, across (X) and up (Y), whatever the kind of pad: the control
+-- moves its parameters, not the controller
+function perf_midi_pad_options(c)
+  ig.TextDisabled(ctx, 'Two messages move the handle: across (X) and up (Y). The pad moves its parameters.')
+  for _, u in ipairs(perf_midi_units(c)) do
+    local pm = u.params
+    ig.Spacing(ctx)
+    ig.Text(ctx, u.axname)
+    perf_midi_fields(perf_midi_of(u),
+      function(ch) for k, v in pairs(ch) do pm[k] = (v ~= false) and v or nil end; PERF_MIDI.rt[u.id] = nil; perf_save('MIDI assignment') end,
+      function() perf_midi_clear(u); perf_save('Clear a MIDI assignment') end,
+      function()
+        S.midi_learn, PERF_MIDI.listen = true, true
+        PERF_SEL, PERF_MULTI = c.id, { [c.id] = true }
+        PERF_MIDI.selkey = c.id .. ','
+        PERF_MIDI.xy[c.id] = { i = u.axis == 'x' and 1 or 2, only = true, used = {} }       -- (this one only)
       end, false, 'x' .. u.id)
   end
 end
