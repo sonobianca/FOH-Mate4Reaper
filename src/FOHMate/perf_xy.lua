@@ -396,7 +396,7 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
   -- the tracks
   perf_xy_track(c, Y, true, ytr, cly, s)
   perf_xy_track(c, X, false, xtr, clx, s)
-  if S.midi_learn then perf_midi_xy_marks(dl, c, { x = xtr, y = ytr, pad = { x = px, y = py, w = side, h = side } }) end     -- (MIDI learn: which axis listens)
+  if S.midi_learn then perf_midi_xy_marks(dl, c, { x = { x = xtr.x + lead, y = xtr.y, w = xtr.w - 2 * lead, h = xtr.h }, y = { x = ytr.x, y = ytr.y + lead, w = ytr.w, h = ytr.h - 2 * lead }, pad = { x = px, y = py, w = side, h = side } }) end     -- (MIDI learn: which axis listens)
 end
 
 ---------------------------------------------------------------- the pad types with four parameters
@@ -713,7 +713,11 @@ function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
   if S.midi_learn then                                                       -- (MIDI learn: which axis listens; a corners pad: the whole pad)
     local pad = { x = px, y = py, w = side, h = side }
     if corners then perf_midi_xy_marks(dl, c, { pad = pad })
-    else perf_midi_xy_marks(dl, c, { y = vtr_rect(1), y2 = vtr_rect(2), x = htr_rect(1), x2 = htr_rect(2), pad = pad }) end
+    else
+      local function vs(r) return { x = r.x, y = r.y + lead, w = r.w, h = r.h - 2 * lead } end      -- (as long as the track itself: the pad's side)
+      local function hs(r) return { x = r.x + lead, y = r.y, w = r.w - 2 * lead, h = r.h } end
+      perf_midi_xy_marks(dl, c, { y = vs(vtr_rect(1)), y2 = vs(vtr_rect(2)), x = hs(htr_rect(1)), x2 = hs(htr_rect(2)), pad = pad })
+    end
   end
 end
 
