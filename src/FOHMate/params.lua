@@ -1894,7 +1894,7 @@ function draw_param_row_settings(P, tr, fxi, first, row, k, o)
       local v = reaper.TrackFX_GetParamNormalized(tr, fxi, first.idx)
       local x = param_map_flip(M, param_ctl_pos(M, v, param_row_memo(tr, row, fxi), k.steps))
       local L = M.B - M.A
-      local nspec = draw_curve_graph('crv', row.curve, L > 0 and (x - M.A) / L or 0,
+      local nspec = draw_curve_graph('crv', row.curve, L > 0 and clamp((x - M.A) / L, 0, 1) or 0,
                          k.kind == 'steps' and k.steps and k.steps > 1 and { n = k.steps, A = M.A, B = M.B } or nil)
       if nspec ~= nil then update( { curve = nspec }) end
       local note

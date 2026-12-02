@@ -75,8 +75,13 @@ local function target(c)
       A.cpos = param_ctl_pos(A.M, A.norm, cm, nil)
       -- 0 .. 127 is the whole travel of the dial, as dragging from one end to the other; the limits then hold it where they stop it
       -- (a range without 'use the full range of motion' occupies only a part of the dial: the CC at 0 sits at its lowest limit)
+      -- the handle shows where the controller is (even past a limit), the pink dot the value that results inside the limits
       return function() return clamp(A.cpos, 0, 1) end,
-             function(n) perf_xy_apply(A, clamp(n, 0, 1)) end
+             function(n)
+               n = clamp(n, 0, 1)
+               perf_xy_apply(A, n)
+               cm.cpos = n
+             end
     elseif A.bad and A.kind and A.kind.kind == 'steps' and A.kind.steps and A.kind.steps > 1 then   -- a stepped encoder: it sits on a step
       return function() return reaper.TrackFX_GetParamNormalized(tr, fxi, pm.idx) end,
              function(n) reaper.TrackFX_SetParamNormalized(tr, fxi, pm.idx, param_on_step(n, A.kind.steps)) end
@@ -327,33 +332,41 @@ function draw_perf_midi_list()
   if not S.midi_list then return end
   if is_locked() then S.midi_list = false; return end                            -- (Show mode does not change assignments)
   perf_load_if_needed()
-  local vis, open = begin_window('perf_midi_list', 'MIDI assignments', 820, 440, true)
+  ig.SetNextWindowSizeConstraints(ctx, 800, 300, 100000, 100000)               -- (never so small that the list is cropped)
+  local vis, open = begin_window('perf_midi_list', 'MIDI assignments', 860, 460, true)
   if vis then
     local L = PERF_MIDI_LIST
-    -- the search box, then the filters
+    -- the search box, then the filters: they flow onto the next line when the window is narrow
+    local avail = ig.GetContentRegionAvail(ctx)
+    local sp = select(1, ig.GetStyleVar(ctx, ig.StyleVar_ItemSpacing()))
+    local used = 0
+    local function place(wd)
+      if used > 0 and used + sp + wd <= avail then ig.SameLine(ctx); used = used + sp + wd else used = wd end
+    end
+    place(220)
     ig.SetNextItemWidth(ctx, 220)
     local rv, t = ig.InputTextWithHint(ctx, '##mlfind', 'Search: a control, a page, CC 74...', L.find)
     if rv then L.find = t end
-    ig.SameLine(ctx)
     local pages = { { '', 'All pages' } }
     for _, pg in ipairs(PERF_PAGES) do pages[#pages + 1] = { pg.id, pg.name } end
+    place(120)
     local k = list_combo('mlpage', 120, label_of(pages, L.page), pages, L.page)
     if k then L.page = k end
-    ig.SameLine(ctx)
     local types = { { '', 'All controls' }, { 'encoder', 'Encoders' }, { 'slider', 'Sliders' }, { 'button', 'Buttons' } }
+    place(110)
     k = list_combo('mltype', 110, label_of(types, L.typ), types, L.typ)
     if k then L.typ = k end
-    ig.SameLine(ctx)
     local kinds = { { '', 'CC and notes' }, { 'cc', 'CC only' }, { 'note', 'Notes only' } }
+    place(110)
     k = list_combo('mlkind', 110, label_of(kinds, L.kind), kinds, L.kind)
     if k then L.kind = k end
-    ig.SameLine(ctx)
     local chans = { { '', 'All channels' }, { '-1', 'Any channel' } }
     for i = 1, 16 do chans[#chans + 1] = { tostring(i - 1), 'Channel ' .. i } end
+    place(110)
     k = list_combo('mlch', 110, label_of(chans, L.ch), chans, L.ch)
     if k then L.ch = k end
-    ig.SameLine(ctx)
     local shows = { { 'assigned', 'Assigned' }, { 'free', 'Not assigned' }, { 'all', 'Both' } }
+    place(110)
     k = list_combo('mlshow', 110, label_of(shows, L.show), shows, L.show)
     if k then L.show = k end
 
@@ -400,7 +413,7 @@ function draw_perf_midi_list()
       ig.TableSetupScrollFreeze(ctx, 0, 1)
       local cols = { { 'Control', 'control', ig.TableColumnFlags_WidthStretch(), 0 }, { 'Page', 'page', fixed, 80 }, { 'Type', 'type', fixed, 64 },
                      { 'Message', 'message', fixed, 80 }, { 'Number', nil, fixed, 76 }, { 'Channel', nil, fixed, 104 },
-                     { 'Mode', nil, fixed, 180 }, { 'Pick up', nil, fixed, 60 }, { '', nil, fixed | ig.TableColumnFlags_NoResize(), 28 } }
+                     { 'Mode', nil, fixed, 180 }, { 'P. Up', nil, fixed | ig.TableColumnFlags_NoResize(), 44 }, { '', nil, fixed | ig.TableColumnFlags_NoResize(), 28 } }
       for _, col in ipairs(cols) do ig.TableSetupColumn(ctx, col[1] == '' and '##del' or col[1], col[3], col[4]) end
       ig.TableNextRow(ctx, ig.TableRowFlags_Headers())
       for ci, col in ipairs(cols) do
@@ -409,7 +422,8 @@ function draw_perf_midi_list()
         if col[2] and ig.IsItemClicked(ctx, 0) then
           if L.sort == col[2] then L.desc = not L.desc else L.sort, L.desc = col[2], false end
         end
-        if col[2] and ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Click to sort by this column, again to reverse') end
+        if col[2] and ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Click to sort by this column, again to reverse')
+        elseif col[1] == 'P. Up' and ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Pick up: the control waits until the controller reaches its value') end
       end
       local del
       for _, r in ipairs(rows) do
@@ -447,6 +461,8 @@ function draw_perf_midi_list()
             local km = list_combo('m' .. c.id, -1, label_of(PERF_MIDI_MODES, a.mode), PERF_MIDI_MODES, a.mode)
             if km then pm.mm = km; perf_save('MIDI assignment') end
             ig.TableSetColumnIndex(ctx, 7)
+            local aw = ig.GetContentRegionAvail(ctx)
+            ig.SetCursorPosX(ctx, ig.GetCursorPosX(ctx) + math.max(0, (aw - ig.GetFrameHeight(ctx)) / 2))      -- (centered)
             local rp, vp = ig.Checkbox(ctx, '##p' .. c.id, a.pu)
             if rp then pm.mpu = vp; PERF_MIDI.rt[c.id] = nil; perf_save('MIDI assignment') end
           end
