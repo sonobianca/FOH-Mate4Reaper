@@ -1710,7 +1710,7 @@ end
 function draw_perf_panel(w, h, M)
   perf_load_if_needed()
   local x, y = ig.GetCursorScreenPos(ctx)
-  if is_locked() and S.midi_learn then S.midi_learn, PERF_MIDI.listen = false, false end     -- (Show mode: no MIDI learn)
+  if is_locked() and S.midi_learn then S.midi_learn, PERF_MIDI.listen = false, false; PERF_SEL, PERF_MULTI = nil, {} end     -- (Show mode: no MIDI learn)
   local bg = ((S.daylight and CFG.perf_panel_col_day or CFG.perf_panel_col) << 8) | 0xFF
   if S.midi_learn then bg = mix(bg, S.daylight and 0xB8A0FFFF or 0x4A2E8CFF, 0.45) end        -- (MIDI learn: the background shows it)
   local border = S.daylight and 0x707070FF or 0xFFFFFFFF
@@ -1745,6 +1745,7 @@ function draw_perf_panel(w, h, M)
         S.midi_learn = not S.midi_learn
         PERF_MIDI.listen = false
         PERF_MIDI.selkey = ''
+        if not S.midi_learn then PERF_SEL, PERF_MULTI = nil, {} end             -- (leaving MIDI learn: the selection is forgotten)
       end
       if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, S.midi_learn and 'MIDI learn is on: click a control, then send a CC or a note. Click again to leave.' or 'MIDI learn: assign CCs and notes to the controls') end
     end
@@ -1761,7 +1762,7 @@ function draw_perf_panel(w, h, M)
     if can then
       local ps = th
       -- in design mode, the others to its left: options (later), the magnet, the grid
-      local bx0, by0 = x + pad + tbw + bgap, y + pad
+      local bx0, by0 = tx0 + tbw + bgap, y + pad
       local px, py = bx0, by0
       if S.design then
       ig.SetCursorScreenPos(ctx, bx0, by0)

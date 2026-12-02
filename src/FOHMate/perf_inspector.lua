@@ -68,7 +68,7 @@ end
 function perf_link_text(pm)
   local tr = pm.tr and perf_track(pm.tr)
   local fxi = tr and fx_guid_map(tr)[pm.fx]
-  if not fxi then return nil end
+  if not fxi or pm.idx == nil then return nil end
   local _, fxname = reaper.TrackFX_GetFXName(tr, fxi, '')
   return ('%s  >  %s  >  %s'):format(raw_name(tr), clean_fx_name(fxname), pm.pname), tr, fxi
 end

@@ -1061,7 +1061,7 @@ end
 
 function param_kind(tr, fxi, r)
   -- r.force: the kind a Performance panel control was told to be (its own choice, not the FX's correction)
-  local key = r.guid .. ':' .. r.idx .. ':' .. (r.pname or '') .. (r.force and ('#' .. r.force) or '')
+  local key = (r.guid or '') .. ':' .. (r.idx or -1) .. ':' .. (r.pname or '') .. (r.force and ('#' .. r.force) or '')
   local k = PARAM_KIND[key]
   if k then return k end
   if not PARAM_OVR then param_ovr_load() end
