@@ -3,17 +3,13 @@
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are not kept here: they go to `docs/archive/TESTING-done-YYYY-MM-DD.md` at the end of each day
 (one file per day, never read at the start of a session).
-New items get the next free number (next: 370).
+New items get the next free number (next: 371).
 
 ## Open
 
 - [ ] 335. (0.15.134) A control that is not shown keeps acting. XY pad with Inertia or Spring behavior: give the handle a push, then at once switch to another page (or close the Performance view): the handle keeps gliding / returns to its rest place and the FX parameters follow (hear or watch them in the FX window). Back on the page, the handle is where it ended. Check also a pad that is not moving costs nothing (CPU the same as before) and that nothing else acts differently on the visible page.
 
-- [ ] 367. (0.15.185) Macros, step 1. In design mode, select an encoder, open its Inspector, 'Choose the parameter...': under the racks there is a new row 'Macros' with a small + at the right end of its row (hover: 'New macro'). C1: click the +: a box asks for a name; OK: the macro is in the list (with '(0 parameters)') and the Macro window opens. C2: in the Macro window, in the tree at the bottom, tick a few parameters (from different racks), 'Add to the macro': each gets a lane above: rack > FX > parameter in the rack's color, 'From 0.0 % to 100.0 %' with the parameter's own text next to each ('-60 dB'...), Invert, Remove, and a check box to switch the lane off. Nothing moves when you add. C3: the Position slider in the window moves all the parameters at once; changing From / to or Invert on a lane moves that parameter at once. C4: back in the link window, pick the macro (select it, 'Use this parameter', or double-click): the encoder turns the macro; its name is 'Macro: <name>', its value is a percent, no pink dot; same with a slider. The Inspector shows 'FOH-Mate > Macro > name' and 'Edit the macro...'; Unlink works. C5: right-click a macro in the list: Edit / Delete (asks first; controls linked to it show 'Parameter missing'). C6: two encoders on the same macro move together. C7: save, close and reopen the project: the macros, their lanes and positions are back, and the parameters are put at the macros' positions. C8: undo (Cmd+Z) after a change in the Macro window goes back. C9: a MIDI message assigned to a macro encoder turns the macro. Not yet (next steps): regions and curves per lane, the editor graph, buttons and XY pads as macros.
-
-- [ ] 368. (0.15.187) The chain (link) button always opens the parameter window, linked or not (Control inspector, and the chain buttons of an XY pad's axes). The window has an 'Unlink' button next to 'Use this parameter', shown only when the control is linked: it takes the link away and closes the window. Check on an encoder linked to a parameter, to a macro, to an XY property, and on each axis of an XY pad; and that no error shows when unlinking.
-
-- [ ] 369. (0.15.188) Clicking the chain button opens the parameter window on what the control is linked to: for a parameter (rack and FX open, as before), for a macro (the Macros row opens, the macro is selected), for an XY pad property or a meter reading (FOH-Mate > Controls > page > pad or meter opens, the row is selected). The selected row is scrolled into view.
+- [ ] 370. (0.15.189) The + in the Macros row of the parameter window is centered in its square box, and a little in from the right edge.
 
 ## Delayed (back to it later)
 

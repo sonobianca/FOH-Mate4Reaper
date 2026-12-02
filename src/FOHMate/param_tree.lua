@@ -346,11 +346,12 @@ function draw_tree(P, D, o)
             for xx = px, ex, 4 do ig.DrawList_AddRectFilled(dl, xx, midy - 0.5, math.min(xx + 1.5, ex), midy + 1, guide_col) end
           end
         end
-        if sp.plus then
-          local px = ix + iw - 18
-          ig.DrawList_AddRect(dl, px - 2, midy - 8, px + 14, midy + 8, on_plus and TXT or T.dim, 3, 0, 1)
-          ig.DrawList_AddRectFilled(dl, px + 2, midy - 0.75, px + 10, midy + 0.75, TXT)
-          ig.DrawList_AddRectFilled(dl, px + 5.25, midy - 4, px + 6.75, midy + 4, TXT)
+        if sp.plus then                                     -- a square box, its + exactly in the middle, a little in from the right
+          local bx, by, bs = ix + iw - 26, midy + 1 - 8, 16
+          local cxp, cyp = bx + bs / 2, by + bs / 2
+          ig.DrawList_AddRect(dl, bx, by, bx + bs, by + bs, on_plus and TXT or T.dim, 3, 0, 1)
+          ig.DrawList_AddRectFilled(dl, cxp - 4, cyp - 0.75, cxp + 4, cyp + 0.75, TXT)
+          ig.DrawList_AddRectFilled(dl, cxp - 0.75, cyp - 4, cxp + 0.75, cyp + 4, TXT)
         end
         local rcol = sp.right and (ix + iw * 0.5)           -- the kind and value column: the same place on every line
         local pushed = sp.font and push_bold(sp.font, sp.size)
