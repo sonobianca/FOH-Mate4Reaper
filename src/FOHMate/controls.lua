@@ -595,6 +595,8 @@ function draw_control(id, norm, o)
     local shown = param_map_flip(M, param_map_hand(M, norm))
     local outside = param_map_out(M, norm)
     local cpos = param_ctl_pos(M, norm, mm, kind.steps)
+    -- (turned by a MIDI message: the hand stays where the controller is, even past a limit, and the dot shows the value)
+    local hand_raw = mm.hand_raw == true and mm.cu ~= nil and math.abs(mm.cu - norm) < 1e-5
     local newc
     if kind.kind == 'toggle' then
       local d = 2 * (kr + 3 * f)
@@ -623,7 +625,7 @@ function draw_control(id, norm, o)
       newc = dial(id, shown, { body = cl.body, col = cl.col, ptr = cl.ptr, s = f, static = o.static,
                           style = ekind == 'pan' and 'pan' or (ekind == 'band' or ekind == 'qband') and 'band' or 'line', narrow = ekind == 'qband', steps = kind.steps, marks = marks,
                           def = def, range = range, joins = joins, pos = cpos, def_pos = def_pos, travel = trv,
-                          hand = mm.hand_fn, jump = M.jumps and mm.jump_fn or nil, dot = M.dot or outside, show = mm })
+                          hand = mm.hand_fn, jump = M.jumps and mm.jump_fn or nil, dot = M.dot or outside or hand_raw, show = mm })
       if not newc and wv ~= 0 then
         -- the wheel: along the control, from where it is turned to, a step at a time when stepped
         local c1
@@ -648,6 +650,7 @@ function draw_control(id, norm, o)
         if M.segs then newv = param_seg_near(M.segs, newv) end
       end
       mm.cpos, mm.cu, mm.csig, mm.ct = newc, newv, M.sig, reaper.time_precise()
+      mm.hand_raw = nil
     end
   end
   return newv

@@ -81,6 +81,7 @@ local function target(c)
                n = clamp(n, 0, 1)
                perf_xy_apply(A, n)
                cm.cpos = n
+               cm.hand_raw = true
              end
     elseif A.bad and A.kind and A.kind.kind == 'steps' and A.kind.steps and A.kind.steps > 1 then   -- a stepped encoder: it sits on a step
       return function() return reaper.TrackFX_GetParamNormalized(tr, fxi, pm.idx) end,
