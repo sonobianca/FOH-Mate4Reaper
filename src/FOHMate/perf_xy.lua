@@ -30,9 +30,11 @@ function perf_xy_axis(c, a)
   if not mm then mm = {}; PERF_MM[ax.id] = mm end
   A.mm = mm
   A.norm = reaper.TrackFX_GetParamNormalized(tr, fxi, pm.idx)
-  if A.norm ~= mm.norm or FRAME - (mm.f_txt or -99) >= 30 then
+  local now = reaper.time_precise()
+  -- (the text on the pad is refreshed 4 times a second at most while the value moves: easier to read; it always catches up)
+  if (A.norm ~= mm.norm and now - (mm.t_txt or 0) >= 0.25) or not mm.vtxt or FRAME - (mm.f_txt or -99) >= 30 then
     local _, txt = reaper.TrackFX_GetFormattedParamValue(tr, fxi, pm.idx)
-    mm.vtxt, mm.norm, mm.f_txt = param_vtext(txt, A.norm, pm.pname, tr, fxi), A.norm, FRAME
+    mm.vtxt, mm.norm, mm.f_txt, mm.t_txt = param_vtext(txt, A.norm, pm.pname, tr, fxi), A.norm, FRAME, now
   end
   A.vtxt = mm.vtxt or ''
   local M = param_map(r, ek, param_curve_of(r, ek))

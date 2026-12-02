@@ -3,10 +3,11 @@
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are not kept here: they go to `docs/archive/TESTING-done-YYYY-MM-DD.md` at the end of each day
 (one file per day, never read at the start of a session).
-New items get the next free number (next: 338).
+New items get the next free number (next: 339).
 
 ## Open
 
+- [ ] 338. (0.15.138) XY pad, 'The values with the names' on: while you move the handle the numbers refresh about 4 times a second (easier to read), and show the exact value as soon as it stops. Try on a Basic and a Corners pad. If it is still too busy or too slow, tell me (it is one number, 0.25 s).
 - [ ] 337. (0.15.137) Corners XY pad (parameters from different racks): the color gradient in the four corners is smooth, rounded (each corner's color fades with the distance from it) instead of angular with seams along the diagonals; the middle is dark, the corners keep their rack's color. Check it is still readable (texts, handle), also in Daylight, and that it costs no noticeable CPU (it is drawn as 12 x 12 small cells, colors worked out once).
 - [ ] 335. (0.15.134) A control that is not shown keeps acting. XY pad with Inertia or Spring behavior: give the handle a push, then at once switch to another page (or close the Performance view): the handle keeps gliding / returns to its rest place and the FX parameters follow (hear or watch them in the FX window). Back on the page, the handle is where it ended. Check also a pad that is not moving costs nothing (CPU the same as before) and that nothing else acts differently on the visible page.
 - [ ] 334. (0.15.133) The color drop-downs of the Inspector (frame Border and Title color, line Color, Panel text...) no longer show the Dear ImGui 'conflicting ID' error when opened: the first 'Panel text' (the default) and the theme one are different entries.
