@@ -896,6 +896,7 @@ function perf_xy_axis_options(c, a)
                                   local _, v = reaper.TrackFX_GetFormattedParamValue(tr, fxi, pm.idx)
                                   ig.TextDisabled(ctx, ('Value now: %s'):format(v or ''))
                                 end })
+      perf_midi_axis_options(c, a)                              -- (the MIDI message that moves this axis)
     end
   end
   ig.PopID(ctx)

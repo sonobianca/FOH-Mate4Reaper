@@ -211,10 +211,10 @@ function perf_new_params(label, kind)
 end
 
 -- what only some kinds of control keep, as k=v pairs (values: s text, n number, b yes / no)
-PERF_EXTRA = { label = { 'text', 'multi', 'ha', 'va', 'size', 'font' }, frame = { 'title', 'title_bottom', 'title_ha', 'title_box', 'title_in', 'col', 'tcol', 'bg' }, valuebox = { 'editable', 'msrc', 'mkey', 'psrc', 'pkey' }, encoder = { 'psrc', 'pkey', 'mk', 'mn', 'mc', 'mm', 'mpu' }, slider = { 'psrc', 'pkey', 'mk', 'mn', 'mc', 'mm', 'mpu' }, button = { 'mk', 'mn', 'mc' }, meter = { 'mrack', 'mpt', 'mrd', 'mfx', 'pfx', 'fxs', 'srack', 'spoint', 'srd', 'sscale', 'slevel', 'ms', 'dr', 'drw', 'lfs', 'fxv' }, xy = { 'pad', 'fall', 'behav', 'bw', 'bfr', 'bbo', 'bk', 'bd', 'bst', 'cen', 'ret', 'marks', 'grid', 'ycap', 'ycen', 'yret', 'ytr', 'yfx', 'yidx', 'ypname', 'ykind', 'yrow' }, line = { 'end1', 'end2', 'pattern', 'thick', 'col' } }
+PERF_EXTRA = { label = { 'text', 'multi', 'ha', 'va', 'size', 'font' }, frame = { 'title', 'title_bottom', 'title_ha', 'title_box', 'title_in', 'col', 'tcol', 'bg' }, valuebox = { 'editable', 'msrc', 'mkey', 'psrc', 'pkey', 'mk', 'mn', 'mc', 'mm', 'mpu' }, encoder = { 'psrc', 'pkey', 'mk', 'mn', 'mc', 'mm', 'mpu' }, slider = { 'psrc', 'pkey', 'mk', 'mn', 'mc', 'mm', 'mpu' }, button = { 'mk', 'mn', 'mc' }, meter = { 'mrack', 'mpt', 'mrd', 'mfx', 'pfx', 'fxs', 'srack', 'spoint', 'srd', 'sscale', 'slevel', 'ms', 'dr', 'drw', 'lfs', 'fxv' }, xy = { 'pad', 'fall', 'behav', 'bw', 'bfr', 'bbo', 'bk', 'bd', 'bst', 'cen', 'ret', 'marks', 'grid', 'ycap', 'ycen', 'yret', 'ytr', 'yfx', 'yidx', 'ypname', 'ykind', 'yrow', 'ymk', 'ymn', 'ymc', 'ymm', 'ympu', 'mk', 'mn', 'mc', 'mm', 'mpu' }, line = { 'end1', 'end2', 'pattern', 'thick', 'col' } }
 function perf_xesc(t) return ((t or ''):gsub('[%%,;=\n\r]', function(ch) return ('%%%02X'):format(ch:byte()) end)) end
 PERF_XY_SLOTS = { 'x', 'y', 'x2', 'y2' }          -- the parameters of an XY pad: x is the pad's own params, the others pm.y, pm.x2, pm.y2
-PERF_XY_SUF = { 'cap', 'cen', 'ret', 'tr', 'fx', 'idx', 'pname', 'kind', 'row' }
+PERF_XY_SUF = { 'cap', 'cen', 'ret', 'tr', 'fx', 'idx', 'pname', 'kind', 'row', 'mk', 'mn', 'mc', 'mm', 'mpu' }
 for _, pre in ipairs({ 'x2', 'y2' }) do         -- (the names the second pair is kept under; y's are in the list above)
   for _, suf in ipairs(PERF_XY_SUF) do PERF_EXTRA.xy[#PERF_EXTRA.xy + 1] = pre .. suf end
 end
@@ -230,6 +230,7 @@ function perf_extra_encode(c)
       if y then
         t[a .. 'cap'], t[a .. 'cen'], t[a .. 'ret'], t[a .. 'tr'], t[a .. 'fx'], t[a .. 'idx'], t[a .. 'pname'] = y.caption, y.cen, y.ret, y.tr, y.fx, y.idx, y.pname
         t[a .. 'kind'] = y.kind
+        t[a .. 'mk'], t[a .. 'mn'], t[a .. 'mc'], t[a .. 'mm'], t[a .. 'mpu'] = y.mk, y.mn, y.mc, y.mm, y.mpu
         t[a .. 'row'] = (y.tr and y.row) and param_row_encode(perf_row(perf_axis(c, a))) or nil
       end
     end
@@ -260,6 +261,7 @@ function perf_extra_decode(c, str)
       if y.tr and pm[a .. 'row'] and pm[a .. 'row'] ~= '' then y.row = param_row_decode(pm[a .. 'row']) end
       if pm[a .. 'cap'] and pm[a .. 'cap'] ~= '' then y.caption = pm[a .. 'cap'] end
       y.cen, y.ret = pm[a .. 'cen'] == true, pm[a .. 'ret'] == true
+      if pm[a .. 'mk'] and pm[a .. 'mk'] ~= '' then y.mk, y.mn, y.mc, y.mm, y.mpu = pm[a .. 'mk'], pm[a .. 'mn'], pm[a .. 'mc'], pm[a .. 'mm'], pm[a .. 'mpu'] end
       pm[a] = y
       for _, suf in ipairs(PERF_XY_SUF) do pm[a .. suf] = nil end
     end

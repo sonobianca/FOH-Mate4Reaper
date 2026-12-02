@@ -10,11 +10,31 @@
 -- enabled in REAPER's preferences (MIDI_GetRecentInputEvent), read once a frame. In MIDI learn mode (the DIN button) the selected
 -- controls listen: the first message gets assigned to all of them.
 
-PERF_MIDI = { seq = nil, in_t = -10, out_t = -10, listen = false, rt = {}, selkey = '', rows = {}, fbs = {} }
+PERF_MIDI = { seq = nil, in_t = -10, out_t = -10, listen = false, rt = {}, selkey = '', rows = {}, fbs = {}, xy = {} }
 -- feedback to the controller (LED rings, motorised faders): on or off, and which MIDI output (an index of REAPER's MIDI outputs)
 PERF_MIDI.fb = reaper.GetExtState(EXT_SECTION, 'midi_fb') == '1'
 PERF_MIDI.out = tonumber(reaper.GetExtState(EXT_SECTION, 'midi_out'))
-PERF_MIDI_TYPES = { encoder = true, slider = true, button = true }               -- what a message can drive
+PERF_MIDI_TYPES = { encoder = true, slider = true, button = true }               -- what a message can drive (and a value box you can type in)
+PERF_MIDI_TYPE_NAMES = { encoder = 'Encoder', slider = 'Slider', button = 'Button', xy = 'XY pad', valuebox = 'Value box' }
+
+-- does the control take a message? Encoders, sliders and buttons; a value box you can type in; an XY pad (one for each axis)
+function perf_midi_can(c)
+  if PERF_MIDI_TYPES[c.type] or c.type == 'xy' then return true end
+  return c.type == 'valuebox' and c.params.tr ~= nil and c.params.editable == true and not c.params.msrc and not c.params.psrc
+end
+
+-- The things that take a message in a control, as units: the control itself, or for an XY pad each of its axes (kept in the axis'
+-- own settings). A unit has id, type, params (where the assignment is kept), and for an axis: c (the pad) and axis.
+local XY_AXIS_NAMES = { x = 'X axis', y = 'Y axis', x2 = 'X2 axis', y2 = 'Y2 axis' }
+function perf_midi_units(c)
+  if c.type ~= 'xy' then return perf_midi_can(c) and { c } or {} end
+  local out = {}
+  for _, a in ipairs(PERF_XY_ORDER[c.params.pad or 'basic'] or PERF_XY_ORDER.basic) do
+    local ax = perf_axis(c, a)
+    out[#out + 1] = { id = c.id .. ':' .. a, type = 'xy', params = ax.params, c = c, axis = a, axname = XY_AXIS_NAMES[a] or a }
+  end
+  return out
+end
 PERF_MIDI_KINDS = { { 'cc', 'CC' }, { 'note', 'Note' } }
 PERF_MIDI_MODES = { { 'abs', 'Absolute' }, { 'rel1', 'Relative: two\'s complement' }, { 'rel2', 'Relative: sign bit' },
                     { 'rel3', 'Relative: offset (64 = no move)' } }
@@ -23,7 +43,7 @@ PERF_MIDI_NOTES = { 'C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 
 -- the assignment of a control: { kind, num, ch, mode, pu } or nil
 function perf_midi_of(c)
   local pm = c.params
-  if not PERF_MIDI_TYPES[c.type] or not pm.mk then return nil end
+  if not pm.mk then return nil end
   return { kind = pm.mk, num = pm.mn or 0, ch = pm.mc or -1, mode = pm.mm or 'abs', pu = pm.mpu == true }
 end
 
@@ -43,6 +63,33 @@ function perf_midi_assign(c, msg)
   PERF_MIDI.rt[c.id] = nil
 end
 
+-- an XY pad in MIDI learn: the first message goes to its first axis (X), the next different one to the next (Y...). Returns true while
+-- the pad still waits for more.
+local function assign_xy(c, msg)
+  local st = PERF_MIDI.xy[c.id]
+  if not st then st = { i = 1 }; PERF_MIDI.xy[c.id] = st end
+  local units = perf_midi_units(c)
+  local u
+  while st.i <= #units do                                        -- (an axis with no parameter is left out)
+    local cand = units[st.i]
+    local A = perf_xy_axis(c, cand.axis)
+    if A.live then u = cand; break end
+    st.i = st.i + 1
+  end
+  if not u then PERF_MIDI.xy[c.id] = nil; return false end
+  if st.last and st.last.kind == msg.kind and st.last.num == msg.num and st.last.ch == msg.ch then return true end   -- (the same message still coming)
+  perf_midi_assign(u, msg)
+  st.last = { kind = msg.kind, num = msg.num, ch = msg.ch }
+  st.i = st.i + 1
+  if st.only then PERF_MIDI.xy[c.id] = nil; return false end                 -- (one axis asked for: done)
+  -- more axes to come?
+  for j = st.i, #units do
+    if perf_xy_axis(c, units[j].axis).live then return true end
+  end
+  PERF_MIDI.xy[c.id] = nil
+  return false
+end
+
 function perf_midi_clear(c)
   local pm = c.params
   pm.mk, pm.mn, pm.mc, pm.mm, pm.mpu = nil, nil, nil, nil, nil
@@ -52,6 +99,13 @@ end
 -- what a message moves: get() the position 0..1, set(n) puts it there. The linked FX parameter, or an XY pad's property.
 local function target(c)
   local pm = c.params
+  if c.type == 'xy' then                                         -- one axis of an XY pad
+    local A = perf_xy_axis(c.c, c.axis)
+    if A.live then
+      return function() return clamp(A.cpos, 0, 1) end, function(n) perf_xy_apply(A, clamp(n, 0, 1)) end
+    end
+    return nil
+  end
   if pm.psrc then
     local pr = perf_prop(c)
     if pr then return function() return pr.norm end, pr.apply end
@@ -106,7 +160,9 @@ end
 
 -- one message drives the controls assigned to it
 local function drive(msg)
-  for _, c in ipairs(PERF_CTLS) do
+  local units = {}
+  for _, c0 in ipairs(PERF_CTLS) do for _, u in ipairs(perf_midi_units(c0)) do units[#units + 1] = u end end
+  for _, c in ipairs(units) do
     local a = perf_midi_of(c)
     if a and a.kind == msg.kind and a.num == msg.num and (a.ch < 0 or a.ch == msg.ch) then
       local get, set = target(c)
@@ -240,7 +296,7 @@ end
 -- the selected controls that a message can be assigned to
 local function learners()
   local out = {}
-  for _, c in ipairs(perf_selection()) do if PERF_MIDI_TYPES[c.type] then out[#out + 1] = c end end
+  for _, c in ipairs(perf_selection()) do if perf_midi_can(c) then out[#out + 1] = c end end
   return out
 end
 
@@ -250,13 +306,16 @@ local function handle(msg)
     local nrows = 0
     if S.view == 'quick' then for _ in pairs(PERF_MIDI.rows) do nrows = nrows + 1 end end
     if #sel > 0 or nrows > 0 then
-      for _, c in ipairs(sel) do perf_midi_assign(c, msg) end
+      local waiting = false                                              -- (an XY pad with an axis still to learn keeps listening)
+      for _, c in ipairs(sel) do
+        if c.type == 'xy' then waiting = assign_xy(c, msg) or waiting else perf_midi_assign(c, msg) end
+      end
       for _, e in pairs(nrows > 0 and PERF_MIDI.rows or {}) do
         if valid(e.tr) then params_update(e.tr, e.guid, e.idx, { mk = msg.kind, mn = msg.num, mc = msg.ch }) end
         PERF_MIDI.rt['r:' .. e.guid .. ':' .. e.idx] = nil
       end
       PERF_MIDI.rowcache = nil
-      PERF_MIDI.listen = false                                           -- (done: the next message does not assign again)
+      PERF_MIDI.listen = waiting                                         -- (done: the next message does not assign again)
       if #sel > 0 then perf_save('MIDI assignment') end
       return
     end
@@ -336,10 +395,11 @@ function perf_midi_overlay(dl, g)
   if key ~= PERF_MIDI.selkey then PERF_MIDI.selkey = key; PERF_MIDI.listen = key ~= '' end     -- (picking controls makes them listen)
   local pulse = 0.5 + 0.5 * math.sin(reaper.time_precise() * 5)
   for _, c in ipairs(PERF_CTLS) do
-    if PERF_MIDI_TYPES[c.type] and perf_visible(c, g) then
+    if perf_midi_can(c) and perf_visible(c, g) then
       local x1, y1, x2, y2 = perf_bounds(c, g)
       x1, y1, x2, y2 = x1 + 1, y1 + 1, x2 - 1, y2 - 1
-      local on, a = PERF_SELSET[c.id], perf_midi_of(c)
+      local on, a = PERF_SELSET[c.id], nil
+      for _, u in ipairs(perf_midi_units(c)) do if perf_midi_of(u) then a = true; break end end
       if on then
         local k = (PERF_MIDI.listen and pulse or 1)
         for i = 3, 1, -1 do
@@ -493,7 +553,6 @@ end
 ---------------------------------------------------------------- the list of assignments
 
 PERF_MIDI_LIST = { find = '', page = '', typ = '', kind = '', ch = '', show = 'assigned', sort = 'page', desc = false, sel = {} }
-PERF_MIDI_TYPE_NAMES = { encoder = 'Encoder', slider = 'Slider', button = 'Button' }
 
 local function list_combo(id, width, cur_label, items, cur_key)
   local picked
@@ -560,19 +619,21 @@ function draw_perf_midi_list()
     local items = {}
     local pidx = {}
     for i, pg in ipairs(PERF_PAGES) do pidx[pg.id] = { i, pg.name } end
-    for _, c in ipairs(S.view == 'perf' and PERF_CTLS or {}) do          -- (only the view being used: the two do not overlap)
-      if PERF_MIDI_TYPES[c.type] then
+    for _, c0 in ipairs(S.view == 'perf' and PERF_CTLS or {}) do          -- (only the view being used: the two do not overlap)
+      for _, c in ipairs(perf_midi_units(c0)) do                          -- (a control, or each axis of an XY pad)
         local pm = c.params
-        local name = (pm.caption and pm.caption ~= '' and pm.caption) or pm.pname or (PERF_MIDI_TYPE_NAMES[c.type] .. ' ' .. c.id)
-        items[#items + 1] = { key = 'c:' .. c.id, a = perf_midi_of(c), name = name, id = c.id, pg = pidx[c.page] or { 99, '?' }, typ = c.type,
-          typname = PERF_MIDI_TYPE_NAMES[c.type], order = (pidx[c.page] and pidx[c.page][1] or 99) * 1e6 + c.row * 1000 + c.col, page_id = c.page,
+        local pad = c0.params
+        local base = (pad.caption and pad.caption ~= '' and pad.caption) or pm.pname or (PERF_MIDI_TYPE_NAMES[c0.type] .. ' ' .. c0.id)
+        local name = c0.type == 'xy' and (((pad.caption and pad.caption ~= '') and pad.caption or ('XY pad ' .. c0.id)) .. '  -  ' .. c.axname) or base
+        items[#items + 1] = { key = 'c:' .. c.id, a = perf_midi_of(c), name = name, id = c.id, pg = pidx[c0.page] or { 99, '?' }, typ = c0.type,
+          typname = PERF_MIDI_TYPE_NAMES[c0.type], order = (pidx[c0.page] and pidx[c0.page][1] or 99) * 1e6 + c0.row * 1000 + c0.col, page_id = c0.page,
           put = function(ch)
             for k, v in pairs(ch) do pm[k] = (v ~= false) and v or nil end
             PERF_MIDI.rt[c.id] = nil
             perf_save('MIDI assignment')
           end,
-          go = function() PERF_PAGE_ID, PERF_SEL, PERF_MULTI = c.page, c.id, { [c.id] = true }; S.view = S.view == 'rack' and 'perf' or S.view end,
-          selected = PERF_SELSET[c.id] == true }
+          go = function() PERF_PAGE_ID, PERF_SEL, PERF_MULTI = c0.page, c0.id, { [c0.id] = true }; S.view = S.view == 'rack' and 'perf' or S.view end,
+          selected = PERF_SELSET[c0.id] == true }
       end
     end
     for ti, tr in ipairs(S.view == 'quick' and racks or {}) do
@@ -781,22 +842,35 @@ local function badge_rect(c, g)
   return x2 - s - 3, y1 + 3, s
 end
 
+-- the unit of a control that has an assignment (its first), or nil
+local function first_assigned(c)
+  for _, u in ipairs(perf_midi_units(c)) do if perf_midi_of(u) then return u end end
+end
+
 function perf_midi_badges(dl, g)
   for _, c in ipairs(PERF_CTLS) do
-    if PERF_MIDI_TYPES[c.type] and c.params.mk and perf_visible(c, g) then
-      local x, y, s = badge_rect(c, g)
-      perf_midi_badge(dl, x, y, s, perf_midi_text(perf_midi_of(c)))
+    if perf_visible(c, g) then
+      local u = first_assigned(c)
+      if u then
+        local x, y, s = badge_rect(c, g)
+        local nn = 0
+        for _, u2 in ipairs(perf_midi_units(c)) do if perf_midi_of(u2) then nn = nn + 1 end end
+        perf_midi_badge(dl, x, y, s, nn > 1 and (nn .. ' MIDI assignments') or perf_midi_text(perf_midi_of(u)))
+      end
     end
   end
 end
 
--- the control whose badge is under (mx, my), if any
+-- the unit (its list key) whose control has its badge under (mx, my), if any
 function perf_midi_badge_at(g, mx, my)
   for i = #PERF_CTLS, 1, -1 do
     local c = PERF_CTLS[i]
-    if PERF_MIDI_TYPES[c.type] and c.params.mk and perf_visible(c, g) then
-      local x, y, s = badge_rect(c, g)
-      if mx >= x and mx <= x + s and my >= y and my <= y + s then return c.id end
+    if perf_visible(c, g) then
+      local u = first_assigned(c)
+      if u then
+        local x, y, s = badge_rect(c, g)
+        if mx >= x and mx <= x + s and my >= y and my <= y + s then return u.id end
+      end
     end
   end
 end
@@ -824,7 +898,9 @@ function perf_midi_feedback()
     PERF_MIDI.out_t = now
   end
   if S.view == 'perf' then
-    for _, c in ipairs(PERF_CTLS) do
+    local units = {}
+    for _, c0 in ipairs(PERF_CTLS) do for _, u in ipairs(perf_midi_units(c0)) do units[#units + 1] = u end end
+    for _, c in ipairs(units) do
       local a = perf_midi_of(c)
       if a then
         local get = target(c)
@@ -878,4 +954,24 @@ function perf_midi_feedback_ui()
     reaper.SetExtState(EXT_SECTION, 'midi_out', k, true)
   end
   if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'The MIDI output the values are sent to. It must be enabled in REAPER, Preferences > MIDI Devices (the outputs list).') end
+end
+
+-- the MIDI section of one axis of an XY pad, in the pad's Inspector (the axis' own section)
+function perf_midi_axis_options(c, a)
+  local units = perf_midi_units(c)
+  local u, idx
+  for i, x in ipairs(units) do if x.axis == a then u, idx = x, i end end
+  if not u then return end
+  local pm = u.params
+  if section_header('MIDI', false, true, 2) then
+    perf_midi_fields(perf_midi_of(u),
+      function(ch) for k, v in pairs(ch) do pm[k] = (v ~= false) and v or nil end; PERF_MIDI.rt[u.id] = nil; perf_save('MIDI assignment') end,
+      function() perf_midi_clear(u); perf_save('Clear a MIDI assignment') end,
+      function()
+        S.midi_learn, PERF_MIDI.listen = true, true
+        PERF_SEL, PERF_MULTI = c.id, { [c.id] = true }
+        PERF_MIDI.selkey = c.id .. ','
+        PERF_MIDI.xy[c.id] = { i = idx, only = true }                    -- (this axis only)
+      end, false, 'x' .. u.id)
+  end
 end
