@@ -3,11 +3,11 @@
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are not kept here: they go to `docs/archive/TESTING-done-YYYY-MM-DD.md` at the end of each day
 (one file per day, never read at the start of a session).
-New items get the next free number (next: 337).
+New items get the next free number (next: 338).
 
 ## Open
 
-- [ ] 336. (0.15.136) XY pad Inspector, the Parameters square: each axis now has a 2 x 2 grid of buttons (not on a Corners pad): top row the parameter link (chain) and 'go back to the default when released'; bottom row the bookmark (use the current value as the default) and the crosshair (center the default on the pad, lit while on, greyed until the axis has a default). Y axes on the left of the square, X axes under it. The axis sections no longer have these two (the Default box stays). Check Basic and Pairs pads: nothing overlaps, the square is a little bigger at least (100 px), all four buttons work on X and Y.
+- [ ] 337. (0.15.137) Corners XY pad (parameters from different racks): the color gradient in the four corners is smooth, rounded (each corner's color fades with the distance from it) instead of angular with seams along the diagonals; the middle is dark, the corners keep their rack's color. Check it is still readable (texts, handle), also in Daylight, and that it costs no noticeable CPU (it is drawn as 12 x 12 small cells, colors worked out once).
 - [ ] 335. (0.15.134) A control that is not shown keeps acting. XY pad with Inertia or Spring behavior: give the handle a push, then at once switch to another page (or close the Performance view): the handle keeps gliding / returns to its rest place and the FX parameters follow (hear or watch them in the FX window). Back on the page, the handle is where it ended. Check also a pad that is not moving costs nothing (CPU the same as before) and that nothing else acts differently on the visible page.
 - [ ] 334. (0.15.133) The color drop-downs of the Inspector (frame Border and Title color, line Color, Panel text...) no longer show the Dear ImGui 'conflicting ID' error when opened: the first 'Panel text' (the default) and the theme one are different entries.
 - [ ] 324. (0.15.105) Padding inside the inspector's boxes and frames: sliders, drop-downs, text fields, the Min / Max range bars and the buttons on the right no longer touch the box's right border: they stop 8 pixels short of it. Look at the XY pad inspector (Behaviour sliders, Name and control, Direction and default, the axis sections), the Control inspector of other controls, the Parameters inspector in quick access and Settings: nothing cut off, nothing overlapping, and nothing left too narrow.

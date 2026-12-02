@@ -570,12 +570,36 @@ function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
       return perf_xy_mixcolor(parts, day)
     end
     if corners then
-      local mx, my = math.floor(mid_x), math.floor(mid_y)
-      local nothing, mt, ml, mr, mb = wc({}), wc({ x = .5, y = .5 }), wc({ x = .5, x2 = .5 }), wc({ y = .5, y2 = .5 }), wc({ x2 = .5, y2 = .5 })
-      ig.DrawList_AddRectFilledMultiColor(dl, x1, y1, mx, my, wc({ x = 1 }), mt, nothing, ml)
-      ig.DrawList_AddRectFilledMultiColor(dl, mx, y1, x2, my, mt, wc({ y = 1 }), mr, nothing)
-      ig.DrawList_AddRectFilledMultiColor(dl, x1, my, mx, y2, ml, nothing, mb, wc({ x2 = 1 }))
-      ig.DrawList_AddRectFilledMultiColor(dl, mx, my, x2, y2, nothing, mr, wc({ y2 = 1 }), mb)
+      -- each corner's color fades with the distance from it (smoothly, so no seams show along the diagonals): a grid of small
+      -- cells, each blended between its four corner colors. The colors are worked out once (they only change with the racks).
+      local N = 12
+      local key = tostring(day)
+      for _, a in ipairs(PERF_XY_SLOTS) do key = key .. ':' .. (A4[a].live and base4[a] or 0) end
+      local g = PERF_MM[c.id .. ':grad']
+      if not g or g.key ~= key then
+        g = { key = key }
+        local slots = { { 'x', -1, 1 }, { 'y', 1, 1 }, { 'x2', -1, -1 }, { 'y2', 1, -1 } }      -- (the corners: top left, top right, bottom left, bottom right)
+        for j = 0, N do
+          for i = 0, N do
+            local u, v = i / N * 2 - 1, 1 - j / N * 2
+            local list = {}
+            for _, sl in ipairs(slots) do
+              local d = math.sqrt((u - sl[2]) ^ 2 + (v - sl[3]) ^ 2)
+              local t = clamp(1 - d / 1.5, 0, 1)
+              list[sl[1]] = t * t * (3 - 2 * t)
+            end
+            g[j * (N + 1) + i] = wc(list)
+          end
+        end
+        PERF_MM[c.id .. ':grad'] = g
+      end
+      local cw, chh = (x2 - x1) / N, (y2 - y1) / N
+      for j = 0, N - 1 do
+        for i = 0, N - 1 do
+          ig.DrawList_AddRectFilledMultiColor(dl, x1 + i * cw, y1 + j * chh, x1 + (i + 1) * cw + 0.5, y1 + (j + 1) * chh + 0.5,
+            g[j * (N + 1) + i], g[j * (N + 1) + i + 1], g[(j + 1) * (N + 1) + i + 1], g[(j + 1) * (N + 1) + i])
+        end
+      end
     else
       local inv = {}
       for _, a in ipairs(PERF_XY_SLOTS) do inv[a] = A4[a].live and A4[a].M.inv == true end
