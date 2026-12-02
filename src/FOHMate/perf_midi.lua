@@ -10,7 +10,10 @@
 -- enabled in REAPER's preferences (MIDI_GetRecentInputEvent), read once a frame. In MIDI learn mode (the DIN button) the selected
 -- controls listen: the first message gets assigned to all of them.
 
-PERF_MIDI = { seq = nil, in_t = -10, out_t = -10, listen = false, rt = {}, selkey = '', rows = {} }
+PERF_MIDI = { seq = nil, in_t = -10, out_t = -10, listen = false, rt = {}, selkey = '', rows = {}, fbs = {} }
+-- feedback to the controller (LED rings, motorised faders): on or off, and which MIDI output (an index of REAPER's MIDI outputs)
+PERF_MIDI.fb = reaper.GetExtState(EXT_SECTION, 'midi_fb') == '1'
+PERF_MIDI.out = tonumber(reaper.GetExtState(EXT_SECTION, 'midi_out'))
 PERF_MIDI_TYPES = { encoder = true, slider = true, button = true }               -- what a message can drive
 PERF_MIDI_KINDS = { { 'cc', 'CC' }, { 'note', 'Note' } }
 PERF_MIDI_MODES = { { 'abs', 'Absolute' }, { 'rel1', 'Relative: two\'s complement' }, { 'rel2', 'Relative: sign bit' },
@@ -129,7 +132,7 @@ local function drive(msg)
             if math.abs(v - cur) <= 0.02 or (rt.prev and (rt.prev - cur) * (v - cur) <= 0) then rt.eng = true else rt.prev = v end
             if not rt.eng then v = nil end
           end
-          if v then set(v); rt.last = v; rt.eng = true end
+          if v then set(v); rt.last = v; rt.eng = true; PERF_MIDI.fbs['c:' .. c.id] = math.floor(v * 127 + 0.5) end      -- (what comes in is not sent back)
         else
           local d = rel_step(a.mode, msg.val)
           if d ~= 0 then set(clamp(get() + d / 100, 0, 1)) end
@@ -224,7 +227,7 @@ local function drive_rows(msg)
             if math.abs(v - cur) <= 0.02 or (rt.prev and (rt.prev - cur) * (v - cur) <= 0) then rt.eng = true else rt.prev = v end
             if not rt.eng then v = nil end
           end
-          if v then set(v); rt.last = v; rt.eng = true end
+          if v then set(v); rt.last = v; rt.eng = true; PERF_MIDI.fbs['r:' .. row_key(e.tr, e.r)] = math.floor(v * 127 + 0.5) end
         else
           local d = rel_step(a.mode, msg.val)
           if d ~= 0 then set(clamp(get() + d / 100, 0, 1)) end
@@ -516,6 +519,8 @@ function draw_perf_midi_list()
   if vis then
     CONFIRM_HOST = 'midilist'                                   -- a question asked here opens here
     local L = PERF_MIDI_LIST
+    perf_midi_feedback_ui()
+    ig.Spacing(ctx)
     -- the search box, then the filters: they flow onto the next line when the window is narrow
     local avail = ig.GetContentRegionAvail(ctx)
     local sp = select(1, ig.GetStyleVar(ctx, ig.StyleVar_ItemSpacing()))
@@ -794,4 +799,83 @@ function perf_midi_badge_at(g, mx, my)
       if mx >= x and mx <= x + s and my >= y and my <= y + s then return c.id end
     end
   end
+end
+
+---------------------------------------------------------------- feedback to the controller
+
+-- The values of the assigned controls (Performance view) or rows (Quick access view) are sent back to the controller as the same CC or
+-- note, so LED rings and motorised faders follow what is moved on the screen, by the mouse, by the FX or by automation. Only what
+-- changed is sent, at most 30 times a second; what came in from the controller is not sent back. The orange LED blinks.
+function perf_midi_feedback()
+  local out = PERF_MIDI.out
+  if not PERF_MIDI.fb or not out or not reaper.StuffMIDIMessage then return end
+  local now = reaper.time_precise()
+  if now - (PERF_MIDI.fbt or 0) < 0.033 then return end
+  PERF_MIDI.fbt = now
+  if PERF_MIDI.fbview ~= S.view then PERF_MIDI.fbview = S.view; PERF_MIDI.fbs = {} end        -- (another view: its values are sent afresh)
+  local sent = PERF_MIDI.fbs
+  local function emit(a, key, v)                                         -- v: 0..1
+    local n = math.floor(clamp(v, 0, 1) * 127 + 0.5)
+    if sent[key] == n then return end
+    sent[key] = n
+    local ch = a.ch >= 0 and a.ch or 0
+    if a.kind == 'cc' then reaper.StuffMIDIMessage(16 + out, 0xB0 | ch, a.num, n)
+    else reaper.StuffMIDIMessage(16 + out, (n > 0 and 0x90 or 0x80) | ch, a.num, n) end
+    PERF_MIDI.out_t = now
+  end
+  if S.view == 'perf' then
+    for _, c in ipairs(PERF_CTLS) do
+      local a = perf_midi_of(c)
+      if a then
+        local get = target(c)
+        if get then
+          local v = get()
+          if c.type == 'button' then
+            local lo, hi = c.params.off_val or 0, c.params.on_val or 1
+            v = (math.abs(v - hi) < math.abs(v - lo)) and 1 or 0
+          end
+          emit(a, 'c:' .. c.id, v)
+        end
+      end
+    end
+  elseif S.view == 'quick' then
+    for _, e in ipairs(assigned_rows()) do
+      local a = perf_midi_of_row(e.r)
+      local get, _, kind = row_target(e.tr, e.r)
+      if a and get then
+        local v = get()
+        if kind.kind == 'toggle' then v = v > 0.5 and 1 or 0 end
+        emit(a, 'r:' .. row_key(e.tr, e.r), v)
+      end
+    end
+  end
+end
+
+-- the feedback choice in the MIDI assignments window: on / off, and the output (REAPER's MIDI outputs)
+function perf_midi_feedback_ui()
+  local rv, v = ig.Checkbox(ctx, 'Feedback to the controller (LED rings, motorised faders)##mlfb', PERF_MIDI.fb == true)
+  if rv then
+    PERF_MIDI.fb = v
+    PERF_MIDI.fbs = {}
+    reaper.SetExtState(EXT_SECTION, 'midi_fb', v and '1' or '0', true)
+  end
+  if ig.IsItemHovered(ctx) then
+    ig.SetTooltip(ctx, 'Sends the value of every assigned control back as the same CC or note, so the controller shows what is on the screen.\nLeave it off for a controller without LED rings or motors: it would only receive what it just sent.')
+  end
+  ig.SameLine(ctx)
+  local outs = { { '', 'No output' } }
+  for i = 0, (reaper.GetNumMIDIOutputs and reaper.GetNumMIDIOutputs() or 0) - 1 do
+    local ok, name = reaper.GetMIDIOutputName(i, '')
+    if ok and name and name ~= '' then outs[#outs + 1] = { tostring(i), name } end
+  end
+  local cur = PERF_MIDI.out and tostring(PERF_MIDI.out) or ''
+  local label = label_of(outs, cur)
+  if cur ~= '' and label == 'No output' then label = 'Output ' .. cur .. ' (not connected)' end
+  local k = list_combo('mlout', 240, label, outs, cur)
+  if k then
+    PERF_MIDI.out = tonumber(k)
+    PERF_MIDI.fbs = {}
+    reaper.SetExtState(EXT_SECTION, 'midi_out', k, true)
+  end
+  if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'The MIDI output the values are sent to. It must be enabled in REAPER, Preferences > MIDI Devices (the outputs list).') end
 end
