@@ -20,3 +20,5 @@
 - [x] 337. (0.15.137) Corners XY pad (parameters from different racks): the color gradient in the four corners is smooth, rounded (each corner's color fades with the distance from it) instead of angular with seams along the diagonals; the middle is dark, the corners keep their rack's color. Check it is still readable (texts, handle), also in Daylight, and that it costs no noticeable CPU (it is drawn as 12 x 12 small cells, colors worked out once). DONE: ok (0.15.137).
 
 - [x] 338. (0.15.141) XY pad, 'The values with the names' on: while you move the handle the numbers refresh 30 times a second (4, 10 and 14 were too slow), and show the exact value as soon as it stops. Try on a Basic and a Corners pad. If it is still too busy or too slow, tell me (it is one number, 0.033 s). DONE: great (0.15.141, 30 fps).
+
+- [x] 339. (0.15.142) The Performance panel reopens on the page that was shown last: click a page tab (or add one), close and reopen the script (or restart REAPER): the same page is shown. If the project has no such page (another project), the first page is shown. Changing page does not mark the project as modified. DONE: ok (0.15.142).
