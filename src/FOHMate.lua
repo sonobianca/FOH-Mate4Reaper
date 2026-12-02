@@ -23,7 +23,7 @@
 
 local _ENV = setmetatable({}, { __index = _G })
 
-VERSION         = '0.15.161'   -- major.minor.revision, shown in the window's title bar
+VERSION         = '0.15.162'   -- major.minor.revision, shown in the window's title bar
 PREFIX          = 'RACK:'   -- track name prefix (case-insensitive); not editable at run time
 GLOW_M          = 6         -- room left around the racks for the selection glow
 NAME_FONT_SIZE  = 16        -- rack name font (bold)
@@ -204,6 +204,7 @@ function loop()
   draw_perf_lib()
   draw_perf_cinsp()
   draw_perf_cpick()
+  draw_perf_midi_list()
   draw_param_picker()
   draw_fx_list()
   draw_scan_window()

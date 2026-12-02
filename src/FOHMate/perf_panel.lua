@@ -1737,7 +1737,7 @@ function draw_perf_panel(w, h, M)
     local nbtn = S.design and 4 or 1                         -- design mode: cog, magnet, grid, pencil; otherwise the pencil
     -- at the very left: the two MIDI LEDs (in, out) stacked, then (Edit mode) the DIN button that turns MIDI learn on
     local ledw = math.max(8, math.floor(th * 0.34))
-    local leftw = ledw + bgap + (can and (th + bgap) or 0)
+    local leftw = ledw + bgap + (can and 2 * (th + bgap) or 0)
     draw_midi_leds(pdl, x + pad, y + pad, ledw, th)
     if can then
       local dx0 = x + pad + ledw + bgap
@@ -1751,6 +1751,15 @@ function draw_perf_panel(w, h, M)
         if not S.midi_learn then PERF_SEL, PERF_MULTI = nil, {} end             -- (leaving MIDI learn: the selection is forgotten)
       end
       if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, S.midi_learn and 'MIDI learn is on: click a control, then send a CC or a note. Click again to leave.' or 'MIDI learn: assign CCs and notes to the controls') end
+      local lx0 = dx0 + th + bgap                                  -- the list of every assignment, right of the DIN button
+      ig.SetCursorScreenPos(ctx, lx0, y + pad)
+      ig.InvisibleButton(ctx, 'perf_midilist', th, th)
+      draw_midi_conn_icon(pdl, lx0, y + pad, th, S.midi_list == true, ig.IsItemHovered(ctx))
+      if ig.IsItemClicked(ctx, 0) then
+        S.midi_list = not S.midi_list
+        if S.midi_list then raise_window('perf_midi_list') end
+      end
+      if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'The list of every MIDI assignment') end
     end
     local tbw = (can and (w - 2 * pad - nbtn * (th + bgap)) or (w - 2 * pad)) - leftw
     local tx0 = x + pad + leftw

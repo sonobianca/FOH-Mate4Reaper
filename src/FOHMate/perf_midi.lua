@@ -288,3 +288,177 @@ function perf_midi_options(c)
     ig.PopTextWrapPos(ctx)
   end
 end
+
+-- the connections icon: three nodes joined together (the button that opens the list of every assignment)
+function draw_midi_conn_icon(dl, x, y, s, on, hov)
+  local ink = perf_ink()
+  local col = (ink & 0xFFFFFF00) | ((on or hov) and 0xFF or 0xC0)
+  if on or hov then ig.DrawList_AddRectFilled(dl, x, y, x + s, y + s, (ink & 0xFFFFFF00) | (on and 0x40 or 0x28), ROUNDING) end
+  ig.DrawList_AddRect(dl, x, y, x + s, y + s, (hov or on) and col or ((ink & 0xFFFFFF00) | 0x80), ROUNDING, 0, hov and 2 or 1)
+  local r = math.max(1.8, s * 0.075)
+  local a, b, c = { x + s * 0.3, y + s * 0.32 }, { x + s * 0.7, y + s * 0.32 }, { x + s * 0.5, y + s * 0.72 }
+  ig.DrawList_AddLine(dl, a[1], a[2], b[1], b[2], col, 1.5)
+  ig.DrawList_AddLine(dl, a[1], a[2], c[1], c[2], col, 1.5)
+  ig.DrawList_AddLine(dl, b[1], b[2], c[1], c[2], col, 1.5)
+  for _, p in ipairs({ a, b, c }) do ig.DrawList_AddCircleFilled(dl, p[1], p[2], r, col, 0) end
+end
+
+---------------------------------------------------------------- the list of assignments
+
+PERF_MIDI_LIST = { find = '', page = '', typ = '', kind = '', ch = '', show = 'assigned', sort = 'page', desc = false }
+PERF_MIDI_TYPE_NAMES = { encoder = 'Encoder', slider = 'Slider', button = 'Button' }
+
+local function list_combo(id, width, cur_label, items, cur_key)
+  local picked
+  ig.SetNextItemWidth(ctx, width)
+  if ig.BeginCombo(ctx, '##' .. id, cur_label) then
+    for _, it in ipairs(items) do
+      if ig.Selectable(ctx, it[2] .. '##' .. id .. it[1], it[1] == cur_key) then picked = it[1] end
+    end
+    ig.EndCombo(ctx)
+  end
+  return picked
+end
+
+local function label_of(items, key) for _, it in ipairs(items) do if it[1] == key then return it[2] end end return items[1][2] end
+
+-- the window: a search box and filters at the top, then one row per control that takes a message, each editable
+function draw_perf_midi_list()
+  if not S.midi_list then return end
+  if is_locked() then S.midi_list = false; return end                            -- (Show mode does not change assignments)
+  perf_load_if_needed()
+  local vis, open = begin_window('perf_midi_list', 'MIDI assignments', 820, 440, true)
+  if vis then
+    local L = PERF_MIDI_LIST
+    -- the search box, then the filters
+    ig.SetNextItemWidth(ctx, 220)
+    local rv, t = ig.InputTextWithHint(ctx, '##mlfind', 'Search: a control, a page, CC 74...', L.find)
+    if rv then L.find = t end
+    ig.SameLine(ctx)
+    local pages = { { '', 'All pages' } }
+    for _, pg in ipairs(PERF_PAGES) do pages[#pages + 1] = { pg.id, pg.name } end
+    local k = list_combo('mlpage', 120, label_of(pages, L.page), pages, L.page)
+    if k then L.page = k end
+    ig.SameLine(ctx)
+    local types = { { '', 'All controls' }, { 'encoder', 'Encoders' }, { 'slider', 'Sliders' }, { 'button', 'Buttons' } }
+    k = list_combo('mltype', 110, label_of(types, L.typ), types, L.typ)
+    if k then L.typ = k end
+    ig.SameLine(ctx)
+    local kinds = { { '', 'CC and notes' }, { 'cc', 'CC only' }, { 'note', 'Notes only' } }
+    k = list_combo('mlkind', 110, label_of(kinds, L.kind), kinds, L.kind)
+    if k then L.kind = k end
+    ig.SameLine(ctx)
+    local chans = { { '', 'All channels' }, { '-1', 'Any channel' } }
+    for i = 1, 16 do chans[#chans + 1] = { tostring(i - 1), 'Channel ' .. i } end
+    k = list_combo('mlch', 110, label_of(chans, L.ch), chans, L.ch)
+    if k then L.ch = k end
+    ig.SameLine(ctx)
+    local shows = { { 'assigned', 'Assigned' }, { 'free', 'Not assigned' }, { 'all', 'Both' } }
+    k = list_combo('mlshow', 110, label_of(shows, L.show), shows, L.show)
+    if k then L.show = k end
+
+    -- the rows that pass the filters
+    local rows, total = {}, 0
+    local low = L.find:lower()
+    local pidx = {}
+    for i, pg in ipairs(PERF_PAGES) do pidx[pg.id] = { i, pg.name } end
+    for _, c in ipairs(PERF_CTLS) do
+      if PERF_MIDI_TYPES[c.type] then
+        total = total + 1
+        local a = perf_midi_of(c)
+        local pm = c.params
+        local name = (pm.caption and pm.caption ~= '' and pm.caption) or pm.pname or (PERF_MIDI_TYPE_NAMES[c.type] .. ' ' .. c.id)
+        local pg = pidx[c.page] or { 99, '?' }
+        local ok = (L.page == '' or c.page == L.page) and (L.typ == '' or c.type == L.typ)
+          and (L.show == 'all' or (L.show == 'assigned') == (a ~= nil))
+          and (L.kind == '' or (a and a.kind == L.kind))
+          and (L.ch == '' or (a and tostring(a.ch) == L.ch))
+        if ok and low ~= '' then
+          local hay = (name .. ' ' .. c.id .. ' ' .. pg[2] .. ' ' .. PERF_MIDI_TYPE_NAMES[c.type] .. ' ' .. perf_midi_text(a)):lower()
+          for w in low:gmatch('%S+') do if not hay:find(w, 1, true) then ok = false; break end end
+        end
+        if ok then rows[#rows + 1] = { c = c, a = a, name = name, pg = pg } end
+      end
+    end
+    local function key(r)
+      if L.sort == 'control' then return r.name:lower() end
+      if L.sort == 'type' then return r.c.type end
+      if L.sort == 'message' then return r.a and ((r.a.kind == 'cc' and 0 or 1000) + r.a.num) or 99999 end
+      return r.pg[1] * 1e6 + r.c.row * 1000 + r.c.col
+    end
+    table.sort(rows, function(x, y)
+      local kx, ky = key(x), key(y)
+      if kx == ky then return x.c.id < y.c.id end
+      if L.desc then return kx > ky end
+      return kx < ky
+    end)
+    ig.TextDisabled(ctx, ('%d of %d controls that take a message'):format(#rows, total))
+
+    local flags = ig.TableFlags_RowBg() | ig.TableFlags_BordersInnerV() | ig.TableFlags_ScrollY() | ig.TableFlags_Resizable()
+    if ig.BeginTable(ctx, 'midi_tbl', 9, flags, 0, -1) then
+      local fixed = ig.TableColumnFlags_WidthFixed()
+      ig.TableSetupScrollFreeze(ctx, 0, 1)
+      local cols = { { 'Control', 'control', ig.TableColumnFlags_WidthStretch(), 0 }, { 'Page', 'page', fixed, 80 }, { 'Type', 'type', fixed, 64 },
+                     { 'Message', 'message', fixed, 80 }, { 'Number', nil, fixed, 76 }, { 'Channel', nil, fixed, 104 },
+                     { 'Mode', nil, fixed, 180 }, { 'Pick up', nil, fixed, 60 }, { '', nil, fixed | ig.TableColumnFlags_NoResize(), 28 } }
+      for _, col in ipairs(cols) do ig.TableSetupColumn(ctx, col[1] == '' and '##del' or col[1], col[3], col[4]) end
+      ig.TableNextRow(ctx, ig.TableRowFlags_Headers())
+      for ci, col in ipairs(cols) do
+        ig.TableSetColumnIndex(ctx, ci - 1)
+        ig.TableHeader(ctx, col[1])
+        if col[2] and ig.IsItemClicked(ctx, 0) then
+          if L.sort == col[2] then L.desc = not L.desc else L.sort, L.desc = col[2], false end
+        end
+        if col[2] and ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Click to sort by this column, again to reverse') end
+      end
+      local del
+      for _, r in ipairs(rows) do
+        local c, a, pm = r.c, r.a, r.c.params
+        ig.TableNextRow(ctx)
+        ig.TableSetColumnIndex(ctx, 0)
+        if ig.Selectable(ctx, r.name .. '  (' .. c.id .. ')##ml' .. c.id, PERF_SELSET[c.id] == true) then      -- a click goes to the control
+          PERF_PAGE_ID, PERF_SEL, PERF_MULTI = c.page, c.id, { [c.id] = true }
+        end
+        if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Click: go to this control (its page, selected)') end
+        ig.TableSetColumnIndex(ctx, 1); ig.AlignTextToFramePadding(ctx); ig.Text(ctx, r.pg[2])
+        ig.TableSetColumnIndex(ctx, 2); ig.Text(ctx, PERF_MIDI_TYPE_NAMES[c.type])
+        ig.TableSetColumnIndex(ctx, 3)
+        local kinds2 = { { 'none', '-' }, { 'cc', 'CC' }, { 'note', 'Note' } }
+        local kp = list_combo('k' .. c.id, -1, label_of(kinds2, a and a.kind or 'none'), kinds2, a and a.kind or 'none')
+        if kp == 'none' then perf_midi_clear(c); perf_save('Clear a MIDI assignment')
+        elseif kp then
+          pm.mk = kp
+          if not a then pm.mn, pm.mc, pm.mm = 0, -1, 'abs' end
+          perf_save('MIDI assignment')
+        end
+        if a then
+          ig.TableSetColumnIndex(ctx, 4)
+          ig.SetNextItemWidth(ctx, -1)
+          local rn, n = ig.InputInt(ctx, '##n' .. c.id, a.num, 0, 0)
+          if rn then pm.mn = clamp(n, 0, 127); PERF_MIDI.rt[c.id] = nil end
+          if ig.IsItemDeactivatedAfterEdit(ctx) then perf_save('MIDI assignment') end
+          ig.TableSetColumnIndex(ctx, 5)
+          local chs = { { '-1', 'Any' } }
+          for i = 1, 16 do chs[#chs + 1] = { tostring(i - 1), 'Channel ' .. i } end
+          local kc = list_combo('c' .. c.id, -1, a.ch >= 0 and ('Channel ' .. (a.ch + 1)) or 'Any', chs, tostring(a.ch))
+          if kc then pm.mc = tonumber(kc); perf_save('MIDI assignment') end
+          ig.TableSetColumnIndex(ctx, 6)
+          if c.type ~= 'button' then
+            local km = list_combo('m' .. c.id, -1, label_of(PERF_MIDI_MODES, a.mode), PERF_MIDI_MODES, a.mode)
+            if km then pm.mm = km; perf_save('MIDI assignment') end
+            ig.TableSetColumnIndex(ctx, 7)
+            local rp, vp = ig.Checkbox(ctx, '##p' .. c.id, a.pu)
+            if rp then pm.mpu = vp; PERF_MIDI.rt[c.id] = nil; perf_save('MIDI assignment') end
+          end
+          ig.TableSetColumnIndex(ctx, 8)
+          if ig.SmallButton(ctx, 'x##d' .. c.id) then del = c end
+          if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Remove this assignment') end
+        end
+      end
+      if del then perf_midi_clear(del); perf_save('Clear a MIDI assignment') end
+      ig.EndTable(ctx)
+    end
+    ig.End(ctx)
+  end
+  if not open then S.midi_list = false end
+end
