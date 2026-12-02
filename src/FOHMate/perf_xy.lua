@@ -390,12 +390,7 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
   ig.DrawList_AddCircleFilled(dl, hx, hy, hr, clp.ptr, 0)
   ig.DrawList_AddCircle(dl, hx, hy, hr, hov and mix(clp.col, WHITE, 0.3) or clp.col, 0, 1.5)
   if (X.live and X.dot or Y.live and Y.dot) and (math.abs(vx - hx) > 0.5 or math.abs(vy - hy) > 0.5) then
-    if S.daylight then
-      ig.DrawList_AddCircleFilled(dl, vx, vy, 2.6 * s + 0.6, ENC_POS_COL_DAY, 0)
-      ig.DrawList_AddCircle(dl, vx, vy, 2.6 * s + 0.6, ENC_POS_EDGE_DAY, 0, 1)
-    else
-      ig.DrawList_AddCircleFilled(dl, vx, vy, 2.6 * s + 0.6, ENC_POS_COL, 0)
-    end
+    draw_pos_dot(dl, vx, vy, 2.6 * s + 0.6, clp.body)
   end
 
   -- the tracks

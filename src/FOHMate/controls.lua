@@ -14,7 +14,20 @@
 ENC = {}                    -- per encoder: what the current drag started from
 ENC_DEFAULT_COL = 0xFFD21EFF   -- the default value's mark: yellow
 ENC_POS_COL = 0xFF3D9EFF       -- with a curve and limits, the dot on the ring that shows the parameter's value (the hand is where the control is turned to): pink
-ENC_POS_COL_DAY, ENC_POS_EDGE_DAY = 0xD6006EFF, 0x3A0A24FF   -- the same dot in Daylight: darker, with an outline
+ENC_POS_COL_DAY, ENC_POS_EDGE_DAY = 0xD6006EFF, 0x3A0A24FF   -- (the old pink dot's colors: no longer used)
+
+-- The dot that shows a parameter's value when the control is turned to somewhere else (a curve, a limit, a MIDI controller): it takes
+-- the inverse of the color under it (the ring or the track, `under`), so it is visible on any rack color, with a thin outline of
+-- black or white round it.
+function draw_pos_dot(dl, x, y, r, under)
+  local rgb = ((under or 0x808080FF) >> 8) & 0xFFFFFF
+  local function lum(c) return ((c >> 16) & 255) * 0.3 + ((c >> 8) & 255) * 0.59 + (c & 255) * 0.11 end
+  local inv = 0xFFFFFF ~ rgb
+  if math.abs(lum(inv) - lum(rgb)) < 70 then inv = lum(rgb) > 128 and 0x000000 or 0xFFFFFF end       -- (a mid color: its inverse looks the same)
+  local edge = lum(inv) > 128 and 0x000000FF or 0xFFFFFFFF
+  ig.DrawList_AddCircleFilled(dl, x, y, r + 1, edge, 0)
+  ig.DrawList_AddCircleFilled(dl, x, y, r, (inv << 8) | 0xFF, 0)
+end
 ENC_A0, ENC_A1 = math.rad(135), math.rad(405)   -- screen angles of 7:30 and 4:30 (y points down)
 
 -- a tiny arrow just outside the circle, pointing at it (perpendicular to the circumference)
@@ -238,13 +251,7 @@ function draw_encoder(id, cx, cy, r, norm, o)
     local dr = 2.2 * s
     -- Daylight: a darker, more saturated pink with a thin dark outline, to stand out on the light ring
     local function dot(a)
-      local px, py = cx + math.cos(a) * r, cy + math.sin(a) * r
-      if S.daylight then
-        ig.DrawList_AddCircleFilled(dl, px, py, dr, ENC_POS_COL_DAY, 0)
-        ig.DrawList_AddCircle(dl, px, py, dr, ENC_POS_EDGE_DAY, 0, 1)
-      else
-        ig.DrawList_AddCircleFilled(dl, px, py, dr, ENC_POS_COL, 0)
-      end
+      draw_pos_dot(dl, cx + math.cos(a) * r, cy + math.sin(a) * r, dr + 0.4, o.col)
     end
     if o.style == 'band' then
       local mid, half = (ENC_A0 + ENC_A1) / 2, band_half(o.narrow and 1 - v or v)
@@ -458,12 +465,7 @@ function draw_slider(id, sl, norm, o)
   if (o.dot and cpos) or o.slim then
     local function dot(t)
       local px, py = P(t, sg * gh)
-      if S.daylight then
-        ig.DrawList_AddCircleFilled(dl, px, py, 2.2 * s, ENC_POS_COL_DAY, 0)
-        ig.DrawList_AddCircle(dl, px, py, 2.2 * s, ENC_POS_EDGE_DAY, 0, 1)
-      else
-        ig.DrawList_AddCircleFilled(dl, px, py, 2.2 * s, ENC_POS_COL, 0)
-      end
+      draw_pos_dot(dl, px, py, 2.4 * s, o.col)
     end
     if o.style == 'band' then
       local h = bhalf(v); dot(0.5 - h); dot(0.5 + h)
