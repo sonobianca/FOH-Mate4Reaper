@@ -31,8 +31,8 @@ function perf_xy_axis(c, a)
   A.mm = mm
   A.norm = reaper.TrackFX_GetParamNormalized(tr, fxi, pm.idx)
   local now = reaper.time_precise()
-  -- (the text on the pad is refreshed 10 times a second at most while the value moves: easier to read; it always catches up)
-  if (A.norm ~= mm.norm and now - (mm.t_txt or 0) >= 0.1) or not mm.vtxt or FRAME - (mm.f_txt or -99) >= 30 then
+  -- (the text on the pad is refreshed about 14 times a second at most while the value moves: easier to read; it always catches up)
+  if (A.norm ~= mm.norm and now - (mm.t_txt or 0) >= 0.07) or not mm.vtxt or FRAME - (mm.f_txt or -99) >= 30 then
     local _, txt = reaper.TrackFX_GetFormattedParamValue(tr, fxi, pm.idx)
     mm.vtxt, mm.norm, mm.f_txt, mm.t_txt = param_vtext(txt, A.norm, pm.pname, tr, fxi), A.norm, FRAME, now
   end
