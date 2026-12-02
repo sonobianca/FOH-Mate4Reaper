@@ -23,7 +23,7 @@
 
 local _ENV = setmetatable({}, { __index = _G })
 
-VERSION         = '0.15.184'   -- major.minor.revision, shown in the window's title bar
+VERSION         = '0.15.185'   -- major.minor.revision, shown in the window's title bar
 PREFIX          = 'RACK:'   -- track name prefix (case-insensitive); not editable at run time
 GLOW_M          = 6         -- room left around the racks for the selection glow
 NAME_FONT_SIZE  = 16        -- rack name font (bold)
@@ -91,7 +91,7 @@ math.randomseed(math.floor(reaper.time_precise() * 1000))
 MODULES = {
   'settings', 'context', 'jsfx', 'state', 'helpers', 'modes', 'colors', 'chain', 'tracks',
   'sidechain', 'stereo', 'latency', 'fx_list', 'scan', 'fx_list_ui', 'add_fx_menu', 'setup',
-  'widgets', 'controls', 'range_bar', 'limit_map', 'sidechain_ui', 'curves', 'curve_graph', 'param_tree', 'params', 'racks', 'perf_panel', 'perf_inspector', 'perf_xy', 'perf_meter', 'perf_midi', 'top_bar', 'window'
+  'widgets', 'controls', 'range_bar', 'limit_map', 'sidechain_ui', 'curves', 'curve_graph', 'param_tree', 'params', 'racks', 'perf_panel', 'perf_inspector', 'perf_xy', 'perf_meter', 'perf_macro', 'perf_midi', 'top_bar', 'window'
 }
 
 MODULE_DIR = (debug.getinfo(1, 'S').source:match('^@?(.*[/\\])') or '') .. 'FOHMate/'
@@ -205,6 +205,7 @@ function loop()
   draw_perf_lib()
   draw_perf_cinsp()
   draw_perf_cpick()
+  draw_perf_macro()
   draw_perf_midi_list()
   draw_param_picker()
   draw_fx_list()

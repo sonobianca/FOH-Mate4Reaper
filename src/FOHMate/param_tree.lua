@@ -308,13 +308,17 @@ function draw_tree(P, D, o)
         local ax = cx and (cx - aw - 4) or L
         local tx = cx and (cx + box + 8) or (L + aw + 6)
         if sp.tip and ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, sp.tip) end
+        local on_plus = sp.plus and mx >= ix + iw - 26     -- the + at the right end of the row
+        if sp.plus and on_plus and ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, sp.plus_tip or '') end
         if o.single and sp.sel and ig.IsItemHovered(ctx) and ig.IsMouseDoubleClicked(ctx, 0) then   -- same as the button
           P.sel = { [sp.sel] = true }; P.anchor = sp.sel; picked = true
         end
         if sp.menu and ig.BeginPopupContextItem(ctx, 'pph' .. sp.id) then sp.menu(); ig.EndPopup(ctx) end
         if clicked then
           local toggle = sp.arrow and mx >= ax - 3 and mx <= ax + aw + 3
-          if toggle or (sp.arrow and not sp.sel) then
+          if on_plus then
+            sp.plus()
+          elseif toggle or (sp.arrow and not sp.sel) then
             sp.on_toggle()
           elseif cx and not sp.nobox and mx >= cx - 3 and mx <= cx + box + 3 then
             sp.on_check()
@@ -341,6 +345,12 @@ function draw_tree(P, D, o)
           if ex > px then
             for xx = px, ex, 4 do ig.DrawList_AddRectFilled(dl, xx, midy - 0.5, math.min(xx + 1.5, ex), midy + 1, guide_col) end
           end
+        end
+        if sp.plus then
+          local px = ix + iw - 18
+          ig.DrawList_AddRect(dl, px - 2, midy - 8, px + 14, midy + 8, on_plus and TXT or T.dim, 3, 0, 1)
+          ig.DrawList_AddRectFilled(dl, px + 2, midy - 0.75, px + 10, midy + 0.75, TXT)
+          ig.DrawList_AddRectFilled(dl, px + 5.25, midy - 4, px + 6.75, midy + 4, TXT)
         end
         local rcol = sp.right and (ix + iw * 0.5)           -- the kind and value column: the same place on every line
         local pushed = sp.font and push_bold(sp.font, sp.size)

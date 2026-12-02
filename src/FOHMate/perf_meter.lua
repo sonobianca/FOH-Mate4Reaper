@@ -407,7 +407,7 @@ function perf_meter_pick_key(key)
   if c then
     local pm = c.params
     pm.tr, pm.fx, pm.idx, pm.pname, pm.row = nil, nil, nil, nil, nil
-    pm.msrc, pm.mkey, pm.psrc, pm.pkey = nil, nil, nil, nil
+    pm.msrc, pm.mkey, pm.psrc, pm.pkey, pm.macro = nil, nil, nil, nil, nil
     if kind == 'M' then pm.msrc, pm.mkey = id, what else pm.psrc, pm.pkey = id, what end
     if c.type == 'valuebox' then pm.editable = false end
     perf_save('Link a control')

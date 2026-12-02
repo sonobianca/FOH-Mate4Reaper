@@ -211,7 +211,7 @@ function perf_new_params(label, kind)
 end
 
 -- what only some kinds of control keep, as k=v pairs (values: s text, n number, b yes / no)
-PERF_EXTRA = { label = { 'text', 'multi', 'ha', 'va', 'size', 'font' }, frame = { 'title', 'title_bottom', 'title_ha', 'title_box', 'title_in', 'col', 'tcol', 'bg' }, valuebox = { 'editable', 'msrc', 'mkey', 'psrc', 'pkey', 'mk', 'mn', 'mc', 'mm', 'mpu' }, encoder = { 'psrc', 'pkey', 'mk', 'mn', 'mc', 'mm', 'mpu' }, slider = { 'psrc', 'pkey', 'mk', 'mn', 'mc', 'mm', 'mpu' }, button = { 'mk', 'mn', 'mc' }, meter = { 'mrack', 'mpt', 'mrd', 'mfx', 'pfx', 'fxs', 'srack', 'spoint', 'srd', 'sscale', 'slevel', 'ms', 'dr', 'drw', 'lfs', 'fxv' }, xy = { 'pad', 'fall', 'behav', 'bw', 'bfr', 'bbo', 'bk', 'bd', 'bst', 'cen', 'ret', 'marks', 'grid', 'ycap', 'ycen', 'yret', 'ytr', 'yfx', 'yidx', 'ypname', 'ykind', 'yrow', 'ymk', 'ymn', 'ymc', 'ymm', 'ympu', 'mk', 'mn', 'mc', 'mm', 'mpu' }, line = { 'end1', 'end2', 'pattern', 'thick', 'col' } }
+PERF_EXTRA = { label = { 'text', 'multi', 'ha', 'va', 'size', 'font' }, frame = { 'title', 'title_bottom', 'title_ha', 'title_box', 'title_in', 'col', 'tcol', 'bg' }, valuebox = { 'editable', 'msrc', 'mkey', 'psrc', 'pkey', 'mk', 'mn', 'mc', 'mm', 'mpu' }, encoder = { 'psrc', 'pkey', 'macro', 'mk', 'mn', 'mc', 'mm', 'mpu' }, slider = { 'psrc', 'pkey', 'macro', 'mk', 'mn', 'mc', 'mm', 'mpu' }, button = { 'mk', 'mn', 'mc' }, meter = { 'mrack', 'mpt', 'mrd', 'mfx', 'pfx', 'fxs', 'srack', 'spoint', 'srd', 'sscale', 'slevel', 'ms', 'dr', 'drw', 'lfs', 'fxv' }, xy = { 'pad', 'fall', 'behav', 'bw', 'bfr', 'bbo', 'bk', 'bd', 'bst', 'cen', 'ret', 'marks', 'grid', 'ycap', 'ycen', 'yret', 'ytr', 'yfx', 'yidx', 'ypname', 'ykind', 'yrow', 'ymk', 'ymn', 'ymc', 'ymm', 'ympu', 'mk', 'mn', 'mc', 'mm', 'mpu' }, line = { 'end1', 'end2', 'pattern', 'thick', 'col' } }
 function perf_xesc(t) return ((t or ''):gsub('[%%,;=\n\r]', function(ch) return ('%%%02X'):format(ch:byte()) end)) end
 PERF_XY_SLOTS = { 'x', 'y', 'x2', 'y2' }          -- the parameters of an XY pad: x is the pad's own params, the others pm.y, pm.x2, pm.y2
 PERF_XY_SUF = { 'cap', 'cen', 'ret', 'tr', 'fx', 'idx', 'pname', 'kind', 'row', 'mk', 'mn', 'mc', 'mm', 'mpu' }
@@ -301,6 +301,7 @@ function perf_save(label)
   perf_set('perf_pages', table.concat(pages, '\n'))
   perf_set('perf_controls', table.concat(lines, '\n'))
   perf_set('perf_seq', tostring(PERF_SEQ))
+  perf_macros_save()
   PERF_RAW = nil
   perf_undo_mark(label or 'Performance panel')
 end
@@ -323,6 +324,7 @@ function perf_load_if_needed()
     PERF_PAGE_SAVED = PERF_PAGE_ID
     save_setting('perfpage', PERF_PAGE_ID)
   end
+  perf_macros_check()
   local proj = reaper.EnumProjects(-1)
   local cnt = reaper.GetProjectStateChangeCount(0)
   if proj == PERF_PROJ and cnt == PERF_CNT then return end
@@ -1200,7 +1202,7 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local cm = PERF_MM[c.id]                             -- the control's own memo (where it is turned to, the wheel...)
   if not cm then cm = {}; PERF_MM[c.id] = cm end
   local pr                                             -- linked to a property of an XY pad (FOH-Mate > Controls), not to a parameter
-  if pm.psrc then tr, fxi, r, mm = nil, nil, nil, nil; pr = perf_prop(c); live = pr ~= nil end
+  if pm.psrc or pm.macro then tr, fxi, r, mm = nil, nil, nil, nil; pr = pm.macro and perf_macro_ctl(c) or perf_prop(c); live = pr ~= nil end
   local base = pm.color and (((pm.color << 8) | 0xFF)) or (pr and 0x6FB4FFFF) or (live and param_row_color(fx_color(tr, pm.fx, track_color(tr)), r)) or 0x808080FF
   -- pointed at: the control lightens its outline like every control does (draw_encoder, draw_slider...), and its FX
   -- glows in its rack above, in the color of the control, as the quick access rows' FX do
@@ -1217,7 +1219,7 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
   if selected then ig.DrawList_AddRect(dl, x - PERF_SEL_PAD, y - PERF_SEL_PAD, x + w + PERF_SEL_PAD, y + h + PERF_SEL_PAD, sel_col, 8, 0, 2) end
   local lh = ig.GetTextLineHeight(ctx)
   local tiny = c.cw == 1 and c.ch == 1
-  local caption = (pm.caption and pm.caption ~= '') and pm.caption or (pr and pr.name) or (live and pm.pname or ((pm.tr or pm.psrc) and 'Parameter missing' or 'No parameter'))
+  local caption = (pm.caption and pm.caption ~= '') and pm.caption or (pr and pr.name) or (live and pm.pname or ((pm.tr or pm.psrc or pm.macro) and 'Parameter missing' or 'No parameter'))
   local show_name = pm.show_name and not tiny
   local show_value = pm.show_value and not tiny and live
   local rows = (show_name and 1 or 0) + (show_value and 1 or 0)
@@ -1689,7 +1691,7 @@ function perf_assign(c, t)
   if pm.tr ~= newtr or pm.fx ~= t.guid or pm.idx ~= t.idx then pm.row = nil end   -- (limits and curve of another parameter mean nothing here)
   local changed = pm.tr ~= newtr or pm.fx ~= t.guid or pm.idx ~= t.idx
   pm.tr, pm.fx, pm.idx, pm.pname = newtr, t.guid, t.idx, t.name
-  pm.msrc, pm.mkey, pm.psrc, pm.pkey = nil, nil, nil, nil     -- (no longer a display of a meter or a property)
+  pm.msrc, pm.mkey, pm.psrc, pm.pkey, pm.macro = nil, nil, nil, nil, nil     -- (no longer a display of a meter, a property or a macro)
   if c.type == 'button' and changed then       -- a new parameter: its range, its unit; the values start at its two ends
     pm.off_val, pm.on_val = 0, 1
     local fxi = fx_guid_map(t.tr)[t.guid]

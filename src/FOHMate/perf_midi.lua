@@ -177,8 +177,8 @@ local function target(c)
              m.dx, m.dy = curfn().derived()
            end
   end
-  if pm.psrc then
-    local pr = perf_prop(c)
+  if pm.psrc or pm.macro then
+    local pr = pm.macro and perf_macro_ctl(c) or perf_prop(c)
     if pr then return function() return pr.norm end, pr.apply end
   end
   local tr = pm.tr and perf_track(pm.tr)
