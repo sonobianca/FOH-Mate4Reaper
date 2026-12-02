@@ -357,6 +357,7 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
   end
   ig.DrawList_AddRect(dl, px + 0.5, py + 0.5, px + side - 0.5, py + side - 0.5, hov and mix(clp.col, WHITE, 0.3) or clp.col, 4, 0, 1)
   -- the names, inside the pad (X bottom right, Y top left), under the handle
+  local ybx, xbx, xby = px + 4, px + side - 4 - 14, py + side - 4 - 14           -- (where the MIDI badges of the axes go: next to the names)
   if pm.show_name then
     local function label(A)
       return (A.pm.caption and A.pm.caption ~= '') and A.pm.caption
@@ -365,14 +366,20 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
     -- (the value, when asked for, is under the name)
     local ty = fit_text(label(Y), side - 12)
     perf_xy_text(dl, px + 6, py + 5, ty, ink)
+    ybx = px + 6 + ig.CalcTextSize(ctx, ty) + 5
     if pm.show_value and Y.live then perf_xy_text(dl, px + 6, py + 5 + lh, fit_text(Y.vtxt, side - 12), ink) end
     local tx = fit_text(label(X), side - 12)
     local xy0 = py + side - 5 - lh * ((pm.show_value and X.live) and 2 or 1)
     perf_xy_text(dl, px + side - 6 - ig.CalcTextSize(ctx, tx), xy0, tx, ink)
+    xbx, xby = px + side - 6 - ig.CalcTextSize(ctx, tx) - 5 - 14, xy0 - 1
     if pm.show_value and X.live then
       local vt = fit_text(X.vtxt, side - 12)
       perf_xy_text(dl, px + side - 6 - ig.CalcTextSize(ctx, vt), xy0 + lh, vt, ink)
     end
+  end
+  if S.design then                                           -- (the MIDI badges are drawn over everything, by the panel)
+    PERF_MIDI.xyb[c.id .. ':x'] = { x = xbx, y = xby, f = FRAME }
+    PERF_MIDI.xyb[c.id .. ':y'] = { x = ybx, y = py + 4, f = FRAME }
   end
   -- the handle: where the control is turned to; the pink dot: where the values really are, when that differs
   local function place(A)

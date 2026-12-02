@@ -10,7 +10,7 @@
 -- enabled in REAPER's preferences (MIDI_GetRecentInputEvent), read once a frame. In MIDI learn mode (the DIN button) the selected
 -- controls listen: the first message gets assigned to all of them.
 
-PERF_MIDI = { seq = nil, in_t = -10, out_t = -10, listen = false, rt = {}, selkey = '', rows = {}, fbs = {}, xy = {}, flash = {} }
+PERF_MIDI = { seq = nil, in_t = -10, out_t = -10, listen = false, rt = {}, selkey = '', rows = {}, fbs = {}, xy = {}, flash = {}, xyb = {} }
 -- feedback to the controller (LED rings, motorised faders): on or off, and which MIDI output (an index of REAPER's MIDI outputs)
 PERF_MIDI.fb = reaper.GetExtState(EXT_SECTION, 'midi_fb') == '1'
 PERF_MIDI.out = tonumber(reaper.GetExtState(EXT_SECTION, 'midi_out'))
@@ -902,7 +902,10 @@ local function badges_of(c, g)
   local right = x2 - 3
   for i = #units, 1, -1 do                                         -- (right to left, so the first axis is the leftmost)
     local u = units[i]
-    if perf_midi_of(u) then
+    local pos = u.type == 'xy' and PERF_MIDI.xyb[u.id]
+    if pos and pos.f >= FRAME - 1 and perf_midi_of(u) and (u.axis == 'x' or u.axis == 'y') then
+      table.insert(out, { x = pos.x, y = pos.y, s = s, u = u })                    -- (an XY pad's badge: next to its axis' name)
+    elseif perf_midi_of(u) then
       local lab = u.type == 'xy' and (u.axis:upper()) or nil
       local w = s + (lab and (#lab * 6 + 2) or 0)
       right = right - w

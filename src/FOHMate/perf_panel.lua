@@ -2093,7 +2093,8 @@ function draw_perf_panel(w, h, M)
           end
         end
       end
-      if S.midi_learn then perf_midi_overlay(pdl, g) elseif S.design then perf_midi_badges(pdl, g) end
+      if S.midi_learn then perf_midi_overlay(pdl, g) end
+      if S.design then perf_midi_badges(pdl, g) end                          -- (design mode: the badges, in MIDI learn too)
       if ig.BeginPopup(ctx, 'perf_ctl_menu') then
         local c = perf_find(PERF_MENU_ID)
         if c and ig.MenuItem(ctx, 'Control inspector...') then perf_open_cinsp() end
