@@ -751,7 +751,7 @@ function draw_perf_column(inf, x, y, w, h, M, ps, e)
         if pb then ig.PopFont(ctx) end
         -- Edit mode: the name box is the handle to drag the row to another place in its column
         local typing = ROW_EDIT and ROW_EDIT.key == row_key
-        if not is_locked() and not typing and not S.midi_learn then
+        if not is_locked() and not typing and not S.midi_learn and not on_badge then       -- (not over the MIDI badge: the first button under the pointer gets the click)
           ig.SetCursorScreenPos(ctx, bx, ry)
           ig.InvisibleButton(ctx, '##prow' .. k, box_w, rh)
           hint_hovered('Drag: reorder  \194\183  right-click: control for this parameter, remove it')
