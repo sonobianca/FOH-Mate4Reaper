@@ -10,7 +10,7 @@
 -- enabled in REAPER's preferences (MIDI_GetRecentInputEvent), read once a frame. In MIDI learn mode (the DIN button) the selected
 -- controls listen: the first message gets assigned to all of them.
 
-PERF_MIDI = { seq = nil, in_t = -10, out_t = -10, listen = false, rt = {}, selkey = '' }
+PERF_MIDI = { seq = nil, in_t = -10, out_t = -10, listen = false, rt = {}, selkey = '', rows = {} }
 PERF_MIDI_TYPES = { encoder = true, slider = true, button = true }               -- what a message can drive
 PERF_MIDI_KINDS = { { 'cc', 'CC' }, { 'note', 'Note' } }
 PERF_MIDI_MODES = { { 'abs', 'Absolute' }, { 'rel1', 'Relative: two\'s complement' }, { 'rel2', 'Relative: sign bit' },
@@ -139,6 +139,101 @@ local function drive(msg)
   end
 end
 
+-- Quick access rows: a row (a parameter picked in a rack) takes a message too, kept in the row itself (params.lua: mk, mn, mc, mmd, mpu).
+function perf_midi_of_row(r)
+  if not r.mk then return nil end
+  return { kind = r.mk, num = r.mn or 0, ch = r.mc or -1, mode = r.mmd or 'abs', pu = r.mpu == true }
+end
+
+local function row_key(tr, r) return reaper.GetTrackGUID(tr) .. ':' .. r.guid .. ':' .. r.idx end
+PERF_MIDI.rowkey = row_key
+
+-- a click on a row in MIDI learn: it is selected (Cmd / Shift: added to or taken out of the selection)
+function perf_midi_pick_row(tr, r, add)
+  local k = row_key(tr, r)
+  if not add then PERF_MIDI.rows = {} end
+  if add and PERF_MIDI.rows[k] then PERF_MIDI.rows[k] = nil
+  else PERF_MIDI.rows[k] = { tr = tr, guid = r.guid, idx = r.idx } end
+  PERF_MIDI.listen = next(PERF_MIDI.rows) ~= nil
+end
+
+-- the assigned rows of every rack (looked up again every 0.4 s)
+local function assigned_rows()
+  local now = reaper.time_precise()
+  local c = PERF_MIDI.rowcache
+  if c and now - c.t < 0.4 then return c.list end
+  local list = {}
+  for _, tr in ipairs(racks or {}) do
+    if valid(tr) then
+      for _, r in ipairs(params_read(tr)) do if r.mk then list[#list + 1] = { tr = tr, r = r } end end
+    end
+  end
+  PERF_MIDI.rowcache = { t = now, list = list }
+  return list
+end
+
+-- what a message moves for a row: get() the position 0..1 of the control, set(n) puts it there (through the row's limits, curve and
+-- direction, like the mouse does); the control's memo keeps where the controller is, so the handle shows it
+local function row_target(tr, r)
+  local fxi = fx_guid_map(tr)[r.guid]
+  if not fxi then return nil end
+  local mm = param_row_memo(tr, r, fxi)
+  if mm.missing then return nil end
+  local kind = param_kind(tr, fxi, r)
+  local ek = kind.kind
+  if ek == 'knob' or ek == 'band' or ek == 'qband' or ek == 'pan' then
+    local M = param_map(r, ek, param_curve_of(r, ek))
+    local norm = reaper.TrackFX_GetParamNormalized(tr, fxi, r.idx)
+    local ta, tb = param_map_flip(M, M.A), param_map_flip(M, M.B)
+    if ta > tb then ta, tb = tb, ta end
+    mm.M = M
+    mm.jump_fn = mm.jump_fn or function(cc, prev)
+      local m = mm.M
+      local dir = (cc >= prev) and 1 or -1
+      if m.inv then dir = -dir end
+      local x = param_map_skip(m, param_map_flip(m, cc), dir)
+      return x and param_map_flip(m, x) or prev
+    end
+    local A = { M = M, mm = mm, tr = tr, fxi = fxi, pm = { idx = r.idx }, norm = norm, ta = ta, tb = tb }
+    A.cpos = param_ctl_pos(M, norm, mm, nil)
+    return function() return clamp(A.cpos, 0, 1) end,
+           function(n) n = clamp(n, 0, 1); perf_xy_apply(A, n); mm.cpos = n; mm.hand_raw = true end, kind
+  end
+  return function() return reaper.TrackFX_GetParamNormalized(tr, fxi, r.idx) end,
+         function(n) reaper.TrackFX_SetParamNormalized(tr, fxi, r.idx, kind.steps and kind.steps > 1 and param_on_step(n, kind.steps) or n) end, kind
+end
+
+local function drive_rows(msg)
+  for _, e in ipairs(assigned_rows()) do
+    local a = perf_midi_of_row(e.r)
+    if a and a.kind == msg.kind and a.num == msg.num and (a.ch < 0 or a.ch == msg.ch) then
+      local get, set, kind = row_target(e.tr, e.r)
+      if get then
+        local key = 'r:' .. row_key(e.tr, e.r)
+        if kind.kind == 'toggle' then                                 -- an on / off parameter: like a button
+          local pressed = msg.val >= 64 and not msg.off
+          if msg.kind == 'cc' then set(pressed and 1 or 0)
+          elseif pressed then set(get() > 0.5 and 0 or 1) end
+        elseif a.mode == 'abs' then
+          local v = (msg.off and 0 or msg.val) / 127
+          local rt = PERF_MIDI.rt[key]
+          if not rt then rt = {}; PERF_MIDI.rt[key] = rt end
+          local cur = get()
+          if rt.last and math.abs(cur - rt.last) > 0.03 then rt.eng = false end
+          if a.pu and not rt.eng then
+            if math.abs(v - cur) <= 0.02 or (rt.prev and (rt.prev - cur) * (v - cur) <= 0) then rt.eng = true else rt.prev = v end
+            if not rt.eng then v = nil end
+          end
+          if v then set(v); rt.last = v; rt.eng = true end
+        else
+          local d = rel_step(a.mode, msg.val)
+          if d ~= 0 then set(clamp(get() + d / 100, 0, 1)) end
+        end
+      end
+    end
+  end
+end
+
 -- the selected controls that a message can be assigned to
 local function learners()
   local out = {}
@@ -149,14 +244,22 @@ end
 local function handle(msg)
   if S.midi_learn and PERF_MIDI.listen and not msg.off then
     local sel = learners()
-    if #sel > 0 then
+    local nrows = 0
+    for _ in pairs(PERF_MIDI.rows) do nrows = nrows + 1 end
+    if #sel > 0 or nrows > 0 then
       for _, c in ipairs(sel) do perf_midi_assign(c, msg) end
+      for _, e in pairs(PERF_MIDI.rows) do
+        if valid(e.tr) then params_update(e.tr, e.guid, e.idx, { mk = msg.kind, mn = msg.num, mc = msg.ch }) end
+        PERF_MIDI.rt['r:' .. e.guid .. ':' .. e.idx] = nil
+      end
+      PERF_MIDI.rowcache = nil
       PERF_MIDI.listen = false                                           -- (done: the next message does not assign again)
-      perf_save('MIDI assignment')
+      if #sel > 0 then perf_save('MIDI assignment') end
       return
     end
   end
   drive(msg)
+  drive_rows(msg)
 end
 
 -- Reads the new MIDI messages and handles them. Called every frame.
@@ -193,8 +296,8 @@ function perf_midi_poll()
 end
 
 -- the little DIN connector icon (5 pins on an arc, a notch): lit while MIDI learn is on
-function draw_din_icon(dl, x, y, s, on, hov)
-  local ink = perf_ink()
+function draw_din_icon(dl, x, y, s, on, hov, ink)
+  ink = ink or perf_ink()
   local col = (ink & 0xFFFFFF00) | ((on or hov) and 0xFF or 0xC0)
   if on or hov then ig.DrawList_AddRectFilled(dl, x, y, x + s, y + s, (ink & 0xFFFFFF00) | (on and 0x40 or 0x28), ROUNDING) end
   ig.DrawList_AddRect(dl, x, y, x + s, y + s, (hov or on) and col or ((ink & 0xFFFFFF00) | 0x80), ROUNDING, 0, hov and 2 or 1)
@@ -209,7 +312,7 @@ function draw_din_icon(dl, x, y, s, on, hov)
 end
 
 -- the two LEDs (incoming, outgoing) stacked, drawn in the area (x, y, w, h)
-function draw_midi_leds(dl, x, y, w, h)
+function draw_midi_leds(dl, x, y, w, h)          -- (in the status bar, left of the CPU gauge)
   local now = reaper.time_precise()
   local r = math.min(w / 2, h / 4) - 1
   for i, key in ipairs({ 'in_t', 'out_t' }) do
@@ -244,6 +347,46 @@ function perf_midi_overlay(dl, g)
       else ig.DrawList_AddRect(dl, x1, y1, x2, y2, 0xA8B0C0B0, 6, 0, 1) end
     end
   end
+end
+
+-- the outline of a quick access row in MIDI learn (the same colors as the Performance panel's controls)
+function perf_midi_row_outline(dl, x1, y1, x2, y2, tr, r)
+  local sel = PERF_MIDI.rows[PERF_MIDI.rowkey(tr, r)]
+  x1, y1, x2, y2 = x1 + 1, y1 + 1, x2 - 1, y2 - 1
+  if sel then
+    local k = PERF_MIDI.listen and (0.5 + 0.5 * math.sin(reaper.time_precise() * 5)) or 1
+    for i = 3, 1, -1 do
+      ig.DrawList_AddRect(dl, x1 - i * 2, y1 - i * 2, x2 + i * 2, y2 + i * 2, 0xFFC04000 | math.floor((0x50 - i * 0x14) * (0.4 + 0.6 * k)), 8, 0, 2)
+    end
+    ig.DrawList_AddRect(dl, x1, y1, x2, y2, 0xFFC048FF, 6, 0, 2)
+  elseif r.mk then ig.DrawList_AddRect(dl, x1, y1, x2, y2, 0x38D8A0FF, 6, 0, 2)
+  else ig.DrawList_AddRect(dl, x1, y1, x2, y2, 0xA8B0C0B0, 6, 0, 1) end
+end
+
+-- the small MIDI badge on a corner of an assigned row or control (out of MIDI learn): a DIN connector with no frame. Returns true
+-- when the pointer is on it. (x, y): its top left corner, s: its size.
+function perf_midi_badge(dl, x, y, s, text)
+  local hov = mouse_in(x, y, x + s, y + s) and ig.IsWindowHovered(ctx, ig.HoveredFlags_ChildWindows())
+  local col = hov and 0xFFFFFFFF or 0x38D8A0FF
+  ig.DrawList_AddRectFilled(dl, x, y, x + s, y + s, hov and 0x38D8A0B0 or 0x20202080, 3)
+  ig.DrawList_AddRect(dl, x, y, x + s, y + s, col, 3, 0, 1)
+  local cx, cy, r = x + s / 2, y + s / 2 + s * 0.05, s * 0.28
+  ig.DrawList_AddCircle(dl, cx, cy, r, col, 0, 1)
+  for i = 0, 4 do
+    local a = math.pi * (1 + i / 4)
+    ig.DrawList_AddCircleFilled(dl, cx + math.cos(a) * r * 0.6, cy + math.sin(a) * r * 0.6, math.max(0.8, s * 0.05), col, 0)
+  end
+  if hov and text then ig.SetTooltip(ctx, text .. '\nClick: show it in the MIDI assignments window') end
+  return hov
+end
+
+-- the MIDI assignments window opens with an assignment in sight (key: 'c:<control id>' or 'r:<rack>:<fx>:<index>')
+function perf_midi_show(key)
+  local L = PERF_MIDI_LIST
+  L.find, L.page, L.typ, L.kind, L.ch, L.show = '', '', '', '', '', 'assigned'
+  L.focus = key
+  S.midi_list = true
+  raise_window('perf_midi_list')
 end
 
 -- the Inspector's MIDI section of a control that takes a message (one control selected)
@@ -296,8 +439,8 @@ function perf_midi_options(c)
 end
 
 -- the connections icon: three nodes joined together (the button that opens the list of every assignment)
-function draw_midi_conn_icon(dl, x, y, s, on, hov)
-  local ink = perf_ink()
+function draw_midi_conn_icon(dl, x, y, s, on, hov, ink)
+  ink = ink or perf_ink()
   local col = (ink & 0xFFFFFF00) | ((on or hov) and 0xFF or 0xC0)
   if on or hov then ig.DrawList_AddRectFilled(dl, x, y, x + s, y + s, (ink & 0xFFFFFF00) | (on and 0x40 or 0x28), ROUNDING) end
   ig.DrawList_AddRect(dl, x, y, x + s, y + s, (hov or on) and col or ((ink & 0xFFFFFF00) | 0x80), ROUNDING, 0, hov and 2 or 1)
@@ -371,48 +514,82 @@ function draw_perf_midi_list()
     k = list_combo('mlshow', 110, label_of(shows, L.show), shows, L.show)
     if k then L.show = k end
 
-    -- the rows that pass the filters
-    local rows, total = {}, 0
-    local low = L.find:lower()
+    -- every control and every quick access row that takes a message, as one list of items; each knows how to read and change its own
+    -- assignment (a control keeps it in its settings, a row in the rack's saved rows)
+    local items = {}
     local pidx = {}
     for i, pg in ipairs(PERF_PAGES) do pidx[pg.id] = { i, pg.name } end
     for _, c in ipairs(PERF_CTLS) do
       if PERF_MIDI_TYPES[c.type] then
-        total = total + 1
-        local a = perf_midi_of(c)
         local pm = c.params
         local name = (pm.caption and pm.caption ~= '' and pm.caption) or pm.pname or (PERF_MIDI_TYPE_NAMES[c.type] .. ' ' .. c.id)
-        local pg = pidx[c.page] or { 99, '?' }
-        local ok = (L.page == '' or c.page == L.page) and (L.typ == '' or c.type == L.typ)
-          and (L.show == 'all' or (L.show == 'assigned') == (a ~= nil))
-          and (L.kind == '' or (a and a.kind == L.kind))
-          and (L.ch == '' or (a and tostring(a.ch) == L.ch))
-        if ok and low ~= '' then
-          local hay = (name .. ' ' .. c.id .. ' ' .. pg[2] .. ' ' .. PERF_MIDI_TYPE_NAMES[c.type] .. ' ' .. perf_midi_text(a)):lower()
-          for w in low:gmatch('%S+') do if not hay:find(w, 1, true) then ok = false; break end end
-        end
-        if ok then rows[#rows + 1] = { c = c, a = a, name = name, pg = pg } end
+        items[#items + 1] = { key = 'c:' .. c.id, a = perf_midi_of(c), name = name, id = c.id, pg = pidx[c.page] or { 99, '?' }, typ = c.type,
+          typname = PERF_MIDI_TYPE_NAMES[c.type], order = (pidx[c.page] and pidx[c.page][1] or 99) * 1e6 + c.row * 1000 + c.col, page_id = c.page,
+          put = function(ch)
+            for k, v in pairs(ch) do pm[k] = (v ~= false) and v or nil end
+            PERF_MIDI.rt[c.id] = nil
+            perf_save('MIDI assignment')
+          end,
+          go = function() PERF_PAGE_ID, PERF_SEL, PERF_MULTI = c.page, c.id, { [c.id] = true }; S.view = S.view == 'rack' and 'perf' or S.view end,
+          selected = PERF_SELSET[c.id] == true }
       end
+    end
+    for ti, tr in ipairs(racks or {}) do
+      if valid(tr) then
+        local trn = raw_name(tr)
+        local gm = fx_guid_map(tr)
+        for ri, r in ipairs(params_read(tr)) do
+          local fxi = gm[r.guid]
+          local fxname = ''
+          if fxi then fxname = clean_fx_name((select(2, reaper.TrackFX_GetFXName(tr, fxi, '')))) end
+          local key = PERF_MIDI.rowkey(tr, r)
+          local pname = param_label(r)
+          items[#items + 1] = { key = 'r:' .. key, a = perf_midi_of_row(r), name = trn .. '  >  ' .. fxname .. '  >  ' .. pname, id = pname, pg = { 0, 'Quick access' }, typ = 'row',
+            typname = 'Row', order = ti * 1000 + ri, page_id = '',
+            put = function(ch)
+              local c2 = {}
+              for k, v in pairs(ch) do c2[k == 'mm' and 'mmd' or k] = v end
+              params_update(tr, r.guid, r.idx, c2)
+              PERF_MIDI.rt['r:' .. key] = nil
+              PERF_MIDI.rowcache = nil
+            end,
+            go = function() end, selected = PERF_MIDI.rows[key] ~= nil }
+        end
+      end
+    end
+    local rows, total = {}, #items
+    local low = L.find:lower()
+    for _, it in ipairs(items) do
+      local a = it.a
+      local ok = (L.page == '' or it.page_id == L.page) and (L.typ == '' or it.typ == L.typ)
+        and (L.show == 'all' or (L.show == 'assigned') == (a ~= nil))
+        and (L.kind == '' or (a and a.kind == L.kind))
+        and (L.ch == '' or (a and tostring(a.ch) == L.ch))
+      if ok and low ~= '' then
+        local hay = (it.name .. ' ' .. it.id .. ' ' .. it.pg[2] .. ' ' .. it.typname .. ' ' .. perf_midi_text(a)):lower()
+        for w in low:gmatch('%S+') do if not hay:find(w, 1, true) then ok = false; break end end
+      end
+      if ok then rows[#rows + 1] = it end
     end
     local function key(r)
       if L.sort == 'control' then return r.name:lower() end
-      if L.sort == 'type' then return r.c.type end
+      if L.sort == 'type' then return r.typ end
       if L.sort == 'message' then return r.a and ((r.a.kind == 'cc' and 0 or 1000) + r.a.num) or 99999 end
-      return r.pg[1] * 1e6 + r.c.row * 1000 + r.c.col
+      return r.pg[1] * 1e7 + r.order
     end
     table.sort(rows, function(x, y)
       local kx, ky = key(x), key(y)
-      if kx == ky then return x.c.id < y.c.id end
+      if kx == ky then return x.key < y.key end
       if L.desc then return kx > ky end
       return kx < ky
     end)
-    ig.TextDisabled(ctx, ('%d of %d controls that take a message'):format(#rows, total))
+    ig.TextDisabled(ctx, ('%d of %d controls and rows that take a message'):format(#rows, total))
 
     local flags = ig.TableFlags_RowBg() | ig.TableFlags_BordersInnerV() | ig.TableFlags_ScrollY() | ig.TableFlags_Resizable()
     if ig.BeginTable(ctx, 'midi_tbl', 9, flags, 0, -1) then
       local fixed = ig.TableColumnFlags_WidthFixed()
       ig.TableSetupScrollFreeze(ctx, 0, 1)
-      local cols = { { 'Control', 'control', ig.TableColumnFlags_WidthStretch(), 0 }, { 'Page', 'page', fixed, 80 }, { 'Type', 'type', fixed, 64 },
+      local cols = { { 'Control', 'control', ig.TableColumnFlags_WidthStretch(), 0 }, { 'Page', 'page', fixed, 90 }, { 'Type', 'type', fixed, 64 },
                      { 'Message', 'message', fixed, 80 }, { 'Number', nil, fixed, 76 }, { 'Channel', nil, fixed, 104 },
                      { 'Mode', nil, fixed, 180 }, { 'P. Up', nil, fixed | ig.TableColumnFlags_NoResize(), 44 }, { '', nil, fixed | ig.TableColumnFlags_NoResize(), 28 } }
       for _, col in ipairs(cols) do ig.TableSetupColumn(ctx, col[1] == '' and '##del' or col[1], col[3], col[4]) end
@@ -427,55 +604,116 @@ function draw_perf_midi_list()
         elseif col[1] == 'P. Up' and ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Pick up: the control waits until the controller reaches its value') end
       end
       local del
-      for _, r in ipairs(rows) do
-        local c, a, pm = r.c, r.a, r.c.params
+      local focused = false
+      for _, it in ipairs(rows) do
+        local a = it.a
         ig.TableNextRow(ctx)
         ig.TableSetColumnIndex(ctx, 0)
-        if ig.Selectable(ctx, r.name .. '  (' .. c.id .. ')##ml' .. c.id, PERF_SELSET[c.id] == true) then      -- a click goes to the control
-          PERF_PAGE_ID, PERF_SEL, PERF_MULTI = c.page, c.id, { [c.id] = true }
-        end
-        if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Click: go to this control (its page, selected)') end
-        ig.TableSetColumnIndex(ctx, 1); ig.AlignTextToFramePadding(ctx); ig.Text(ctx, r.pg[2])
-        ig.TableSetColumnIndex(ctx, 2); ig.Text(ctx, PERF_MIDI_TYPE_NAMES[c.type])
+        local isfocus = L.focus == it.key
+        if ig.Selectable(ctx, it.name .. (it.typ ~= 'row' and ('  (' .. it.id .. ')') or '') .. '##ml' .. it.key, it.selected or isfocus) then it.go() end       -- a click goes to it
+        if isfocus then ig.SetScrollHereY(ctx, 0.4); focused = true end
+        if ig.IsItemHovered(ctx) and it.typ ~= 'row' then ig.SetTooltip(ctx, 'Click: go to this control (its page, selected)') end
+        ig.TableSetColumnIndex(ctx, 1); ig.AlignTextToFramePadding(ctx); ig.Text(ctx, it.pg[2])
+        ig.TableSetColumnIndex(ctx, 2); ig.Text(ctx, it.typname)
         ig.TableSetColumnIndex(ctx, 3)
         local kinds2 = { { 'none', '-' }, { 'cc', 'CC' }, { 'note', 'Note' } }
-        local kp = list_combo('k' .. c.id, -1, label_of(kinds2, a and a.kind or 'none'), kinds2, a and a.kind or 'none')
-        if kp == 'none' then perf_midi_clear(c); perf_save('Clear a MIDI assignment')
+        local kp = list_combo('k' .. it.key, -1, label_of(kinds2, a and a.kind or 'none'), kinds2, a and a.kind or 'none')
+        if kp == 'none' then it.put({ mk = false, mn = false, mc = false, mm = false, mpu = false })
         elseif kp then
-          pm.mk = kp
-          if not a then pm.mn, pm.mc, pm.mm = 0, -1, 'abs' end
-          perf_save('MIDI assignment')
+          if a then it.put({ mk = kp }) else it.put({ mk = kp, mn = 0, mc = -1, mm = 'abs' }) end
         end
         if a then
           ig.TableSetColumnIndex(ctx, 4)
           ig.SetNextItemWidth(ctx, -1)
-          local rn, n = ig.InputInt(ctx, '##n' .. c.id, a.num, 0, 0)
-          if rn then pm.mn = clamp(n, 0, 127); PERF_MIDI.rt[c.id] = nil end
-          if ig.IsItemDeactivatedAfterEdit(ctx) then perf_save('MIDI assignment') end
+          local rn, n = ig.InputInt(ctx, '##n' .. it.key, a.num, 0, 0)
+          L.pend = L.pend or {}
+          if rn then L.pend[it.key] = clamp(n, 0, 127) end
+          if ig.IsItemDeactivatedAfterEdit(ctx) and L.pend[it.key] then it.put({ mn = L.pend[it.key] }); L.pend[it.key] = nil end
           ig.TableSetColumnIndex(ctx, 5)
           local chs = { { '-1', 'Any' } }
           for i = 1, 16 do chs[#chs + 1] = { tostring(i - 1), 'Channel ' .. i } end
-          local kc = list_combo('c' .. c.id, -1, a.ch >= 0 and ('Channel ' .. (a.ch + 1)) or 'Any', chs, tostring(a.ch))
-          if kc then pm.mc = tonumber(kc); perf_save('MIDI assignment') end
+          local kc = list_combo('c' .. it.key, -1, a.ch >= 0 and ('Channel ' .. (a.ch + 1)) or 'Any', chs, tostring(a.ch))
+          if kc then it.put({ mc = tonumber(kc) }) end
           ig.TableSetColumnIndex(ctx, 6)
-          if c.type ~= 'button' then
-            local km = list_combo('m' .. c.id, -1, label_of(PERF_MIDI_MODES, a.mode), PERF_MIDI_MODES, a.mode)
-            if km then pm.mm = km; perf_save('MIDI assignment') end
+          if it.typ ~= 'button' then
+            local km = list_combo('m' .. it.key, -1, label_of(PERF_MIDI_MODES, a.mode), PERF_MIDI_MODES, a.mode)
+            if km then it.put({ mm = km }) end
             ig.TableSetColumnIndex(ctx, 7)
             local aw = ig.GetContentRegionAvail(ctx)
             ig.SetCursorPosX(ctx, ig.GetCursorPosX(ctx) + math.max(0, (aw - ig.GetFrameHeight(ctx)) / 2))      -- (centered)
-            local rp, vp = ig.Checkbox(ctx, '##p' .. c.id, a.pu)
-            if rp then pm.mpu = vp; PERF_MIDI.rt[c.id] = nil; perf_save('MIDI assignment') end
+            local rp, vp = ig.Checkbox(ctx, '##p' .. it.key, a.pu)
+            if rp then it.put({ mpu = vp }) end
           end
           ig.TableSetColumnIndex(ctx, 8)
-          if ig.SmallButton(ctx, 'x##d' .. c.id) then del = c end
+          if ig.SmallButton(ctx, 'x##d' .. it.key) then del = it end
           if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Remove this assignment') end
         end
       end
-      if del then perf_midi_clear(del); perf_save('Clear a MIDI assignment') end
+      if focused or (L.focus and not focused) then L.focus = nil end
+      if del then del.put({ mk = false, mn = false, mc = false, mm = false, mpu = false }) end
       ig.EndTable(ctx)
     end
     ig.End(ctx)
   end
   if not open then S.midi_list = false end
+end
+
+-- the two MIDI buttons in FOH-Mate's top bar, right of the view switch (Edit mode; the quick access and Performance views): the DIN
+-- button turns MIDI learn on, the other opens the list of every assignment. (x, y): their place, s: their size, gap between them.
+function draw_midi_buttons(dl, x, y, s, gap)
+  local ink = ig.GetStyleColor(ctx, ig.Col_Text())
+  ig.SetCursorScreenPos(ctx, x, y)
+  ig.InvisibleButton(ctx, 'tb_din', s, s)
+  draw_din_icon(dl, x, y, s, S.midi_learn == true, ig.IsItemHovered(ctx), ink)
+  if ig.IsItemClicked(ctx, 0) then
+    S.midi_learn = not S.midi_learn
+    PERF_MIDI.listen = false
+    PERF_MIDI.selkey = ''
+    if not S.midi_learn then perf_midi_forget() end                         -- (leaving MIDI learn: the selection is forgotten)
+  end
+  if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, S.midi_learn and 'MIDI learn is on: click a control or a parameter, then send a CC or a note. Click again to leave.' or 'MIDI learn: assign CCs and notes to controls and parameters') end
+  hint_hovered(S.midi_learn and 'MIDI learn is on: click a control or a parameter, then move your controller' or 'MIDI learn')
+  local lx = x + s + gap
+  ig.SetCursorScreenPos(ctx, lx, y)
+  ig.InvisibleButton(ctx, 'tb_midilist', s, s)
+  draw_midi_conn_icon(dl, lx, y, s, S.midi_list == true, ig.IsItemHovered(ctx), ink)
+  if ig.IsItemClicked(ctx, 0) then
+    S.midi_list = not S.midi_list
+    if S.midi_list then raise_window('perf_midi_list') end
+  end
+  if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'The list of every MIDI assignment') end
+end
+
+-- what is selected for MIDI learn is forgotten (the Performance panel's controls; the quick access rows)
+function perf_midi_forget()
+  PERF_SEL, PERF_MULTI = nil, {}
+  PERF_MIDI.rows = {}
+  PERF_MIDI.listen = false
+end
+
+-- Design mode: a control with an assignment has a small MIDI badge on its top right corner (click: the assignment in the list window)
+local function badge_rect(c, g)
+  local x1, y1, x2 = perf_bounds(c, g)
+  local s = 12
+  return x2 - s - 3, y1 + 3, s
+end
+
+function perf_midi_badges(dl, g)
+  for _, c in ipairs(PERF_CTLS) do
+    if PERF_MIDI_TYPES[c.type] and c.params.mk and perf_visible(c, g) then
+      local x, y, s = badge_rect(c, g)
+      perf_midi_badge(dl, x, y, s, perf_midi_text(perf_midi_of(c)))
+    end
+  end
+end
+
+-- the control whose badge is under (mx, my), if any
+function perf_midi_badge_at(g, mx, my)
+  for i = #PERF_CTLS, 1, -1 do
+    local c = PERF_CTLS[i]
+    if PERF_MIDI_TYPES[c.type] and c.params.mk and perf_visible(c, g) then
+      local x, y, s = badge_rect(c, g)
+      if mx >= x and mx <= x + s and my >= y and my <= y + s then return c.id end
+    end
+  end
 end

@@ -1735,34 +1735,8 @@ function draw_perf_panel(w, h, M)
     local can = not is_locked()                              -- Show mode: no pencil, the title box takes the whole width
     local bgap = pad                                         -- the pencil button sits beside the title box, as tall as it
     local nbtn = S.design and 4 or 1                         -- design mode: cog, magnet, grid, pencil; otherwise the pencil
-    -- at the very left: the two MIDI LEDs (in, out) stacked, then (Edit mode) the DIN button that turns MIDI learn on
-    local ledw = math.max(8, math.floor(th * 0.34))
-    local leftw = ledw + bgap + (can and 2 * (th + bgap) or 0)
-    draw_midi_leds(pdl, x + pad, y + pad, ledw, th)
-    if can then
-      local dx0 = x + pad + ledw + bgap
-      ig.SetCursorScreenPos(ctx, dx0, y + pad)
-      ig.InvisibleButton(ctx, 'perf_din', th, th)
-      draw_din_icon(pdl, dx0, y + pad, th, S.midi_learn == true, ig.IsItemHovered(ctx))
-      if ig.IsItemClicked(ctx, 0) then
-        S.midi_learn = not S.midi_learn
-        PERF_MIDI.listen = false
-        PERF_MIDI.selkey = ''
-        if not S.midi_learn then PERF_SEL, PERF_MULTI = nil, {} end             -- (leaving MIDI learn: the selection is forgotten)
-      end
-      if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, S.midi_learn and 'MIDI learn is on: click a control, then send a CC or a note. Click again to leave.' or 'MIDI learn: assign CCs and notes to the controls') end
-      local lx0 = dx0 + th + bgap                                  -- the list of every assignment, right of the DIN button
-      ig.SetCursorScreenPos(ctx, lx0, y + pad)
-      ig.InvisibleButton(ctx, 'perf_midilist', th, th)
-      draw_midi_conn_icon(pdl, lx0, y + pad, th, S.midi_list == true, ig.IsItemHovered(ctx))
-      if ig.IsItemClicked(ctx, 0) then
-        S.midi_list = not S.midi_list
-        if S.midi_list then raise_window('perf_midi_list') end
-      end
-      if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'The list of every MIDI assignment') end
-    end
-    local tbw = (can and (w - 2 * pad - nbtn * (th + bgap)) or (w - 2 * pad)) - leftw
-    local tx0 = x + pad + leftw
+    local tbw = can and (w - 2 * pad - nbtn * (th + bgap)) or (w - 2 * pad)
+    local tx0 = x + pad
     ig.DrawList_AddRect(pdl, tx0, y + pad, tx0 + tbw, y + pad + th, border, ROUNDING, 0, 1)
     local pushed = push_bold(name_font, fs)
     local title = 'Performance'
@@ -1906,6 +1880,8 @@ function draw_perf_panel(w, h, M)
             end
             PERF_BOX = nil
           end
+        elseif over and ig.IsMouseClicked(ctx, 0) and perf_midi_badge_at(g, mx, my) then      -- the MIDI badge of a control: its assignment in the list
+          perf_midi_show('c:' .. perf_midi_badge_at(g, mx, my))
         elseif over and ig.IsMouseDoubleClicked(ctx, 0) and perf_find(perf_hit(g, mx, my)) then
           PERF_SEL = perf_hit(g, mx, my)                           -- double-click a control: its inspector
           PERF_MULTI = { [PERF_SEL] = true }
@@ -2115,7 +2091,7 @@ function draw_perf_panel(w, h, M)
           end
         end
       end
-      if S.midi_learn then perf_midi_overlay(pdl, g) end
+      if S.midi_learn then perf_midi_overlay(pdl, g) elseif S.design then perf_midi_badges(pdl, g) end
       if ig.BeginPopup(ctx, 'perf_ctl_menu') then
         local c = perf_find(PERF_MENU_ID)
         if c and ig.MenuItem(ctx, 'Control inspector...') then perf_open_cinsp() end

@@ -28,8 +28,8 @@ end
 -- One saved row ("guid|idx|name|..."): the row it describes (nil when it is not one). Also used by the
 -- Performance panel's controls, which keep their limits, curve and default in a row of their own.
 function param_row_decode(rec)
-    local g, i, pn, nm, df, iv, cl, lo, hi, ft, vl, lm, vs, cu, rg, nt, vo, sk, sn, so =
-      rec:match('^([^|]*)|(%d+)|([^|]*)|([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)$')
+    local g, i, pn, nm, df, iv, cl, lo, hi, ft, vl, lm, vs, cu, rg, nt, vo, sk, sn, so, mk, mn, mc, md, mp =
+      rec:match('^([^|]*)|(%d+)|([^|]*)|([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)|?([^|]*)$')
     if g then
       local r = { guid = g, idx = tonumber(i), pname = param_unesc(pn),
                   name = nm ~= '' and param_unesc(nm) or nil, def = tonumber(df), inv = (iv == '1'),
@@ -65,6 +65,12 @@ function param_row_decode(rec)
       r.noskip = (sk == 'n') or (sk == '' and r.lim == 'ranges' and not r.fit)
       r.snapnear = (sn == 'e')                      -- Snap to nearest limit (off: the value waits)
       r.snapout = (so == 'o')                       -- brought back inside the limits when moved from outside
+      -- the MIDI assignment (perf_midi.lua): CC or note, its number, its channel (-1: any), its mode, the takeover
+      if mk == 'c' or mk == 'n' then
+        r.mk, r.mn, r.mc = (mk == 'c') and 'cc' or 'note', tonumber(mn) or 0, tonumber(mc) or -1
+        r.mmd = ({ ['1'] = 'rel1', ['2'] = 'rel2', ['3'] = 'rel3' })[md or ''] or 'abs'
+        r.mpu = (mp == 'p')
+      end
       return r
     end
 end
@@ -95,7 +101,7 @@ function param_row_encode(r)
   local vl, rl = {}, {}
   for j, v in ipairs(r.vals or {}) do vl[j] = ('%.6f'):format(v) end
   for j, v in ipairs(r.rngs or {}) do rl[j] = ('%.6f:%.6f'):format(v[1], v[2]) end
-  return ('%s|%d|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s'):format(r.guid, r.idx, param_esc(r.pname or ''), param_esc(r.name or ''),
+  return ('%s|%d|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s'):format(r.guid, r.idx, param_esc(r.pname or ''), param_esc(r.name or ''),
                                               r.def and ('%.6f'):format(r.def) or '', r.inv and '1' or '',
                                               r.col and ('%06X'):format(r.col) or '',
                                               lim and ('%.6f'):format(r.lo) or '', lim and ('%.6f'):format(r.hi) or '',
@@ -103,7 +109,9 @@ function param_row_encode(r)
                                               (r.lim == 'mm' and 'm') or (r.lim == 'list' and 'l') or (r.lim == 'ranges' and 'r') or 'o',
                                               (r.vshow == 'steps' and 's') or (r.vshow == 'list' and 'd') or '',
                                               param_esc(r.curve or ''), table.concat(rl, ','), r.rinv and 'i' or '',
-                                              r.vonly and 'v' or '', r.noskip and 'n' or 's', r.snapnear and 'e' or '', r.snapout and 'o' or '')
+                                              r.vonly and 'v' or '', r.noskip and 'n' or 's', r.snapnear and 'e' or '', r.snapout and 'o' or '',
+                                              r.mk and (r.mk == 'cc' and 'c' or 'n') or '', r.mk and tostring(r.mn or 0) or '', r.mk and tostring(r.mc or -1) or '',
+                                              r.mk and (({ rel1 = '1', rel2 = '2', rel3 = '3' })[r.mmd or ''] or 'a') or '', (r.mk and r.mpu) and 'p' or '')
 end
 
 function params_write(tr, rows)

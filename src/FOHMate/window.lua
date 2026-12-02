@@ -197,6 +197,8 @@ function draw_status_bar(dl, x, y, w, h, M, nracks, nfx, nparams)
   local gw = 140
   local gy = y + (h - M.fh) / 2
   local gx = x + 8
+  draw_midi_leds(dl, gx, y + 3, 10, h - 6)               -- the MIDI activity LEDs: in (green), out (orange)
+  gx = gx + 10 + 8
 
   local cpu_label = STATS.cpu and ('CPU %d%%'):format(math.floor(STATS.cpu + 0.5)) or 'CPU n/a'
   draw_gauge(dl, 'g_cpu', gx, gy, gw, M.fh, STATS.cpu and STATS.cpu / 100 or nil, cpu_label,
@@ -654,6 +656,9 @@ function draw_perf_column(inf, x, y, w, h, M, ps, e)
           over, hot = false, false
         end
         if over then row_hot_now = r.guid end                -- its FX glows in the rack
+        if S.midi_learn and S.view == 'quick' and over and ig.IsMouseClicked(ctx, 0) then     -- MIDI learn: a click selects the row
+          perf_midi_pick_row(tr, r, has_mod('ctrl') or has_mod('shift'))
+        end
         if over and ig.IsMouseClicked(ctx, 0) then
           ps.last = k                                        -- the row touched last
           if fxi then param_pick_select(tr, r) end          -- the parameter window, if open, selects it
@@ -741,7 +746,7 @@ function draw_perf_column(inf, x, y, w, h, M, ps, e)
         if pb then ig.PopFont(ctx) end
         -- Edit mode: the name box is the handle to drag the row to another place in its column
         local typing = ROW_EDIT and ROW_EDIT.key == row_key
-        if not is_locked() and not typing then
+        if not is_locked() and not typing and not S.midi_learn then
           ig.SetCursorScreenPos(ctx, bx, ry)
           ig.InvisibleButton(ctx, '##prow' .. k, box_w, rh)
           hint_hovered('Drag: reorder  \194\183  right-click: control for this parameter, remove it')
@@ -793,7 +798,17 @@ function draw_perf_column(inf, x, y, w, h, M, ps, e)
           if over then ig.SetTooltip(ctx, 'This parameter is not there any more (the FX was removed or changed).') end
         else
           newv = draw_param_ctl('k' .. k, tr, fxi, r, kind, ekind, mm, norm, kcx, kcy, kr, f,
-                                { body = rc.sec_bg, col = rc.border, ptr = T.dots }, 'col' .. guid)
+                                { body = rc.sec_bg, col = rc.border, ptr = T.dots }, 'col' .. guid, S.midi_learn and S.view == 'quick')
+        end
+        -- MIDI learn: the row is outlined; otherwise a small MIDI badge sits on its top corner, on the side opposite the control
+        if S.midi_learn and S.view == 'quick' then
+          perf_midi_row_outline(dl, rx, ry, rx + rw2, ry + rh, tr, r)
+        elseif r.mk and not is_locked() and ry + rh > cy and ry < cy + ch then
+          local bs = math.max(9, math.floor(11 * f))
+          local bx2 = left and (bx + 2) or (bx + box_w - bs - 2)
+          if perf_midi_badge(dl, bx2, ry + 2, bs, perf_midi_text(perf_midi_of_row(r))) and ig.IsMouseClicked(ctx, 0) then
+            perf_midi_show('r:' .. PERF_MIDI.rowkey(tr, r))
+          end
         end
         if drag_prev_row == row_key then
           -- the row being dragged stays behind, faded
@@ -1461,7 +1476,9 @@ function draw(dt, now)
   local vw = ig.CalcTextSize(ctx, vtxt)
   local title_w = ttw + 6 + vw
 
-  local left, right = sw_x + sw_w + 12, wx + bar_w - 4
+  local midi_on = S.view ~= 'rack' and not is_locked()       -- the MIDI buttons: Edit mode, quick access and Performance views
+  local midi_w = midi_on and (2 * M.fh + 4 + 8) or 0
+  local left, right = sw_x + sw_w + 12 + midi_w, wx + bar_w - 4
   local menus_w = -M.spx
   for _, bt in ipairs(buttons) do menus_w = menus_w + bt.w + M.spx end
 
@@ -1547,9 +1564,15 @@ function draw(dt, now)
     end
   end
 
+  if is_locked() and S.midi_learn then S.midi_learn = false; perf_midi_forget() end       -- (Show mode: no MIDI learn)
+  if midi_on then draw_midi_buttons(dl, sw_x + sw_w + 8, cue_y, M.fh, 4) end
+  if S.midi_learn and S.view ~= 'rack' then                  -- (MIDI learn: the window is tinted)
+    ig.DrawList_AddRectFilled(dl, wx - padx, wy - 2, wx + bar_w + padx, win_y + wh, 0x7A5AE02A)
+  end
+
   -- a JSFX problem, if any, shows next to it
   if meter_error then
-    local ex = sw_x + sw_w + 12
+    local ex = sw_x + sw_w + 12 + midi_w
     ig.SetCursorScreenPos(ctx, ex, wy + (tb_h - M.tlh) / 2)
     ig.TextColored(ctx, 0xFF6060FF, fit_text(meter_error, math.max(40, title_x - ex - 8)))
   end
