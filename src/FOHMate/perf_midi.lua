@@ -125,6 +125,12 @@ function perf_midi_xy_marks(dl, c, rects)
   end
 end
 
+function perf_midi_clear(c)
+  local pm = c.params
+  pm.mk, pm.mn, pm.mc, pm.mm, pm.mpu = nil, nil, nil, nil, nil
+  PERF_MIDI.rt[c.id] = nil
+end
+
 -- what a message moves: get() the position 0..1, set(n) puts it there. The linked FX parameter, or an XY pad's property.
 local function target(c)
   local pm = c.params
