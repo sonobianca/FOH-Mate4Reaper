@@ -19,6 +19,8 @@ PERF_TREE_ONE = {
   add_tip = 'Link the control to the selected parameter.',
   have = function() return {} end,
   apply = function() end,
+  extra = function(X) perf_meter_tree_rows(X) end,
+  pick_key = function(key) return perf_meter_pick_key(key) end,
   on_assign = function(t)
     local c = perf_find(CPICK.for_id)
     if c then perf_assign(c, t) end
@@ -47,7 +49,6 @@ function draw_perf_cpick()
   if vis then
     local c = perf_find(CPICK.for_id)
     ig.TextDisabled(ctx, c and ('For the control %s. Pick one parameter, in any rack.'):format(c.id) or 'That control is gone.')
-    if c then perf_meter_pick_tree(c) end                     -- (a display value box can also show a meter's reading)
     if c then draw_tree(CPICK, param_pick_data(CPICK), PERF_TREE_ONE) end
     ig.End(ctx)
   end

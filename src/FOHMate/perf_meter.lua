@@ -328,45 +328,70 @@ function perf_meter_link_text(pm)
   return ('FOH-Mate  >  Meter %s (%s, %s)  >  %s'):format(mc.id, tr and perf_meter_rack_name(tr) or '?', pt, perf_meter_find(PERF_METER_KEYS, pm.mkey)[2])
 end
 
--- the part of the parameter link window for a display value box: FOH-Mate > Controls > page > meter > its readings
-function perf_meter_pick_tree(c)
-  if c.type ~= 'valuebox' then return end
-  if not ig.TreeNode(ctx, 'FOH-Mate##fmroot') then return end
-  if ig.TreeNode(ctx, 'Controls##fmctl') then
+-- The parameter link window (the tree, under the racks): FOH-Mate > Controls > page > meter > its readings, for a display value box.
+-- X: what draw_tree gives (its row drawing and the places of its lines).
+function perf_meter_tree_rows(X)
+  local c = perf_find(CPICK.for_id)
+  if not c or c.type ~= 'valuebox' then return end
+  local P = X.P
+  local function branch(key, depth, name, children)
+    local opened = P.open[key] == true
+    X.draw_row({ id = key, depth = depth, h = X.h_grp, font = sect_font, size = SECT_FONT_SIZE, col = X.TXT, arrow = true, open = opened,
+                 check = true, nobox = true, name = name, on_toggle = function() P.open[key] = not opened end })
+    if opened then
+      local y1 = X.lastbot()
+      X.rowmid[depth + 1] = nil
+      children()
+      if X.rowmid[depth + 1] then X.guide(X.cxof(depth) - X.aw / 2 - 4, y1, X.rowmid[depth + 1]) end
+    end
+  end
+  local opened = P.open['FM'] == true
+  X.draw_row({ id = 'FM', h = X.h_rack, font = head_font, size = HEAD_FONT_SIZE, arrow = true, open = opened, name = 'FOH-Mate', col = X.TXT,
+               on_toggle = function() P.open['FM'] = not opened end })
+  if not opened then return end
+  local y0 = X.lastbot()
+  X.rowmid[0] = nil
+  branch('FM:ctl', 0, 'Controls', function()
     local any = false
     for _, pg in ipairs(PERF_PAGES) do
-      local meters_here = {}
-      for _, k in ipairs(PERF_CTLS) do if k.page == pg.id and k.type == 'meter' then meters_here[#meters_here + 1] = k end end
-      if #meters_here > 0 then
+      local list = {}
+      for _, k in ipairs(PERF_CTLS) do if k.page == pg.id and k.type == 'meter' then list[#list + 1] = k end end
+      if #list > 0 then
         any = true
-        if ig.TreeNode(ctx, pg.name .. '##fmpg' .. pg.id) then
-          for _, k in ipairs(meters_here) do
+        branch('FM:pg:' .. pg.id, 1, pg.name, function()
+          for _, k in ipairs(list) do
             local tr = k.params.mrack and perf_track(k.params.mrack)
             local pt = perf_meter_find(PERF_METER_PTS, k.params.mpt or 'out')[2]
             local ok = tr ~= nil and (k.params.mpt == 'in' or k.params.mpt == 'out' or k.params.mpt == nil)
-            if ig.TreeNode(ctx, ('Meter %s  (%s, %s)##fmm%s'):format(k.id, tr and perf_meter_rack_name(tr) or 'no rack', pt, k.id)) then
-              if not ok then ig.TextDisabled(ctx, 'Only a meter on a rack\'s Input or Output can be read here (for now).') end
+            branch('FM:m:' .. k.id, 2, ('Meter %s  (%s, %s)'):format(k.id, tr and perf_meter_rack_name(tr) or 'no rack', pt), function()
               for _, it in ipairs(PERF_METER_KEYS) do
-                if ig.Selectable(ctx, it[2] .. '##fmk' .. k.id .. it[1], c.params.msrc == k.id and c.params.mkey == it[1], ok and 0 or ig.SelectableFlags_Disabled()) then
-                  local pm = c.params
-                  pm.tr, pm.fx, pm.idx, pm.pname, pm.row = nil, nil, nil, nil, nil
-                  pm.msrc, pm.mkey, pm.editable = k.id, it[1], false
-                  perf_save('Link a control to a meter')
-                  CPICK.win = false
-                end
+                local key = 'M:' .. k.id .. ':' .. it[1]
+                X.draw_row({ id = key, sel = ok and key or nil, depth = 3, h = X.h_par, check = true, nobox = true,
+                             name = it[2] .. (ok and '' or '  (only a meter on Input or Output)'), col = ok and X.TXT or T.dim })
               end
-              ig.TreePop(ctx)
-            end
+            end)
           end
-          ig.TreePop(ctx)
-        end
+        end)
       end
     end
-    if not any then ig.TextDisabled(ctx, 'No meter on the panel yet.') end
-    ig.TreePop(ctx)
+    if not any then X.draw_row({ id = 'FM:none', depth = 1, h = X.h_par, check = true, nobox = true, name = 'No meter on the panel yet.', col = T.dim }) end
+  end)
+  if X.rowmid[0] then X.guide(X.L + X.aw / 2, y0, X.rowmid[0]) end
+end
+
+-- the row picked in the link window ('M:<meter id>:<reading>'): the value box shows that reading. Returns true when it was one.
+function perf_meter_pick_key(key)
+  local mid, rd = key:match('^M:([^:]+):(.+)$')
+  if not mid then return false end
+  local c = perf_find(CPICK.for_id)
+  if c and c.type == 'valuebox' then
+    local pm = c.params
+    pm.tr, pm.fx, pm.idx, pm.pname, pm.row = nil, nil, nil, nil, nil
+    pm.msrc, pm.mkey, pm.editable = mid, rd, false
+    perf_save('Link a control to a meter')
   end
-  ig.TreePop(ctx)
-  ig.Separator(ctx)
+  CPICK.win = false
+  return true
 end
 
 function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
@@ -538,7 +563,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   -- the dynamic range: a thin bracket beside each meter bar (not on the Sidechain or FX meter points)
   local dr_on = pm.dr == true and (pt == 'in' or pt == 'out') and shape == 'db' and not S.no_meters
   local dr = dr_on and perf_meter_dr(c, m, sfx, tonumber(pm.drw or '3') or 3)
-  local DRM = 12                                                         -- with the range brackets: the margin from the frame to the bars (the brackets sit in it)
+  local DRM = 10                                                         -- with the range brackets: the margin from the frame to the bars (the brackets sit in it)
   local DW, DG = 5, 6                                                    -- a bracket's width, its gap to the meter
   local lvl_y, dr_y
   if show_lvl and dr_on then bot = bot - lhs; dr_y = bot; bot = bot - 1 end
@@ -614,7 +639,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
           local ya, yb = math.floor(by2 - fr(t) * (by2 - by1)) + 0.5, math.floor(by2 - fr(b) * (by2 - by1)) + 0.5
           yb = math.max(yb, ya + 2)
           local bc = (ink & 0xFFFFFF00) | 0xB0
-          for i, lx in ipairs({ math.floor(x + 4) + 0.5, math.floor(x + w - 4) + 0.5 }) do      -- (close to the frame's edges, the same distance on both sides)
+          for i, lx in ipairs({ math.floor(gx - DG) + 0.5, math.floor(rx) + 0.5 }) do      -- (a fixed distance from the bars, the same on both sides)
             -- a bracket (a line with a short tick at each end, pointing at the meter)
             local dx = (i == 1) and 4 or -4
             ig.DrawList_AddLine(dl, lx, ya, lx, yb, bc, 1.5)

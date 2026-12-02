@@ -496,6 +496,10 @@ function draw_tree(P, D, o)
           if last_fx_mid then guide(L + aw / 2, rk_y1, last_fx_mid) end
         end
       end
+      if o.extra then                                       -- more roots under the racks (the parameter link window: FOH-Mate)
+        o.extra({ draw_row = draw_row, h_rack = h_rack, h_grp = h_grp, h_par = h_par, cxof = cxof, guide = guide, rowmid = rowmid,
+                  lastbot = function() return lastbot end, L = L, aw = aw, TXT = TXT, dark = dark, P = P })
+      end
       P.reveal, P.scroll_key, P.unfold = nil, nil, nil
       ig.EndChild(ctx)
     end
@@ -505,6 +509,9 @@ function draw_tree(P, D, o)
     if o.single then                                   -- one parameter to pick: one button
       if not any and ig.BeginDisabled then ig.BeginDisabled(ctx, true) end
       if ig.Button(ctx, o.add_label) or picked then
+        if o.pick_key then                                  -- a row that is not a parameter (FOH-Mate > Controls...)
+          for k in pairs(P.sel) do if o.pick_key(k) then return end end
+        end
         local t = param_pick_targets(P, fxs)[1]
         if t then o.on_assign(t) end
       end
