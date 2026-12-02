@@ -28,6 +28,7 @@ out_pin:Left
 out_pin:Right
 
 @init
+gmem[1000000] = 2;                                  // (the version of this JSFX: the panel looks at it)
 bpl = 0;
 bpr = 0;
 ssl = 0;

@@ -422,10 +422,10 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
     if show_rd then small(rdname, x + w / 2, top - 1 + (lh - lhs) / 2, w - 12) end
     top = top + lh + 2
   end
-  -- the dynamic range: a thin bar beside each meter bar (not on the Sidechain or FX meter points)
+  -- the dynamic range: a thin bracket beside each meter bar (not on the Sidechain or FX meter points)
   local dr_on = pm.dr == true and (pt == 'in' or pt == 'out') and shape == 'db' and not S.no_meters
   local dr = dr_on and perf_meter_dr(c, m, sfx, tonumber(pm.drw or '3') or 3)
-  local DW, DG = 5, 2                                                    -- a bar's width, its gap to the meter
+  local DW, DG = 4, 2                                                    -- a bracket's width, its gap to the meter
   local lvl_y, dr_y
   if show_lvl and dr_on then bot = bot - lhs; dr_y = bot; bot = bot - 1 end
   if show_lvl then bot = bot - lhs; lvl_y = bot; bot = bot - 1 end
@@ -495,8 +495,13 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
           if t then
             local function fr(v) return clamp((v - rlo) / (rhi - rlo), 0, 1) end
             local ya, yb = by2 - fr(t) * (by2 - by1), by2 - fr(b) * (by2 - by1)
-            ig.DrawList_AddRectFilled(dl, bx, by1, bx + DW, by2, T.meter_bg, 2)
-            ig.DrawList_AddRectFilled(dl, bx, ya, bx + DW, math.max(yb, ya + 2), 0xC8A040FF, 2)
+            -- a thin bracket (a line with a short tick at each end, pointing at the meter), in a discreet color
+            local lx = (i == 1) and (bx + DW - 0.5) or (bx + 0.5)
+            local dx = (i == 1) and 3 or -3
+            yb = math.max(yb, ya + 2)
+            ig.DrawList_AddLine(dl, lx, ya, lx, yb, dim, 1)
+            ig.DrawList_AddLine(dl, lx, ya, lx + dx, ya, dim, 1)
+            ig.DrawList_AddLine(dl, lx, yb, lx + dx, yb, dim, 1)
           end
         end
       end
@@ -550,6 +555,9 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
     else label(cm.a, x + w / 2, lvl_y, w - 2 * MG) end
     if dr_y and cm.dr then label(cm.dr, x + w / 2, dr_y, w - 2 * MG) end
     if ps then ig.PopFont(ctx) end
+  end
+  if lufs and reaper.gmem_read(1000000) < 2 then                         -- the loudness needs the new meter JSFX, which loads when REAPER starts
+    small('Restart REAPER', x + w / 2, y + h / 2 - lhs / 2, w - 8)
   end
   ig.DrawList_PopClipRect(dl)
   if pushed then ig.PopFont(ctx) end
@@ -694,7 +702,7 @@ function perf_meter_options(c, several)
     if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'The bars show the sum of the channels (Mid) and their difference (Side). Measured only while a meter asks for it.') end
   end
   if pm.mpt ~= 'sc' and pm.mpt ~= 'fx' and PERF_METER_SHAPE[pm.mrd or 'peak'] == 'db' then   -- the dynamic range beside the bars
-    local rv, v = ig.Checkbox(ctx, 'Show the dynamic range (a bar beside each meter bar)', pm.dr == true)
+    local rv, v = ig.Checkbox(ctx, 'Show the dynamic range (a bracket beside each meter bar)', pm.dr == true)
     if rv then pm.dr = v; perf_save('Change a control') end
     if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'The top follows the highest peak, the bottom the lowest level (fast RMS above -70 dB), over the window below. The number under the meter (with the Level numbers) is the span in dB.') end
     if pm.dr == true then
@@ -708,6 +716,11 @@ function perf_meter_options(c, several)
     local tr = perf_track(pm.mrack)
     local mm = tr and meters[reaper.GetTrackGUID(tr)]
     if mm then
+      if bit == 16 and reaper.gmem_read(1000000) < 2 then
+        ig.PushTextWrapPos(ctx, 0)
+        ig.TextColored(ctx, 0xFFB040FF, 'The loudness needs the new meter JSFX: restart REAPER (or reload the project) once.')
+        ig.PopTextWrapPos(ctx)
+      end
       local n = meter_asked(mm, (pm.mpt or 'out') == 'in' and 0 or 1, bit)
       ig.PushTextWrapPos(ctx, 0)
       ig.TextDisabled(ctx, ('Measured for %d meter%s on this rack and point. Nothing is measured when no meter asks.'):format(n, n == 1 and '' or 's'))
