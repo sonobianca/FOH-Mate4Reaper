@@ -396,6 +396,7 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
   -- the tracks
   perf_xy_track(c, Y, true, ytr, cly, s)
   perf_xy_track(c, X, false, xtr, clx, s)
+  if S.midi_learn then perf_midi_xy_marks(dl, c, { x = xtr, y = ytr, pad = { x = px, y = py, w = side, h = side } }) end     -- (MIDI learn: which axis listens)
 end
 
 ---------------------------------------------------------------- the pad types with four parameters
@@ -700,13 +701,19 @@ function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
 
   -- pairs: two tracks side by side along the left (Y1 next to the pad, Y2 outside it) and below (X1, X2); the second of
   -- each pair is drawn the other way round, as it rises the other way
+  local function vtr_rect(k) local cx = px - mk - (k - 1) * gt; return { x = cx - gt, y = py - lead, w = 2 * gt, h = side + 2 * lead + 0.01 } end
+  local function htr_rect(k) local cy = py + side + mk + (k - 1) * gt; return { x = px - lead, y = cy - gt, w = side + 2 * lead + 0.01, h = 2 * gt } end
   if not corners then
-    local function vtr(k) local cx = px - mk - (k - 1) * gt; return { x = cx - gt, y = py - lead, w = 2 * gt, h = side + 2 * lead + 0.01 } end
-    local function htr(k) local cy = py + side + mk + (k - 1) * gt; return { x = px - lead, y = cy - gt, w = side + 2 * lead + 0.01, h = 2 * gt } end
+    local vtr, htr = vtr_rect, htr_rect
     perf_xy_track(c, A4.y, true, vtr(1), cl4.y, s, false, false)            -- (marks: toward the pad for the track next to it, outside for the other)
     perf_xy_track(c, A4.y2, true, vtr(2), cl4.y2, s, true, true)
     perf_xy_track(c, A4.x, false, htr(1), cl4.x, s, false, true)
     perf_xy_track(c, A4.x2, false, htr(2), cl4.x2, s, true, false)
+  end
+  if S.midi_learn then                                                       -- (MIDI learn: which axis listens; a corners pad: the whole pad)
+    local pad = { x = px, y = py, w = side, h = side }
+    if corners then perf_midi_xy_marks(dl, c, { pad = pad })
+    else perf_midi_xy_marks(dl, c, { y = vtr_rect(1), y2 = vtr_rect(2), x = htr_rect(1), x2 = htr_rect(2), pad = pad }) end
   end
 end
 

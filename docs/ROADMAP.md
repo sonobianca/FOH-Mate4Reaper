@@ -59,6 +59,13 @@ Performance panel is the new **Performance mode**.
 to one parameter; sliders and buttons, the look options; the "parameter or macro?" question and the
 macro editor; XY pads with a macro per axis; MIDI learn and feedback; maybe the orbiter-style control.
 
+### MIDI mapping: delayed parts
+- **Feedback to the controller** (LED rings, motorised faders): built (0.15.171) but untested and off by default; waiting for a controller
+  with rings or motors (TESTING 363, Delayed).
+- **A controller abstraction layer**, for more complex controllers and for reuse: controller profiles (which messages a surface sends and
+  expects, how its LED rings and motors are fed, its banks and pages), so that mapping, feedback and later surfaces (Mackie / HUI style,
+  an OSC or Lemur-like remote) share one layer instead of raw CCs. Not started; to design when a suitable controller is at hand.
+
 ## Quick Access mode (called Performance mode up to 0.15)
 Being built in the 0.14 versions (a work in progress): every rack in one row, each with its **quick
 access panel** of critical parameters (encoders, bands, pans, drop-downs, toggles, with limits and

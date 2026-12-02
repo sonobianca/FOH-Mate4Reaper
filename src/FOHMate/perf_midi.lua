@@ -63,26 +63,32 @@ function perf_midi_assign(c, msg)
   PERF_MIDI.rt[c.id] = nil
 end
 
--- an XY pad in MIDI learn: the first message goes to its first axis (X), the next different one to the next (Y...). Returns true while
--- the pad still waits for more.
+-- An XY pad in MIDI learn: the first message goes to its first axis (X), the next different one to the next (Y...). The same message
+-- never goes to two axes. After an assignment the axis' track flashes, the pad waits a little (messages that come later are left
+-- out: the controller is still moving) and then the next axis glows and listens. Two messages that arrive together go to the first
+-- and the second axis in the order they came. Returns true while the pad still waits for more.
+PERF_MIDI.xyflash = {}
 local function assign_xy(c, msg)
   local st = PERF_MIDI.xy[c.id]
-  if not st then st = { i = 1 }; PERF_MIDI.xy[c.id] = st end
+  if not st then st = { i = 1, used = {} }; PERF_MIDI.xy[c.id] = st end
+  local now = reaper.time_precise()
   local units = perf_midi_units(c)
   local u
   while st.i <= #units do                                        -- (an axis with no parameter is left out)
     local cand = units[st.i]
-    local A = perf_xy_axis(c, cand.axis)
-    if A.live then u = cand; break end
+    if perf_xy_axis(c, cand.axis).live then u = cand; break end
     st.i = st.i + 1
   end
   if not u then PERF_MIDI.xy[c.id] = nil; return false end
-  if st.last and st.last.kind == msg.kind and st.last.num == msg.num and st.last.ch == msg.ch then return true end   -- (the same message still coming)
+  if st.wait and now < st.wait and st.frame ~= FRAME then return true end        -- (the pause: what comes later is not taken)
+  local mk = msg.kind .. ':' .. msg.num .. ':' .. msg.ch
+  if st.used[mk] then return true end                                              -- (the same message is never given to two axes)
   perf_midi_assign(u, msg)
-  st.last = { kind = msg.kind, num = msg.num, ch = msg.ch }
+  st.used[mk] = true
+  PERF_MIDI.xyflash[c.id] = { axis = u.axis, t = now }
   st.i = st.i + 1
-  if st.only then PERF_MIDI.xy[c.id] = nil; return false end                 -- (one axis asked for: done)
-  -- more axes to come?
+  st.frame, st.wait = FRAME, now + 0.6
+  if st.only then PERF_MIDI.xy[c.id] = nil; return false end                       -- (one axis asked for: done)
   for j = st.i, #units do
     if perf_xy_axis(c, units[j].axis).live then return true end
   end
@@ -90,10 +96,33 @@ local function assign_xy(c, msg)
   return false
 end
 
-function perf_midi_clear(c)
-  local pm = c.params
-  pm.mk, pm.mn, pm.mc, pm.mm, pm.mpu = nil, nil, nil, nil, nil
-  PERF_MIDI.rt[c.id] = nil
+-- what to show on an XY pad in MIDI learn: the axis that listens (glows once the pause is over) and the axis just assigned (flashes)
+function perf_midi_xy_marks(dl, c, rects)
+  local now = reaper.time_precise()
+  local function glow(r, col, k)
+    if not r then return end
+    for i = 3, 1, -1 do
+      ig.DrawList_AddRect(dl, r.x - i * 2, r.y - i * 2, r.x + r.w + i * 2, r.y + r.h + i * 2, (col & 0xFFFFFF00) | math.floor((0x60 - i * 0x18) * k), 6, 0, 2)
+    end
+    ig.DrawList_AddRect(dl, r.x, r.y, r.x + r.w, r.y + r.h, col, 4, 0, 2)
+  end
+  local st = PERF_MIDI.xy[c.id]
+  if st and PERF_MIDI.listen and PERF_SELSET[c.id] and now >= (st.wait or 0) then
+    local u = perf_midi_units(c)[st.i]
+    if u then glow(rects[u.axis] or rects.pad, 0xFFC048FF, 0.5 + 0.5 * math.sin(now * 6)) end
+  end
+  local fl = PERF_MIDI.xyflash[c.id]
+  if fl then
+    local k = 1 - (now - fl.t) / 0.6
+    if k <= 0 then PERF_MIDI.xyflash[c.id] = nil
+    else
+      local r = rects[fl.axis] or rects.pad
+      if r then
+        ig.DrawList_AddRectFilled(dl, r.x, r.y, r.x + r.w, r.y + r.h, 0x38D8A000 | math.floor(0xC0 * k), 4)
+        glow(r, 0x38D8A0FF, k)
+      end
+    end
+  end
 end
 
 -- what a message moves: get() the position 0..1, set(n) puts it there. The linked FX parameter, or an XY pad's property.
