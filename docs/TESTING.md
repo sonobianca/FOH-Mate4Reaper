@@ -3,11 +3,11 @@
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are not kept here: they go to `docs/archive/TESTING-done-YYYY-MM-DD.md` at the end of each day
 (one file per day, never read at the start of a session).
-New items get the next free number (next: 339).
+New items get the next free number (next: 340).
 
 ## Open
 
-- [ ] 338. (0.15.141) XY pad, 'The values with the names' on: while you move the handle the numbers refresh 30 times a second (4, 10 and 14 were too slow), and show the exact value as soon as it stops. Try on a Basic and a Corners pad. If it is still too busy or too slow, tell me (it is one number, 0.033 s).
+- [ ] 339. (0.15.142) The Performance panel reopens on the page that was shown last: click a page tab (or add one), close and reopen the script (or restart REAPER): the same page is shown. If the project has no such page (another project), the first page is shown. Changing page does not mark the project as modified.
 - [ ] 335. (0.15.134) A control that is not shown keeps acting. XY pad with Inertia or Spring behavior: give the handle a push, then at once switch to another page (or close the Performance view): the handle keeps gliding / returns to its rest place and the FX parameters follow (hear or watch them in the FX window). Back on the page, the handle is where it ended. Check also a pad that is not moving costs nothing (CPU the same as before) and that nothing else acts differently on the visible page.
 - [ ] 334. (0.15.133) The color drop-downs of the Inspector (frame Border and Title color, line Color, Panel text...) no longer show the Dear ImGui 'conflicting ID' error when opened: the first 'Panel text' (the default) and the theme one are different entries.
 - [ ] 324. (0.15.105) Padding inside the inspector's boxes and frames: sliders, drop-downs, text fields, the Min / Max range bars and the buttons on the right no longer touch the box's right border: they stop 8 pixels short of it. Look at the XY pad inspector (Behaviour sliders, Name and control, Direction and default, the axis sections), the Control inspector of other controls, the Parameters inspector in quick access and Settings: nothing cut off, nothing overlapping, and nothing left too narrow.

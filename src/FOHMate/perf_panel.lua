@@ -309,7 +309,18 @@ function perf_page(id)
   for _, pg in ipairs(PERF_PAGES) do if pg.id == id then return pg end end
 end
 
+PERF_PAGE_SAVED = nil
 function perf_load_if_needed()
+  -- the page shown is remembered (for the next time the script starts): it comes back if the open project still has it
+  if PERF_PAGE_ID == nil and PERF_PAGE_SAVED == nil then
+    local saved = reaper.GetExtState(EXT_SECTION, 'perfpage')
+    PERF_PAGE_SAVED = saved
+    if saved ~= '' then PERF_PAGE_ID = saved end
+  end
+  if PERF_PAGE_ID and PERF_PAGE_ID ~= PERF_PAGE_SAVED then
+    PERF_PAGE_SAVED = PERF_PAGE_ID
+    save_setting('perfpage', PERF_PAGE_ID)
+  end
   local proj = reaper.EnumProjects(-1)
   local cnt = reaper.GetProjectStateChangeCount(0)
   if proj == PERF_PROJ and cnt == PERF_CNT then return end
