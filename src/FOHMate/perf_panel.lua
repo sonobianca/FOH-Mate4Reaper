@@ -1265,6 +1265,9 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
   elseif live then
     local newv = draw_param_ctl('pc' .. c.id, tr, fxi, r, kind, kind.kind, cm, norm, kcx, kcy, kr, f, cl, 'perfpanel', design, slider)
     if newv then reaper.TrackFX_SetParamNormalized(tr, fxi, pm.idx, newv) end
+    -- where the control is turned to is also what the Inspector's curve graph shows (its dot): a curve that reaches a value at
+    -- several places (up, then down) would otherwise show the dot on the wrong one
+    if mm and cm.cpos and cm.csig then mm.cpos, mm.cu, mm.csig, mm.ct = cm.cpos, cm.cu, cm.csig, cm.ct end
   else
     if slider then draw_slider('pc' .. c.id, slider, 0, { body = cl.body, col = cl.col, ptr = cl.ptr, s = f, static = true })
     else draw_encoder('pc' .. c.id, kcx, kcy, kr, 0, { body = cl.body, col = cl.col, ptr = cl.ptr, s = f, static = true }) end
