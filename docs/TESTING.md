@@ -3,10 +3,11 @@
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are not kept here: they go to `docs/archive/TESTING-done-YYYY-MM-DD.md` at the end of each day
 (one file per day, never read at the start of a session).
-New items get the next free number (next: 347).
+New items get the next free number (next: 348).
 
 ## Open
 
+- [ ] 347. (0.15.152) Meter on a MONO rack (or a mono point): the 'Mid / Side instead of Left / Right' check box is hidden in the Inspector, and a meter that had it on shows the normal mono bar. On a stereo rack it is there as before. Check Input and Output points of a mono rack, and a rack that is mono at the input but stereo at the output.
 - [ ] 335. (0.15.134) A control that is not shown keeps acting. XY pad with Inertia or Spring behavior: give the handle a push, then at once switch to another page (or close the Performance view): the handle keeps gliding / returns to its rest place and the FX parameters follow (hear or watch them in the FX window). Back on the page, the handle is where it ended. Check also a pad that is not moving costs nothing (CPU the same as before) and that nothing else acts differently on the visible page.
 - [ ] 334. (0.15.133) The color drop-downs of the Inspector (frame Border and Title color, line Color, Panel text...) no longer show the Dear ImGui 'conflicting ID' error when opened: the first 'Panel text' (the default) and the theme one are different entries.
 - [ ] 324. (0.15.105) Padding inside the inspector's boxes and frames: sliders, drop-downs, text fields, the Min / Max range bars and the buttons on the right no longer touch the box's right border: they stop 8 pixels short of it. Look at the XY pad inspector (Behaviour sliders, Name and control, Direction and default, the axis sections), the Control inspector of other controls, the Parameters inspector in quick access and Settings: nothing cut off, nothing overlapping, and nothing left too narrow.

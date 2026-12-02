@@ -435,10 +435,11 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local fxs = pm.fxs or 'after'
   if pt == 'fx' and fxs == 'change' then shape = 'side' end
   local lufs = rd:sub(1, 4) == 'lufs' and pt ~= 'sc' and pt ~= 'fx'                  -- a loudness meter
-  local ms = pm.ms == true and shape == 'db' and pt ~= 'sc' and pt ~= 'fx' and not lufs                            -- Mid / Side instead of Left / Right
+  local mono_pt = (pt == 'in' and io_in or io_out) == W_MONO                -- (a mono point has no sides)
+  local ms = pm.ms == true and shape == 'db' and pt ~= 'sc' and pt ~= 'fx' and not lufs and not mono_pt                            -- Mid / Side instead of Left / Right
   local bit = perf_meter_bit(rd, ms)
   if bit and not S.no_meters then meter_want(m, st, bit) end
-  local mono = (pt == 'in' and io_in or io_out) == W_MONO and not ms
+  local mono = mono_pt and not ms
   local lv, hold, clip                                                   -- (db bars)
   local off, nohold = { -150, -150 }, { false, false }
   local val                                                              -- (the other shapes: one number)
@@ -839,7 +840,15 @@ function perf_meter_options(c, several)
     perf_save('Change a control')
   end
   end
-  if pm.mpt ~= 'sc' and pm.mpt ~= 'fx' and PERF_METER_SHAPE[pm.mrd or 'peak'] == 'db' and (pm.mrd or ''):sub(1, 4) ~= 'lufs' then              -- Mid / Side instead of Left / Right, for any of these readings
+  local mono_here = false                                          -- the rack is mono at this point: no Mid / Side to choose
+  do
+    local mtr = pm.mrack and perf_track(pm.mrack)
+    if mtr then
+      local ii, oo = rack_io(mtr)
+      mono_here = ((pm.mpt == 'in') and ii or oo) == W_MONO
+    end
+  end
+  if pm.mpt ~= 'sc' and pm.mpt ~= 'fx' and not mono_here and PERF_METER_SHAPE[pm.mrd or 'peak'] == 'db' and (pm.mrd or ''):sub(1, 4) ~= 'lufs' then              -- Mid / Side instead of Left / Right, for any of these readings
     local rv, v = ig.Checkbox(ctx, 'Mid / Side instead of Left / Right', pm.ms == true)
     if rv then pm.ms = v; perf_save('Change a control') end
     if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'The bars show the sum of the channels (Mid) and their difference (Side). Measured only while a meter asks for it.') end
@@ -854,7 +863,7 @@ function perf_meter_options(c, several)
       if k then pm.drw = k; perf_save('Change a control') end
     end
   end
-  local bit = pm.mpt ~= 'sc' and pm.mpt ~= 'fx' and perf_meter_bit(pm.mrd or 'peak', pm.ms == true and PERF_METER_SHAPE[pm.mrd or 'peak'] == 'db')
+  local bit = pm.mpt ~= 'sc' and pm.mpt ~= 'fx' and perf_meter_bit(pm.mrd or 'peak', pm.ms == true and not mono_here and PERF_METER_SHAPE[pm.mrd or 'peak'] == 'db')
   if bit and pm.mrack then                                       -- an extra measurement: how many meters ask for it
     local tr = perf_track(pm.mrack)
     local mm = tr and meters[reaper.GetTrackGUID(tr)]
