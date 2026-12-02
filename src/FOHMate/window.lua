@@ -656,6 +656,11 @@ function draw_perf_column(inf, x, y, w, h, M, ps, e)
           over, hot = false, false
         end
         if over then row_hot_now = r.guid end                -- its FX glows in the rack
+        -- (the MIDI badge of an assigned row is a button of its own: a click on it is not a click on the row)
+        local bsz = math.max(9, math.floor(11 * f))
+        local bgx = left and (bx + 2) or (bx + box_w - bsz - 2)
+        local on_badge = r.mk ~= nil and not is_locked() and not S.midi_learn and mouse_in(bgx, ry + 2, bgx + bsz, ry + 2 + bsz)
+        if on_badge then over = false end
         if S.midi_learn and S.view == 'quick' and over and ig.IsMouseClicked(ctx, 0) then     -- MIDI learn: a click selects the row
           perf_midi_pick_row(tr, r, has_mod('ctrl') or has_mod('shift'))
         end

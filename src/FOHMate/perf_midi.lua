@@ -396,53 +396,80 @@ function perf_midi_show(key)
   raise_window('perf_midi_list')
 end
 
--- the Inspector's MIDI section of a control that takes a message (one control selected)
-function perf_midi_options(c)
-  local pm = c.params
-  local a = perf_midi_of(c)
-  ig.Spacing(ctx)
-  ig.Separator(ctx)
-  ig.Text(ctx, 'MIDI')
+-- The MIDI fields of an assignment, in an Inspector: the message as text, Listen and Clear, then the kind, number, channel, mode and
+-- pick up. a: the assignment (nil: none); put(changes) writes changes (a field set to false is cleared); clear(); listen(); id: makes
+-- the widgets' names unique; is_button: no mode and pick up.
+function perf_midi_fields(a, put, clear, listen, is_button, id)
   ig.AlignTextToFramePadding(ctx)
   if a then ig.TextColored(ctx, 0x38D8A0FF, perf_midi_text(a)) else ig.TextDisabled(ctx, 'No MIDI assigned') end
-  if ig.Button(ctx, S.midi_learn and PERF_MIDI.listen and 'Listening...' or 'Listen for a message') then
-    S.midi_learn, PERF_MIDI.listen = true, true
-    PERF_SEL, PERF_MULTI = c.id, { [c.id] = true }
-    PERF_MIDI.selkey = c.id .. ','
-  end
-  if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Turns MIDI learn on and waits: the next CC or note you send is assigned to this control.') end
+  if ig.Button(ctx, (S.midi_learn and PERF_MIDI.listen) and 'Listening...##ml' .. id or 'Listen for a message##ml' .. id) then listen() end
+  if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Turns MIDI learn on and waits: the next CC or note you send is assigned here.') end
   if a then
     ig.SameLine(ctx)
-    if ig.Button(ctx, 'Clear') then perf_midi_clear(c); perf_save('Clear a MIDI assignment'); a = nil end
+    if ig.Button(ctx, 'Clear##mc' .. id) then clear(); a = nil end
   end
   if not a then return end
   local COL = 70
   field_caption('Message', COL)
-  local k = perf_meter_combo('midik', PERF_MIDI_KINDS, a.kind)
-  if k then pm.mk = k; perf_save('MIDI assignment') end
+  local k = perf_meter_combo('midik' .. id, PERF_MIDI_KINDS, a.kind)
+  if k then put({ mk = k }) end
   field_caption('Number', COL)
   ig.SetNextItemWidth(ctx, 80)
-  local rv, n = ig.InputInt(ctx, '##midin', a.num, 1, 10)
-  if rv then pm.mn = clamp(n, 0, 127); PERF_MIDI.rt[c.id] = nil end
-  if ig.IsItemDeactivatedAfterEdit(ctx) then perf_save('MIDI assignment') end
+  local rv, n = ig.InputInt(ctx, '##midin' .. id, a.num, 1, 10)
+  PERF_MIDI.pend = PERF_MIDI.pend or {}
+  if rv then PERF_MIDI.pend[id] = clamp(n, 0, 127) end
+  if ig.IsItemDeactivatedAfterEdit(ctx) and PERF_MIDI.pend[id] then put({ mn = PERF_MIDI.pend[id] }); PERF_MIDI.pend[id] = nil end
   field_caption('Channel', COL)
   ig.SetNextItemWidth(ctx, field_right())
   local chs = { { '-1', 'Any channel' } }
   for i = 1, 16 do chs[#chs + 1] = { tostring(i - 1), 'Channel ' .. i } end
-  local kc = perf_meter_combo('midic', chs, tostring(a.ch))
-  if kc then pm.mc = tonumber(kc); perf_save('MIDI assignment') end
-  if c.type ~= 'button' then
+  local kc = perf_meter_combo('midic' .. id, chs, tostring(a.ch))
+  if kc then put({ mc = tonumber(kc) }) end
+  if not is_button then
     field_caption('Mode', COL)
-    local km = perf_meter_combo('midim', PERF_MIDI_MODES, a.mode)
-    if km then pm.mm = km; perf_save('MIDI assignment') end
-    local rp, vp = ig.Checkbox(ctx, 'Pick up (wait until the controller reaches the value)', a.pu)
-    if rp then pm.mpu = vp; PERF_MIDI.rt[c.id] = nil; perf_save('MIDI assignment') end
+    local km = perf_meter_combo('midim' .. id, PERF_MIDI_MODES, a.mode)
+    if km then put({ mm = km }) end
+    local rp, vp = ig.Checkbox(ctx, 'Pick up (wait until the controller reaches the value)##mp' .. id, a.pu)
+    if rp then put({ mpu = vp }) end
     if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Off: the control jumps to where the controller is. On: it stays where it is until the controller crosses its value, so a fader that is far away does not make it jump.') end
   else
     ig.PushTextWrapPos(ctx, 0)
     ig.TextDisabled(ctx, 'A toggle button switches at each note on (or CC of 64 and up); a momentary one is on while it is held.')
     ig.PopTextWrapPos(ctx)
   end
+end
+
+-- the Inspector's MIDI section of a Performance control (one selected)
+function perf_midi_options(c)
+  local pm = c.params
+  ig.Spacing(ctx)
+  ig.Separator(ctx)
+  ig.Text(ctx, 'MIDI')
+  perf_midi_fields(perf_midi_of(c),
+    function(ch) for k, v in pairs(ch) do pm[k] = (v ~= false) and v or nil end; PERF_MIDI.rt[c.id] = nil; perf_save('MIDI assignment') end,
+    function() perf_midi_clear(c); perf_save('Clear a MIDI assignment') end,
+    function()
+      S.midi_learn, PERF_MIDI.listen = true, true
+      PERF_SEL, PERF_MULTI = c.id, { [c.id] = true }
+      PERF_MIDI.selkey = c.id .. ','
+    end, c.type == 'button', 'c' .. c.id)
+end
+
+-- the MIDI section of a quick access row, in the parameter Inspector
+function perf_midi_row_options(tr, r)
+  perf_midi_fields(perf_midi_of_row(r),
+    function(ch)
+      local c2 = {}
+      for k, v in pairs(ch) do c2[k == 'mm' and 'mmd' or k] = v end
+      params_update(tr, r.guid, r.idx, c2)
+      PERF_MIDI.rowcache = nil
+    end,
+    function() params_update(tr, r.guid, r.idx, { mk = false, mn = false, mc = false, mmd = false, mpu = false }); PERF_MIDI.rowcache = nil end,
+    function()
+      S.midi_learn = true
+      PERF_MIDI.rows = { [PERF_MIDI.rowkey(tr, r)] = { tr = tr, guid = r.guid, idx = r.idx } }
+      PERF_MIDI.listen = true
+    end, false, 'r' .. r.guid .. r.idx)
 end
 
 -- the connections icon: three nodes joined together (the button that opens the list of every assignment)

@@ -2015,6 +2015,9 @@ function draw_param_control_panel(P, fxs, gm, targets)
         find = function() return params_find(tr, first.guid, first.idx) end })
     end
 
+    -- the MIDI message that moves it (perf_midi.lua)
+    if row and section_header('MIDI', false, true) then perf_midi_row_options(tr, row) end
+
     -- a preview of the control, and what REAPER says about the parameter
     if section_header('Preview', false, true) then draw_param_preview(tr, fxi, first, row, k) end
     if section_header('Details', false, true) then
