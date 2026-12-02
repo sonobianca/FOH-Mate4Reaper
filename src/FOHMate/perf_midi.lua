@@ -99,17 +99,14 @@ end
 -- what to show on an XY pad in MIDI learn: the axis that listens (glows once the pause is over) and the axis just assigned (flashes)
 function perf_midi_xy_marks(dl, c, rects)
   local now = reaper.time_precise()
-  local function glow(r, col, k)
+  local function glow(r, col, k)                                   -- the track's own background, no outline round it
     if not r then return end
-    for i = 3, 1, -1 do
-      ig.DrawList_AddRect(dl, r.x - i * 2, r.y - i * 2, r.x + r.w + i * 2, r.y + r.h + i * 2, (col & 0xFFFFFF00) | math.floor((0x60 - i * 0x18) * k), 6, 0, 2)
-    end
-    ig.DrawList_AddRect(dl, r.x, r.y, r.x + r.w, r.y + r.h, col, 4, 0, 2)
+    ig.DrawList_AddRectFilled(dl, r.x, r.y, r.x + r.w, r.y + r.h, (col & 0xFFFFFF00) | math.floor(0xC0 * k), 4)
   end
   local st = PERF_MIDI.xy[c.id]
   if st and PERF_MIDI.listen and PERF_SELSET[c.id] and now >= (st.wait or 0) then
     local u = perf_midi_units(c)[st.i]
-    if u then glow(rects[u.axis] or rects.pad, 0xFFC048FF, 0.5 + 0.5 * math.sin(now * 6)) end
+    if u then glow(rects[u.axis] or rects.pad, 0xFFC048FF, 0.35 + 0.35 * math.sin(now * 6)) end
   end
   local fl = PERF_MIDI.xyflash[c.id]
   if fl then
@@ -117,10 +114,7 @@ function perf_midi_xy_marks(dl, c, rects)
     if k <= 0 then PERF_MIDI.xyflash[c.id] = nil
     else
       local r = rects[fl.axis] or rects.pad
-      if r then
-        ig.DrawList_AddRectFilled(dl, r.x, r.y, r.x + r.w, r.y + r.h, 0x38D8A000 | math.floor(0xC0 * k), 4)
-        glow(r, 0x38D8A0FF, k)
-      end
+      glow(r, 0x38D8A0FF, k)
     end
   end
 end
