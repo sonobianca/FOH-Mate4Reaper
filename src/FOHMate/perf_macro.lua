@@ -199,6 +199,7 @@ function perf_macro_tree_rows(X)
     local key = 'MC:' .. m.id
     X.draw_row({ id = key, sel = key, depth = 0, h = X.h_par, check = true, nobox = true, name = m.name, col = X.TXT,
                  count = ('(%d parameter%s)'):format(#m.lanes, #m.lanes == 1 and '' or 's'),
+                 pencil = function() perf_macro_open(m) end, plus_tip = 'Edit the macro',
                  menu = function()
                    if ig.MenuItem(ctx, 'Edit the macro...') then perf_macro_open(m) end
                    if ig.MenuItem(ctx, 'Delete the macro...') then perf_macro_delete(m) end

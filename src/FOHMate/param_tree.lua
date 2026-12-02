@@ -308,8 +308,8 @@ function draw_tree(P, D, o)
         local ax = cx and (cx - aw - 4) or L
         local tx = cx and (cx + box + 8) or (L + aw + 6)
         if sp.tip and ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, sp.tip) end
-        local on_plus = sp.plus and mx >= ix + iw - 26     -- the + at the right end of the row
-        if sp.plus and on_plus and ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, sp.plus_tip or '') end
+        local on_plus = (sp.plus or sp.pencil) and mx >= ix + iw - 26     -- the + (or the pencil) at the right end of the row
+        if on_plus and ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, sp.plus_tip or '') end
         if o.single and sp.sel and ig.IsItemHovered(ctx) and ig.IsMouseDoubleClicked(ctx, 0) then   -- same as the button
           P.sel = { [sp.sel] = true }; P.anchor = sp.sel; picked = true
         end
@@ -317,7 +317,7 @@ function draw_tree(P, D, o)
         if clicked then
           local toggle = sp.arrow and mx >= ax - 3 and mx <= ax + aw + 3
           if on_plus then
-            sp.plus()
+            (sp.plus or sp.pencil)()
           elseif toggle or (sp.arrow and not sp.sel) then
             sp.on_toggle()
           elseif cx and not sp.nobox and mx >= cx - 3 and mx <= cx + box + 3 then
@@ -352,6 +352,10 @@ function draw_tree(P, D, o)
           ig.DrawList_AddRect(dl, bx, by, bx + bs, by + bs, on_plus and TXT or T.dim, 3, 0, 1)
           ig.DrawList_AddRectFilled(dl, cxp - 4, cyp - 0.75, cxp + 4, cyp + 0.75, TXT)
           ig.DrawList_AddRectFilled(dl, cxp - 0.75, cyp - 4, cxp + 0.75, cyp + 4, TXT)
+        end
+        if sp.pencil then                                   -- the design mode pencil, in the same square as the +
+          local bs = 16
+          draw_pencil(dl, ix + iw - 26, midy + 1 - 8, bs, false, true, on_plus and ig.IsItemHovered(ctx), TXT)
         end
         local rcol = sp.right and (ix + iw * 0.5)           -- the kind and value column: the same place on every line
         local pushed = sp.font and push_bold(sp.font, sp.size)

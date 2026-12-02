@@ -536,8 +536,8 @@ end
 
 -- the pencil button, next to the title box and as tall as it: a frame, and a pencil drawn from corner to corner
 -- (tip at the lower left, eraser at the upper right); lit while design mode is on, brighter when pointed at
-function draw_pencil(dl, x, y, s, on, enabled, hov)
-  local ink = perf_ink()
+function draw_pencil(dl, x, y, s, on, enabled, hov, ink_in)
+  local ink = ink_in or perf_ink()           -- (ink_in: another window than the panel, its own text color)
   local a = enabled and 0xFF or 0x50
   local col = (ink & 0xFFFFFF00) | a
   if on or (hov and enabled) then
