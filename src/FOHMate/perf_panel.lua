@@ -1628,12 +1628,13 @@ function perf_valuebox(c, dl, x, y, w, h, ink, design, sel_col, selected)
   if ms and live and pm.show_value ~= false then
     if not PERF_BIGREF then
       local p = push_bold(head_font, 100)
-      PERF_BIGREF = math.max(1, ig.CalcTextSize(ctx, '-100.0 LUFS'))
+      local tw = (ig.CalcTextSize(ctx, '-100.0 LUFS'))
       if p then ig.PopFont(ctx) end
+      if type(tw) == 'number' and tw > 1 then PERF_BIGREF = tw else PERF_BIGREF = 600 end      -- (about 11 characters at size 100)
     end
     bigfs = math.max(8, math.min(h * (pm.show_name and 0.46 or 0.62), (w - 12) / PERF_BIGREF * 100, 96))
     local p = push_bold(head_font, bigfs)
-    biglh = ig.GetTextLineHeight(ctx)
+    biglh = tonumber(ig.GetTextLineHeight(ctx)) or bigfs
     if p then ig.PopFont(ctx) end
   end
   local total = 0
