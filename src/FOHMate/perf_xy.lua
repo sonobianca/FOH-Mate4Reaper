@@ -662,9 +662,11 @@ function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
         perf_xy_text(dl, left and (px + 6) or (px + side - 6 - ig.CalcTextSize(ctx, t)), yy, t, ink)
         yy = yy + lh
       end
-      if S.design then                             -- the MIDI badge of this axis: next to its name
+      if S.design then                             -- the MIDI badges (Y up, X across): at the same corners on every pad: Y top left, X bottom right
         local nw = ig.CalcTextSize(ctx, lines[1])
-        PERF_MIDI.xyb[c.id .. ':' .. A.a] = { x = left and (px + 6 + nw + 5) or (px + side - 6 - nw - 5 - 14), y = top - 1, f = FRAME }
+        local key = A.a
+        if corners then key = (A.a == 'x' and 'y') or (A.a == 'y2' and 'x') or nil end       -- (a corners pad: its top left and bottom right names)
+        if key then PERF_MIDI.xyb[c.id .. ':' .. key] = { x = left and (px + 6 + nw + 5) or (px + side - 6 - nw - 5 - 14), y = top - 1, f = FRAME } end
       end
       return #lines
     end
