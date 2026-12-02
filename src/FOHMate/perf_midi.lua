@@ -57,7 +57,7 @@ local function target(c)
   local fxi = tr and fx_guid_map(tr)[pm.fx]
   if fxi and c.type ~= 'button' then
     -- an encoder / slider: the message turns the control like the mouse does, so the value follows its limits, its curve and its
-    -- direction: 0 .. 127 is the stretch the control turns through (its lowest to its highest allowed place)
+    -- direction: 0 .. 127 is the whole dial (the limits hold it)
     local A = perf_xy_axis(c, 'x')
     if A.live then
       -- the handle remembers where the controller put it (the control's own memo), the pink dot shows the value that results
@@ -73,11 +73,10 @@ local function target(c)
       end
       A.mm = cm
       A.cpos = param_ctl_pos(A.M, A.norm, cm, nil)
-      local lo, span = A.ta, A.tb - A.ta
-      if span > 1e-6 then
-        return function() return clamp((A.cpos - lo) / span, 0, 1) end,
-               function(n) perf_xy_apply(A, lo + clamp(n, 0, 1) * span) end
-      end
+      -- 0 .. 127 is the whole travel of the dial, as dragging from one end to the other; the limits then hold it where they stop it
+      -- (a range without 'use the full range of motion' occupies only a part of the dial: the CC at 0 sits at its lowest limit)
+      return function() return clamp(A.cpos, 0, 1) end,
+             function(n) perf_xy_apply(A, clamp(n, 0, 1)) end
     elseif A.bad and A.kind and A.kind.kind == 'steps' and A.kind.steps and A.kind.steps > 1 then   -- a stepped encoder: it sits on a step
       return function() return reaper.TrackFX_GetParamNormalized(tr, fxi, pm.idx) end,
              function(n) reaper.TrackFX_SetParamNormalized(tr, fxi, pm.idx, param_on_step(n, A.kind.steps)) end
