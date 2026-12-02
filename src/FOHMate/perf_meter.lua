@@ -703,7 +703,7 @@ function perf_meter(c, dl, x, y, w, h, ink, design, sel_col, selected)
       if show_scale then for _, v in ipairs(ticks) do tick(v) end end
       ig.DrawList_AddRectFilled(dl, sx1, cy - bh / 2, sx2, cy + bh / 2, T.meter_bg, 2)
       ig.DrawList_AddRectFilled(dl, math.min(f(0), f(val)), cy - bh / 2, math.max(f(0), f(val)), cy + bh / 2,
-                                (shape == 'mid' and val < 0) and 0xE04040FF or 0x40C060FF)
+                                (shape == 'mid' and val < 0) and 0xE04040FF or ((pt == 'fx' and val < 0) and 0xE0A040FF or 0x40C060FF))
       if show_scale then tick(0) end
     end
   end
