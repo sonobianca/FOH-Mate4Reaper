@@ -829,11 +829,8 @@ function perf_xy_params_box(c)
     local p = axes[a].params
     local nm = PERF_XY_NAMES[ptype][a]
     local function link()
-      if chain_button('##xylink' .. a, p.tr ~= nil, sz, p.tr and ('Unlink the %s parameter'):format(nm) or ('Choose the %s parameter...'):format(nm), racks[a]) then
-        if p.tr then
-          p.tr, p.fx, p.idx, p.pname, p.row = nil, nil, nil, nil, nil
-          perf_save('Unlink a control')
-        else perf_open_cpick(axes[a]) end
+      if chain_button('##xylink' .. a, p.tr ~= nil, sz, ('Choose the %s parameter...'):format(nm), racks[a]) then
+        perf_open_cpick(axes[a])          -- (the window has the Unlink button)
       end
     end
     if corners then

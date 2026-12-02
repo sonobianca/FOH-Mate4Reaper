@@ -19,6 +19,18 @@ PERF_TREE_ONE = {
   add_tip = 'Link the control to the selected parameter.',
   have = function() return {} end,
   apply = function() end,
+  extra_button = function()                                   -- next to 'Use this parameter': take the link away
+    local c = perf_find(CPICK.for_id)
+    local pm = c and c.params
+    if not pm or not (pm.tr or pm.msrc or pm.psrc or pm.macro) then return end
+    ig.SameLine(ctx)
+    if ig.Button(ctx, 'Unlink') then
+      pm.tr, pm.fx, pm.idx, pm.pname, pm.row, pm.msrc, pm.mkey, pm.psrc, pm.pkey, pm.macro = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+      perf_save('Unlink a control')
+      CPICK.win = false
+    end
+    if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Take the link away: the control is linked to nothing.') end
+  end,
   extra = function(X) perf_macro_tree_rows(X); perf_meter_tree_rows(X) end,
   pick_key = function(key) return perf_macro_pick_key(key) or perf_meter_pick_key(key) end,
   on_assign = function(t)
@@ -412,11 +424,8 @@ function draw_perf_cinsp()
         else
           ig.TextDisabled(ctx, 'No parameter linked yet.')
         end
-        if chain_button('##lnk', pm.tr ~= nil or pm.msrc ~= nil or pm.psrc ~= nil or pm.macro ~= nil, math.floor(ig.GetFrameHeight(ctx)), (pm.tr or pm.msrc or pm.psrc or pm.macro) and 'Unlink' or 'Choose the parameter...') then
-          if pm.tr or pm.msrc or pm.psrc or pm.macro then
-            pm.tr, pm.fx, pm.idx, pm.pname, pm.msrc, pm.mkey, pm.psrc, pm.pkey, pm.macro = nil, nil, nil, nil, nil, nil, nil, nil, nil
-            perf_save('Unlink a control')
-          else perf_open_cpick(c) end
+        if chain_button('##lnk', pm.tr ~= nil or pm.msrc ~= nil or pm.psrc ~= nil or pm.macro ~= nil, math.floor(ig.GetFrameHeight(ctx)), 'Choose the parameter...') then
+          perf_open_cpick(c)            -- (the window has the Unlink button)
         end
         ig.Separator(ctx)
         end      -- (not with several selected)

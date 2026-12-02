@@ -527,6 +527,7 @@ function draw_tree(P, D, o)
       end
       if not any and ig.EndDisabled then ig.EndDisabled(ctx) end
       if o.add_tip and ig.IsItemHovered(ctx, ig.HoveredFlags_AllowWhenDisabled()) then ig.SetTooltip(ctx, o.add_tip) end
+      if o.extra_button then o.extra_button() end
       return
     end
     if not any and ig.BeginDisabled then ig.BeginDisabled(ctx, true) end
