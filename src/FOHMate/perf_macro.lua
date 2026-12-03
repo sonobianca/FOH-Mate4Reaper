@@ -1270,6 +1270,20 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     if it then
       ig.Separator(ctx)
       if sel.k == 'event' and ig.MenuItem(ctx, 'Rename...') then macro_rename_event(it) end
+      if sel.k == 'region' then                                -- two regions, cut where the red line is (the curve keeps its shape)
+        local pos = m.pos or 0
+        local can = pos > it.a + 0.002 and pos < it.b - 0.002
+        if ig.MenuItem(ctx, 'Split region at playhead', nil, false, can) then
+          local k = sel.i
+          local left, right = region_piece(it, it.a, pos), region_piece(it, pos, it.b)
+          l.regions[k] = left
+          table.insert(l.regions, k + 1, right)
+          PMAC.sel, PMAC.edit = { k = 'region', i = k }, nil
+          perf_macro_apply(m, true)
+          perf_save('Change a macro')
+        end
+        ig.Separator(ctx)
+      end
       if ig.MenuItem(ctx, 'Delete') then macro_delete(m, l, sel) end
     end
     ig.EndPopup(ctx)
