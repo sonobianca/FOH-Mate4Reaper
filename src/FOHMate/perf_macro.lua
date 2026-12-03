@@ -382,15 +382,15 @@ local function draw_trash_metal(dl, x, y, s, a)
 end
 
 -- a square toolbar button in the look of the XY pad's (perf_xy_icon_button): shape 'event', 'region' or 'trash'. Returns true when clicked.
-local function macro_icon_paint(dl, x, y, sz, shape, enabled, hov, noframe)
+local function macro_icon_paint(dl, x, y, sz, shape, enabled, hov, noframe, on)
   local ink = ig.GetStyleColor(ctx, ig.Col_Text())
   local a = enabled and 0xFF or 0x50
   local col = (ink & 0xFFFFFF00) | a
   if not noframe then
     ig.DrawList_AddRectFilled(dl, x, y, x + sz, y + sz, (ink & 0xFFFFFF00) | ((hov and enabled) and 0x30 or 0x18), 4)
     ig.DrawList_AddRect(dl, x, y, x + sz, y + sz, (ink & 0xFFFFFF00) | ((hov and enabled) and 0xC0 or 0x70), 4, 0, 1)
-  elseif hov and enabled then
-    ig.DrawList_AddRectFilled(dl, x, y, x + sz, y + sz, (ink & 0xFFFFFF00) | 0x22, 4)
+  elseif (hov and enabled) or on then
+    ig.DrawList_AddRectFilled(dl, x, y, x + sz, y + sz, (ink & 0xFFFFFF00) | (on and 0x40 or 0x22), 4)
   end
   local function plus()                                                  -- a small green disc with a white + in it, at the bottom right
     local cx, cy, r = math.floor(x + sz * 0.72) + 0.5, math.floor(y + sz * 0.72) + 0.5, math.max(4, sz * 0.22)
@@ -400,8 +400,32 @@ local function macro_icon_paint(dl, x, y, sz, shape, enabled, hov, noframe)
     ig.DrawList_AddRectFilled(dl, cx - r * 0.55, cy - 0.5, cx + r * 0.55, cy + 0.5, w)
     ig.DrawList_AddRectFilled(dl, cx - 0.5, cy - r * 0.55, cx + 0.5, cy + r * 0.55, w)
   end
+  local function ln(x1, y1, x2, y2, w) ig.DrawList_AddLine(dl, x + sz * x1, y + sz * y1, x + sz * x2, y + sz * y2, col, w or 1.5) end
   if shape == 'trash' then
     draw_trash_metal(dl, x, y, sz, a)
+  elseif shape == 'copy' then                                            -- two sheets, one over the other
+    ig.DrawList_AddRect(dl, x + sz * 0.2, y + sz * 0.12, x + sz * 0.62, y + sz * 0.66, col, 1, 0, 1.5)
+    ig.DrawList_AddRectFilled(dl, x + sz * 0.38, y + sz * 0.32, x + sz * 0.8, y + sz * 0.88, (ink & 0xFFFFFF00) | math.floor(a * 0.25), 1)
+    ig.DrawList_AddRect(dl, x + sz * 0.38, y + sz * 0.32, x + sz * 0.8, y + sz * 0.88, col, 1, 0, 1.5)
+  elseif shape == 'cut' then                                             -- scissors
+    ln(0.3, 0.1, 0.68, 0.64); ln(0.7, 0.1, 0.32, 0.64)
+    ig.DrawList_AddCircle(dl, x + sz * 0.3, y + sz * 0.78, sz * 0.12, col, 0, 1.5)
+    ig.DrawList_AddCircle(dl, x + sz * 0.7, y + sz * 0.78, sz * 0.12, col, 0, 1.5)
+  elseif shape == 'paste' then                                           -- a clipboard
+    ig.DrawList_AddRect(dl, x + sz * 0.2, y + sz * 0.2, x + sz * 0.8, y + sz * 0.88, col, 2, 0, 1.5)
+    ig.DrawList_AddRectFilled(dl, x + sz * 0.37, y + sz * 0.1, x + sz * 0.63, y + sz * 0.3, col, 1)
+    ln(0.34, 0.5, 0.66, 0.5, 1); ln(0.34, 0.65, 0.66, 0.65, 1)
+  elseif shape == 'pencil' then                                          -- a pencil, tip down left
+    ln(0.3, 0.72, 0.76, 0.26, 3)
+    ig.DrawList_AddTriangleFilled(dl, x + sz * 0.2, y + sz * 0.84, x + sz * 0.22, y + sz * 0.64, x + sz * 0.38, y + sz * 0.8, col)
+  elseif shape == 'curve' then                                           -- a curve, and a little arrow down: a list
+    local pts = {}
+    for i = 0, 10 do
+      local u = i / 10
+      pts[#pts + 1] = { x + sz * (0.12 + 0.76 * u), y + sz * (0.62 - 0.44 * u * u * (3 - 2 * u)) }
+    end
+    for i = 1, #pts - 1 do ig.DrawList_AddLine(dl, pts[i][1], pts[i][2], pts[i + 1][1], pts[i + 1][2], col, 1.5) end
+    ig.DrawList_AddTriangleFilled(dl, x + sz * 0.3, y + sz * 0.76, x + sz * 0.7, y + sz * 0.76, x + sz * 0.5, y + sz * 0.92, col)
   elseif shape == 'event' then                                           -- a yellow triangle flag on a pole
     local px = math.floor(x + sz * 0.28) + 0.5
     ig.DrawList_AddLine(dl, px, y + sz * 0.14, px, y + sz * 0.86, col, 1.5)
@@ -515,6 +539,125 @@ local function set_end_value(r, which, v)
 end
 
 -- one lane: its info box (left, fixed) and its graph (the timeline, scrolled and zoomed)
+
+---------------------------------------------------------------- copy, cut, paste (across lanes and macros)
+
+PMAC_CLIP = nil                                           -- { k = 'region' | 'event', it = a copy of it }
+
+local function macro_item(l, sel)
+  if not (l and sel) then return nil end
+  return sel.k == 'region' and l.regions[sel.i] or (sel.k == 'event' and l.events and l.events[sel.i]) or nil
+end
+
+local function macro_copy(m, l, sel, cut)
+  local it = macro_item(l, sel)
+  if not it then return end
+  local c = {}
+  for k, v in pairs(it) do if type(v) ~= 'table' then c[k] = v end end
+  PMAC_CLIP = { k = sel.k, it = c }
+  if cut then
+    table.remove(sel.k == 'event' and l.events or l.regions, sel.i)
+    PMAC.sel, PMAC.edit = nil, nil
+    perf_macro_apply(m, true)
+    perf_save('Change a macro')
+  end
+end
+
+local function macro_delete(m, l, sel)
+  if not macro_item(l, sel) then return end
+  table.remove(sel.k == 'event' and l.events or l.regions, sel.i)
+  PMAC.sel, PMAC.edit = nil, nil
+  perf_macro_apply(m, true)
+  perf_save('Change a macro')
+end
+
+local function region_fn(R) return function(p) return perf_macro_region_value(R, (p - R.a) / (R.b - R.a)) end end
+
+-- a piece of a curve as a region of its own (custom points, sampled)
+local function sample_region(fn, s, e)
+  local pts, n = {}, 16
+  for i = 0, n do pts[#pts + 1] = { x = i / n, y = fn(s + (e - s) * i / n) } end
+  return { a = s, b = e, v0 = pts[1].y, v1 = pts[n + 1].y, cv = curve_spec({ kind = 'pts', smooth = true, pts = pts }) }
+end
+
+-- N goes in; the regions it overlaps are split around it (mode 'split') or mixed with it where they overlap (mode 'combine': the
+-- two curves averaged there, as a custom-points curve; the rest of each stays as it is)
+local function macro_place_region(m, l, N, mode)
+  local over, out = {}, {}
+  for _, r in ipairs(l.regions) do
+    if r.a < N.b - 1e-9 and r.b > N.a + 1e-9 then over[#over + 1] = r else out[#out + 1] = r end
+  end
+  local cuts = { N.a, N.b }
+  for _, r in ipairs(over) do cuts[#cuts + 1] = r.a; cuts[#cuts + 1] = r.b end
+  table.sort(cuts)
+  local nfn = region_fn(N)
+  for k = 1, #cuts - 1 do
+    local s, e = cuts[k], cuts[k + 1]
+    if e - s > 1e-6 then
+      local mid, R = (s + e) / 2, nil
+      for _, r in ipairs(over) do if mid > r.a and mid < r.b then R = r end end
+      local inN = mid > N.a and mid < N.b
+      if mode == 'split' then
+        if R and not inN then out[#out + 1] = sample_region(region_fn(R), s, e) end
+      elseif R and inN then
+        local rf = region_fn(R)
+        out[#out + 1] = sample_region(function(p) return (rf(p) + nfn(p)) / 2 end, s, e)
+      elseif R then out[#out + 1] = sample_region(region_fn(R), s, e)
+      elseif inN then out[#out + 1] = sample_region(nfn, s, e) end
+    end
+  end
+  if mode == 'split' then out[#out + 1] = N end
+  table.sort(out, function(x, y) return x.a < y.a end)
+  l.regions = out
+  PMAC.sel, PMAC.edit = nil, nil
+  for i, r in ipairs(out) do if r == N then PMAC.sel = { k = 'region', i = i } end end
+  perf_macro_apply(m, true)
+  perf_save('Change a macro')
+end
+
+-- the clipboard goes into the lane at the macro's position; anything it would overwrite is asked about first
+local function macro_paste(m, l)
+  local c = PMAC_CLIP
+  if not (c and l) then return end
+  local pos = m.pos or 0
+  if c.k == 'event' then
+    local e = { x = pos, v = c.it.v or 0, name = c.it.name or 'E' }
+    l.events = l.events or {}
+    local same
+    for i, x in ipairs(l.events) do if math.abs(x.x - pos) < 1e-4 then same = i end end
+    local function put()
+      if same then l.events[same] = e else l.events[#l.events + 1] = e; same = #l.events end
+      PMAC.sel, PMAC.edit = { k = 'event', i = same }, nil
+      perf_macro_apply(m, true)
+      perf_save('Change a macro')
+    end
+    if same then request_confirm(('Replace the event "%s" at this position?'):format(l.events[same].name), put, 'Replace') else put() end
+    return
+  end
+  local it = c.it
+  local N = { a = pos, b = math.min(1, pos + (it.b - it.a)), v0 = it.v0, v1 = it.v1, cv = it.cv }
+  if N.b - N.a < 0.005 then return end
+  local clash = false
+  for _, r in ipairs(l.regions) do if r.a < N.b - 1e-9 and r.b > N.a + 1e-9 then clash = true end end
+  if not clash then
+    l.regions[#l.regions + 1] = N
+    PMAC.sel, PMAC.edit = { k = 'region', i = #l.regions }, nil
+    perf_macro_apply(m, true)
+    perf_save('Change a macro')
+    return
+  end
+  request_confirm('The pasted region overlaps a region of this lane.\n\nSplit the existing region to make room for it, or combine the two curves where they overlap (a custom curve)?',
+    function() macro_place_region(m, l, N, 'split') end, 'Split the existing',
+    nil, { label = 'Combine the curves', fn = function() macro_place_region(m, l, N, 'combine') end })
+end
+
+local function macro_rename_event(e)
+  later[#later + 1] = function()
+    local ok, name = reaper.GetUserInputs('Event name', 1, 'Name:,extrawidth=80', e.name)
+    if ok and name:match('%S') then e.name = name:match('^%s*(.-)%s*$'); perf_save('Change a macro') end
+  end
+end
+
 local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   local dl = ig.GetWindowDrawList(ctx)
   local tr = perf_track(l.tr)
@@ -803,24 +946,45 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     local done = false
     for ei, f in ipairs(flags) do
       if mx >= f[1] and mx <= f[3] and my >= f[2] and my <= f[4] then
-        local e = l.events[ei]
         done = true
-        later[#later + 1] = function()
-          local ok, name = reaper.GetUserInputs('Event name', 1, 'Name:,extrawidth=80', e.name)
-          if ok and name:match('%S') then e.name = name:match('^%s*(.-)%s*$'); perf_save('Change a macro') end
-        end
+        PMAC.lane, PMAC.sel, PMAC.edit = i, { k = 'event', i = ei }, nil
+        ig.OpenPopup(ctx, '##mctx' .. i)
       end
     end
     if not done and editing then
       local r = l.regions[editing]
       local q = r and point_at(r)
       if q then
+        done = true
         with_points(r, function(pts) table.remove(pts, q) end)
         perf_macro_apply(m, true); perf_save('Change a macro')
       elseif r and mx >= px(r.a) and mx <= px(r.b) then
+        done = true
         ig.OpenPopup(ctx, '##mcvm' .. i)
       end
     end
+    if not done then                                          -- a region, or the lane: the copy, cut, paste menu
+      PMAC.lane, PMAC.sel = i, nil
+      for ri, r in ipairs(l.regions) do
+        if mx >= px(r.a) and mx <= px(r.b) then PMAC.sel, PMAC.edit = { k = 'region', i = ri }, nil end
+      end
+      ig.OpenPopup(ctx, '##mctx' .. i)
+    end
+  end
+  if ig.BeginPopup(ctx, '##mctx' .. i) then
+    local sel = PMAC.lane == i and PMAC.sel or nil
+    local it = macro_item(l, sel)
+    if it then
+      if ig.MenuItem(ctx, 'Copy') then macro_copy(m, l, sel, false) end
+      if ig.MenuItem(ctx, 'Cut') then macro_copy(m, l, sel, true) end
+    end
+    if ig.MenuItem(ctx, 'Paste', nil, false, PMAC_CLIP ~= nil) then macro_paste(m, l) end
+    if it then
+      ig.Separator(ctx)
+      if sel.k == 'event' and ig.MenuItem(ctx, 'Rename...') then macro_rename_event(it) end
+      if ig.MenuItem(ctx, 'Delete') then macro_delete(m, l, sel) end
+    end
+    ig.EndPopup(ctx)
   end
   if ig.BeginPopup(ctx, '##mcvm' .. i) then
     local r = editing and l.regions[editing]
@@ -868,7 +1032,16 @@ local function float_begin(m, i, l, lane_top, lh, gx, gw)
   local x1, x2 = px(a), px(b)
   if x2 < gx or x1 > gx + gw then return end
   local fh = math.floor(ig.GetFrameHeight(ctx))
-  local n = sel.k == 'region' and 2 or 1
+  local editing = PMAC.edit and PMAC.edit.lane == i and PMAC.edit.i == sel.i
+  local btns
+  if sel.k == 'region' then
+    btns = { { 'copy', 'Copy the region' }, { 'cut', 'Cut the region' }, { 'pencil', editing and 'Stop editing the curve' or 'Edit the curve: points, and the curve menu on a right-click', editing },
+             { 'curve', 'The curve: linear, ease, custom points, saved curves' }, { 'rev', 'Reverse the region: its curve goes the other way along the travel.' },
+             { 'trash', 'Delete the region' } }
+  else
+    btns = { { 'copy', 'Copy the event' }, { 'cut', 'Cut the event' }, { 'trash', 'Delete the event' } }
+  end
+  local n = #btns
   local pad, gap = 4, 3
   local w, h = n * fh + (n - 1) * gap + 2 * pad, fh + 2 * pad
   local mid = (math.max(x1, gx) + math.min(x2, gx + gw)) / 2
@@ -881,23 +1054,25 @@ local function float_begin(m, i, l, lane_top, lh, gx, gw)
     if y + h > wy + wh then y = lane_top + 4 end
   end
   y = math.floor(y)
-  PMAC.fl = nil
-  ig.SetCursorScreenPos(ctx, x + pad, y + pad)
-  ig.InvisibleButton(ctx, '##fdel', fh, fh)
-  local hd, del = ig.IsItemHovered(ctx), ig.IsItemClicked(ctx, 0)
-  local hr, rev = false, false
-  if sel.k == 'region' then
-    ig.SetCursorScreenPos(ctx, x + pad + fh + gap, y + pad)
-    ig.InvisibleButton(ctx, '##frev', fh, fh)
-    hr, rev = ig.IsItemHovered(ctx), ig.IsItemClicked(ctx, 0)
+  local clicked
+  for q, b in ipairs(btns) do
+    local bx = x + pad + (q - 1) * (fh + gap)
+    ig.SetCursorScreenPos(ctx, bx, y + pad)
+    ig.InvisibleButton(ctx, '##f' .. b[1], fh, fh)
+    b.x, b.hov = bx, ig.IsItemHovered(ctx)
+    if ig.IsItemClicked(ctx, 0) then clicked = b[1]; b.px = bx end
   end
-  PMAC.fl = { x = x, y = y, w = w, h = h, pad = pad, gap = gap, fh = fh, region = sel.k == 'region', hd = hd, hr = hr }
-  if del then
-    table.remove(sel.k == 'event' and l.events or l.regions, sel.i)
-    PMAC.sel, PMAC.edit, PMAC.fl = nil, nil, nil
-    perf_macro_apply(m, true)
-    perf_save('Change a macro')
-  elseif rev then
+  PMAC.fl = { x = x, y = y, w = w, h = h, pad = pad, fh = fh, btns = btns }
+  if clicked == 'curve' then ig.OpenPopup(ctx, '##fcurve') end
+  if ig.BeginPopup(ctx, '##fcurve') then
+    if sel.k == 'region' and l.regions[sel.i] then curve_menu(l.regions[sel.i]); perf_macro_apply(m, true) end
+    ig.EndPopup(ctx)
+  end
+  if clicked == 'copy' then macro_copy(m, l, sel, false)
+  elseif clicked == 'cut' then macro_copy(m, l, sel, true)
+  elseif clicked == 'trash' then macro_delete(m, l, sel); PMAC.fl = nil
+  elseif clicked == 'pencil' then PMAC.edit = (not editing) and { lane = i, i = sel.i } or nil
+  elseif clicked == 'rev' then
     reverse_region(item)
     perf_macro_apply(m, true)
     perf_save('Change a macro')
@@ -912,11 +1087,11 @@ local function float_paint()
   local ink = ig.GetStyleColor(ctx, ig.Col_Text())
   ig.DrawList_AddRectFilled(dl, f.x, f.y, f.x + f.w, f.y + f.h, (ig.GetStyleColor(ctx, ig.Col_WindowBg()) & 0xFFFFFF00) | 0xF0, 6)
   ig.DrawList_AddRect(dl, f.x, f.y, f.x + f.w, f.y + f.h, (ink & 0xFFFFFF00) | 0x70, 6, 0, 1)
-  macro_icon_paint(dl, f.x + f.pad, f.y + f.pad, f.fh, 'trash', true, f.hd, true)
-  if f.hd then ig.SetTooltip(ctx, 'Delete the selected ' .. (f.region and 'region' or 'event')) end
-  if f.region then
-    paint_return_arrow(dl, f.x + f.pad + f.fh + f.gap, f.y + f.pad, f.fh, false, f.hr, false)
-    if f.hr then ig.SetTooltip(ctx, 'Reverse the selected region: its curve goes the other way along the travel.') end
+  for _, b in ipairs(f.btns) do
+    local by = f.y + f.pad
+    if b[1] == 'rev' then paint_return_arrow(dl, b.x, by, f.fh, false, b.hov, false)
+    else macro_icon_paint(dl, b.x, by, f.fh, b[1], true, b.hov, true, b[3]) end
+    if b.hov and not ig.IsPopupOpen(ctx, '##fcurve') then ig.SetTooltip(ctx, b[2]) end
   end
 end
 
@@ -957,6 +1132,12 @@ local function draw_toolbar(m, aw)
     PMAC.sel, PMAC.edit = { k = 'region', i = #l.regions }, nil
     perf_macro_apply(m, true)
     perf_save('Change a macro')
+  end
+  ig.SameLine(ctx)
+
+  -- paste what was copied or cut (in any lane or macro) at the macro's position
+  if macro_icon_button('mpaste', 'paste', PMAC_CLIP ~= nil and l ~= nil, PMAC_CLIP and 'Paste the copied ' .. PMAC_CLIP.k .. ' in the selected lane, at the macro\'s position.' or 'Copy or cut a region or an event first.') and PMAC_CLIP and l then
+    macro_paste(m, l)
   end
 
   -- the zooms, at the right
