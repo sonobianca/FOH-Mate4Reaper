@@ -729,6 +729,45 @@ local function macro_place_region(m, l, N, mode)
     end
     out[#out + 1] = N
     placed = N
+  elseif mode == 'replace' then
+    -- the pasted points take the place of the old curve over the pasted span only: the old curve outside it stays as it was
+    local lo, hi = N.a, N.b
+    local eps = 0.004 * math.max(N.b - N.a, 0.05)
+    local left, right
+    for _, r in ipairs(over) do
+      if r.a < N.a - eps and r.b > N.a - eps then left = r end
+      if r.b > N.b + eps and r.a < N.b + eps then right = r end
+    end
+    local list = {}
+    local np = region_abs_points(N)
+    local function cut(R, x, side)                             -- the old curve's value where it stops, and the type that keeps its shape
+      local ap = region_abs_points(R)
+      local A, B
+      for q = 1, #ap - 1 do if x >= ap[q].x and x <= ap[q + 1].x then A, B = ap[q], ap[q + 1] end end
+      local sm = A and B and side_smooth(A.m, 'out') and side_smooth(B.m, 'in')
+      local code
+      if side == 'left' then code = sm and 'sa' or 'a' else code = sm and 'as' or 'a' end
+      return { x = x, y = region_fn(R)(x), m = code }, ap
+    end
+    if left then
+      lo = left.a
+      local c, ap = cut(left, N.a - eps, 'left')
+      for _, p in ipairs(ap) do if p.x < N.a - eps - 1e-6 then list[#list + 1] = p end end
+      list[#list + 1] = c
+      np[1].m = side_smooth(np[1].m, 'out') and 'as' or 'a'
+    end
+    local tail = {}
+    if right then
+      hi = right.b
+      local c, ap = cut(right, N.b + eps, 'right')
+      tail[1] = c
+      for _, p in ipairs(ap) do if p.x > N.b + eps + 1e-6 then tail[#tail + 1] = p end end
+      np[#np].m = side_smooth(np[#np].m, 'in') and 'sa' or 'a'
+    end
+    for _, p in ipairs(np) do list[#list + 1] = p end
+    for _, p in ipairs(tail) do list[#list + 1] = p end
+    placed = region_from_points(list, lo, hi)
+    out[#out + 1] = placed
   else
     local lo, hi = N.a, N.b
     local srcs, fns = { N }, { nfn }
@@ -804,9 +843,10 @@ local function macro_paste(m, l)
     perf_save('Change a macro')
     return
   end
-  request_confirm('The pasted region overlaps a region of this lane.\n\nSplit the existing region to make room for it, or combine the two curves where they overlap (a custom curve)?',
+  request_confirm('The pasted region overlaps a region of this lane.\n\nSplit the existing region to make room for it, replace the old curve under it (the rest of the old curve stays), or combine the two curves where they overlap?',
     function() macro_place_region(m, l, N, 'split') end, 'Split the existing',
-    nil, { label = 'Combine the curves', fn = function() macro_place_region(m, l, N, 'combine') end })
+    nil, { { label = 'Replace the curve', fn = function() macro_place_region(m, l, N, 'replace') end },
+           { label = 'Combine the curves', fn = function() macro_place_region(m, l, N, 'combine') end } })
 end
 
 local function macro_rename_event(e)
@@ -815,6 +855,12 @@ local function macro_rename_event(e)
     if ok and name:match('%S') then e.name = name:match('^%s*(.-)%s*$'); perf_save('Change a macro') end
   end
 end
+
+-- the region that starts where r ends (touching), or nil: there the two grips become three (the left region's end, both, the right region's start)
+local function region_touching(l, r)
+  for oi, o in ipairs(l.regions) do if o ~= r and math.abs(o.a - r.b) < 1e-4 then return o, oi end end
+end
+local GRIP_GAP = 6
 
 local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   local dl = ig.GetWindowDrawList(ctx)
@@ -986,8 +1032,15 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     local gcol = (lc & 0xFFFFFF00) | (sel and 0xFF or 0xC0)
     local mym = (top + bot) / 2
     local gh = math.min(18, gv * 0.3)
-    ig.DrawList_AddRectFilled(dl, bx1 - 2, mym - gh / 2, bx1 + 2, mym + gh / 2, gcol, 2)
-    ig.DrawList_AddRectFilled(dl, bx2 - 2, mym - gh / 2, bx2 + 2, mym + gh / 2, gcol, 2)
+    local gl, gr = bx1, bx2                                  -- the grips; three side by side where two regions touch
+    local nxt = region_touching(l, r)
+    if nxt then
+      gr = bx2 - GRIP_GAP
+      ig.DrawList_AddRectFilled(dl, bx2 - 2, mym - gh / 2, bx2 + 2, mym + gh / 2, (lc & 0xFFFFFF00) | 0xFF, 2)
+    end
+    for _, o in ipairs(l.regions) do if o ~= r and math.abs(o.b - r.a) < 1e-4 then gl = bx1 + GRIP_GAP end end
+    ig.DrawList_AddRectFilled(dl, gl - 2, mym - gh / 2, gl + 2, mym + gh / 2, gcol, 2)
+    ig.DrawList_AddRectFilled(dl, gr - 2, mym - gh / 2, gr + 2, mym + gh / 2, gcol, 2)
     for _, h in ipairs({ { bx1, perf_macro_region_value(r, 0) }, { bx2, perf_macro_region_value(r, 1) } }) do
       ig.DrawList_AddCircleFilled(dl, h[1], vy(h[2]), sel and 6 or 5, lc)
       ig.DrawList_AddCircle(dl, h[1], vy(h[2]), sel and 6 or 5, bg, 0, 1.5)
@@ -1076,11 +1129,16 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     if not hit then
       for ri, r in ipairs(l.regions) do
         local bx1, bx2 = px(r.a), px(r.b)
-        if (mx - bx1) ^ 2 + (my - vy(perf_macro_region_value(r, 0))) ^ 2 <= 80 then hit = { k = 'region', i = ri, mode = 'vs' }
+        local nxt, noi = region_touching(l, r)
+        local gl, gr = bx1, bx2
+        if nxt then gr = bx2 - GRIP_GAP end
+        for _, o in ipairs(l.regions) do if o ~= r and math.abs(o.b - r.a) < 1e-4 then gl = bx1 + GRIP_GAP end end
+        if nxt and math.abs(mx - bx2) <= 3 and my >= top - 5 and my <= bot + 5 then hit = { k = 'region', i = ri, mode = 'both', o = noi }
+        elseif (mx - bx1) ^ 2 + (my - vy(perf_macro_region_value(r, 0))) ^ 2 <= 80 then hit = { k = 'region', i = ri, mode = 'vs' }
         elseif (mx - bx2) ^ 2 + (my - vy(perf_macro_region_value(r, 1))) ^ 2 <= 80 then hit = { k = 'region', i = ri, mode = 've' }
         elseif editing == ri and point_at(r) then hit = { k = 'region', i = ri, mode = 'pt', q = point_at(r) }
-        elseif math.abs(mx - bx1) <= 5 and my >= top - 5 and my <= bot + 5 then hit = { k = 'region', i = ri, mode = 'a' }
-        elseif math.abs(mx - bx2) <= 5 and my >= top - 5 and my <= bot + 5 then hit = { k = 'region', i = ri, mode = 'b' }
+        elseif math.abs(mx - gl) <= (gl ~= bx1 and 3 or 5) and my >= top - 5 and my <= bot + 5 then hit = { k = 'region', i = ri, mode = 'a' }
+        elseif math.abs(mx - gr) <= (gr ~= bx2 and 3 or 5) and my >= top - 5 and my <= bot + 5 then hit = { k = 'region', i = ri, mode = 'b' }
         elseif mx >= bx1 and mx <= bx2 and my >= top and my <= bot then
           hit = { k = 'region', i = ri, mode = 'move' }
           if editing == ri then                                -- editing its points: a click in the box adds one there
@@ -1105,7 +1163,7 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     if PMAC.edit then PMAC.edit.pt = (hit and hit.mode == 'pt') and hit.q or nil end
     if hit and hit.mode then
       local r = hit.k == 'region' and l.regions[hit.i]
-      PMAC.drag = { lane = i, k = hit.k, i = hit.i, mode = hit.mode, q = hit.q, p0 = pos_at(mx), a0 = r and r.a, b0 = r and r.b }
+      PMAC.drag = { lane = i, k = hit.k, i = hit.i, o = hit.o, mode = hit.mode, q = hit.q, p0 = pos_at(mx), a0 = r and r.a, b0 = r and r.b }
     else
       PMAC.drag = nil
     end
@@ -1127,6 +1185,9 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
         local lo, hi = region_limits(l, r)
         if d.mode == 'a' then r.a = clamp(p, lo, r.b - 0.002)
         elseif d.mode == 'b' then r.b = clamp(p, r.a + 0.002, hi)
+        elseif d.mode == 'both' then                           -- the end of this region and the start of the next, together
+          local o = l.regions[d.o]
+          if o then local np = clamp(p, r.a + 0.002, o.b - 0.002); r.b = np; o.a = np end
         elseif d.mode == 'vs' then set_end_value(r, 1, v)
         elseif d.mode == 've' then set_end_value(r, 2, v)
         elseif d.mode == 'move' then                           -- (across only: the box is as high as the lane)

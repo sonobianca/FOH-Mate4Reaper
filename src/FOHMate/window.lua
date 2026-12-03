@@ -149,17 +149,18 @@ function draw_confirm(host)
         end
       end
       ig.Separator(ctx)
-      local bw = confirm.alt and 150 or 110
+      local alts = confirm.alt and (confirm.alt.label and { confirm.alt } or confirm.alt) or {}   -- one other answer, or a list of them
+      local bw = #alts > 0 and 150 or 110
       local yes = ig.Button(ctx, confirm.label, bw, 0)
-      local alt = false
-      if confirm.alt then
+      local alt
+      for k, al in ipairs(alts) do
         ig.SameLine(ctx)
-        alt = ig.Button(ctx, confirm.alt.label, bw, 0)
+        if ig.Button(ctx, al.label .. '##calt' .. k, bw, 0) then alt = al end
       end
       ig.SameLine(ctx)
       local no = ig.Button(ctx, 'Cancel', bw, 0)
       if yes or alt then
-        local f = alt and confirm.alt.fn or confirm.yes
+        local f = alt and alt.fn or confirm.yes
         if confirm.dont_show then hide_popup(confirm.id) end
         confirm = nil
         ig.CloseCurrentPopup(ctx)
