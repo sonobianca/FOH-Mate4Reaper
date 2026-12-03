@@ -267,6 +267,7 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
     ig.SetCursorScreenPos(ctx, px, py)
     ig.InvisibleButton(ctx, '##xy' .. c.id, side, side)
     hov = ig.IsItemHovered(ctx)
+    if hov or ig.IsItemActive(ctx) then set_drag_cursor('all') end
     local function put(ux, uy)
       if X.live then perf_xy_apply(X, perf_xy_unwarp(X, ux)) end
       if Y.live then perf_xy_apply(Y, perf_xy_unwarp(Y, uy)) end
@@ -533,6 +534,7 @@ function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
     ig.SetCursorScreenPos(ctx, px, py)
     ig.InvisibleButton(ctx, '##xy' .. c.id, side, side)
     hov = ig.IsItemHovered(ctx)
+    if hov or ig.IsItemActive(ctx) then set_drag_cursor('all') end
     if ig.IsItemActivated(ctx) then st.ux, st.uy = derived(); st.hx, st.hy, st.hvx, st.hvy = st.ux, st.uy, 0, 0 end
     if hov and ig.IsMouseDoubleClicked(ctx, 0) then
       st.dbl, st.mov = true, false                 -- (no dragging until the button is let go: the handle would jump back to the click)

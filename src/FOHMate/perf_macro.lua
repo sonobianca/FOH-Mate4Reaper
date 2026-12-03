@@ -960,6 +960,7 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
       -- the default box is a field: drag it sideways to change the value (Shift: finer), double-click: the parameter as it is now
       ig.SetCursorScreenPos(ctx, nx + hw + 4, by1)
       ig.InvisibleButton(ctx, '##mdef' .. i, hw, bh)
+      if ig.IsItemHovered(ctx) or ig.IsItemActive(ctx) then set_drag_cursor('h') end
       if ig.IsItemActive(ctx) then
         local dx = ig.GetMouseDelta(ctx)
         if dx ~= 0 then
@@ -1117,8 +1118,7 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
       if (mx - (bx1 + p.x * (bx2 - bx1))) ^ 2 + (my - vy(p.y)) ^ 2 < 64 then return q end
     end
   end
-  if ig.IsItemActivated(ctx) then
-    PMAC.lane = i
+  local function find_hit(adding)                             -- what is under the pointer (adding: a click in an edited box adds a point)
     local hit
     if l.def and mx < gx - 1 and math.abs(my - vy(l.def)) <= 8 then hit = { k = 'def', i = 0, mode = 'def' } end
     for ei, e in ipairs(hit and {} or (l.events or {})) do
@@ -1141,7 +1141,7 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
         elseif math.abs(mx - gr) <= (gr ~= bx2 and 3 or 5) and my >= top - 5 and my <= bot + 5 then hit = { k = 'region', i = ri, mode = 'b' }
         elseif mx >= bx1 and mx <= bx2 and my >= top and my <= bot then
           hit = { k = 'region', i = ri, mode = 'move' }
-          if editing == ri then                                -- editing its points: a click in the box adds one there
+          if adding and editing == ri then                     -- editing its points: a click in the box adds one there
             local xv = (mx - bx1) / math.max(1, bx2 - bx1)
             local at
             with_points(r, function(pts)
@@ -1156,6 +1156,19 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
         if hit then break end
       end
     end
+    return hit
+  end
+  -- the mouse cursor says how the handle under the pointer drags (or the one being dragged)
+  if ig.IsItemHovered(ctx) or (PMAC.drag and PMAC.drag.lane == i and ig.IsItemActive(ctx)) then
+    local h = (PMAC.drag and PMAC.drag.lane == i and ig.IsItemActive(ctx)) and PMAC.drag or find_hit(false)
+    if h and h.mode then
+      local md = h.mode
+      set_drag_cursor((md == 'vs' or md == 've' or md == 'v' or md == 'def') and 'v' or (md == 'pt' and 'all' or 'h'))
+    end
+  end
+  if ig.IsItemActivated(ctx) then
+    PMAC.lane = i
+    local hit = find_hit(true)
     if hit and hit.k == 'region' and editing ~= hit.i then PMAC.edit = nil end
     if not hit then PMAC.edit = nil end
     PMAC.sel = (hit and hit.k ~= 'def') and { k = hit.k, i = hit.i } or nil
@@ -1281,6 +1294,7 @@ local function draw_hscroll(gx, y, gw, ink)
   local tw = gw / zx
   ig.SetCursorScreenPos(ctx, gx, y)
   ig.InvisibleButton(ctx, '##mhs', gw, SB_H)
+  if zx > 1.0001 and (ig.IsItemHovered(ctx) or ig.IsItemActive(ctx)) then set_drag_cursor('h') end
   if zx > 1.0001 and ig.IsItemActive(ctx) then
     local mx = ig.GetMousePos(ctx)
     PMAC.off = clamp((mx - gx - tw / 2) / gw, 0, 1 - 1 / zx)
@@ -1559,6 +1573,7 @@ function draw_perf_macro()
       draw_ruler(dl, gx, y0, gw, ink, true)                      -- the top ruler: click or drag to put the macro's position
       ig.SetCursorScreenPos(ctx, gx, y0)
       ig.InvisibleButton(ctx, '##mrt', gw, RULER_H)
+      if ig.IsItemHovered(ctx) or ig.IsItemActive(ctx) then set_drag_cursor('h') end
       if ig.IsItemActive(ctx) then
         local mx = ig.GetMousePos(ctx)
         m.pos = clamp(PMAC.off + (mx - gx) / (PMAC.zx * gw), 0, 1)

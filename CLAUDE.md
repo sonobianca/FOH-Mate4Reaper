@@ -30,6 +30,11 @@ language and keep them small.
   in helpers.lua). Display-only values: plain text (bold or colored if useful), or a read-only box for
   values that change often. Check boxes keep their usual box-then-label.
 - An X/Y graph (like the curve graph) is always square, with a 1:1 scale.
+- Every handle that can be grabbed and dragged changes the mouse cursor to something logical for the drag, while the pointer is
+  over it or dragging it: horizontal drag = horizontal arrows back to back (`MouseCursor_ResizeEW`); vertical drag = vertical
+  arrows back to back (`MouseCursor_ResizeNS`); free drag = four arrows in four directions (`MouseCursor_ResizeAll`); the end of
+  a line = a crosshair (ImGui has no crosshair: needs a decision, see Bianca; until then `MouseCursor_Hand`). One shared helper
+  sets it (set the cursor in one place, not per handle).
 - Every section that folds uses `section_header(title, open)` (helpers.lua): bold title a little bigger
   than the text (`SECT_FONT_SIZE`). Never a plain `CollapsingHeader`.
 - License: MIT (LICENSE, script headers, README; since 0.14). Bianca holds the copyright.

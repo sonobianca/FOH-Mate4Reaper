@@ -99,6 +99,7 @@ function draw_encoder(id, cx, cy, r, norm, o)
     ig.SetCursorScreenPos(ctx, cx - R, cy - R)
     ig.InvisibleButton(ctx, id, 2 * R, 2 * R)
     hover = ig.IsItemHovered(ctx)
+    if hover or ig.IsItemActive(ctx) then set_drag_cursor(CFG.enc_mode == 'circle' and 'all' or 'v') end
     local st = ENC[id]
     if not st then st = {}; ENC[id] = st end
     local base = o.pos or norm                         -- where the drag starts from
@@ -306,6 +307,7 @@ function draw_slider(id, sl, norm, o)
     ig.SetCursorScreenPos(ctx, sl.x, sl.y)
     ig.InvisibleButton(ctx, id, sl.w, sl.h)
     hover = ig.IsItemHovered(ctx)
+    if hover or ig.IsItemActive(ctx) then set_drag_cursor(vert and 'v' or 'h') end
     local st = ENC[id]
     if not st then st = {}; ENC[id] = st end
     local base = o.pos or norm

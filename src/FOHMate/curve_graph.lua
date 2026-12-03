@@ -110,6 +110,7 @@ function draw_curve_graph(id, spec, pos, stp)
     local pts = {}
     for i, p in ipairs(cv.pts) do pts[i] = { x = p.x, y = p.y } end
     local hot = (hov or act) and (CURVE_DRAG or near())
+    if hot then set_drag_cursor('all') end
     for i, p in ipairs(cv.pts) do
       ig.DrawList_AddCircleFilled(dl, sx(p.x), sy(p.y), i == hot and 5 or 4, ink, 0)
     end

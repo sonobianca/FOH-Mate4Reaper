@@ -159,6 +159,14 @@ function hint_hovered(text)
   if ig.IsItemHovered(ctx) then HINT = text end
 end
 
+-- the mouse cursor for a handle that can be grabbed and dragged (call it every frame the pointer is over the handle or drags it):
+-- 'h' horizontal drag, 'v' vertical drag, 'all' free drag, 'end' the end of a line (ImGui has no crosshair: the hand, for now)
+function set_drag_cursor(kind)
+  local c = (kind == 'h' and ig.MouseCursor_ResizeEW) or (kind == 'v' and ig.MouseCursor_ResizeNS)
+            or (kind == 'all' and ig.MouseCursor_ResizeAll) or ig.MouseCursor_Hand
+  ig.SetMouseCursor(ctx, c())
+end
+
 function mouse_in(x1, y1, x2, y2)
   local mx, my = ig.GetMousePos(ctx)
   return mx >= x1 and mx <= x2 and my >= y1 and my <= y2

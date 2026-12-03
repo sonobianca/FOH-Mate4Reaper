@@ -176,6 +176,7 @@ function draw_range_bar(id, lo, hi, o)
   on_steps()
   local hov = ig.IsItemHovered(ctx)
   local lit = RANGE_DRAG[id] and RANGE_DRAG[id].what or (hov and hit(mx, py)) or nil
+  if lit then set_drag_cursor('h') end
   if hov then
     ig.SetTooltip(ctx, 'Drag an arrow or the round handle under it: Min (left) or Max (right)\n'
                     .. 'Drag the blue part or the handle above it: the whole range')
