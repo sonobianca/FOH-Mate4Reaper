@@ -382,12 +382,16 @@ local function draw_trash_metal(dl, x, y, s, a)
 end
 
 -- a square toolbar button in the look of the XY pad's (perf_xy_icon_button): shape 'event', 'region' or 'trash'. Returns true when clicked.
-local function macro_icon_paint(dl, x, y, sz, shape, enabled, hov)
+local function macro_icon_paint(dl, x, y, sz, shape, enabled, hov, noframe)
   local ink = ig.GetStyleColor(ctx, ig.Col_Text())
   local a = enabled and 0xFF or 0x50
   local col = (ink & 0xFFFFFF00) | a
-  ig.DrawList_AddRectFilled(dl, x, y, x + sz, y + sz, (ink & 0xFFFFFF00) | ((hov and enabled) and 0x30 or 0x18), 4)
-  ig.DrawList_AddRect(dl, x, y, x + sz, y + sz, (ink & 0xFFFFFF00) | ((hov and enabled) and 0xC0 or 0x70), 4, 0, 1)
+  if not noframe then
+    ig.DrawList_AddRectFilled(dl, x, y, x + sz, y + sz, (ink & 0xFFFFFF00) | ((hov and enabled) and 0x30 or 0x18), 4)
+    ig.DrawList_AddRect(dl, x, y, x + sz, y + sz, (ink & 0xFFFFFF00) | ((hov and enabled) and 0xC0 or 0x70), 4, 0, 1)
+  elseif hov and enabled then
+    ig.DrawList_AddRectFilled(dl, x, y, x + sz, y + sz, (ink & 0xFFFFFF00) | 0x22, 4)
+  end
   local function plus()                                                  -- a small green disc with a white + in it, at the bottom right
     local cx, cy, r = math.floor(x + sz * 0.72) + 0.5, math.floor(y + sz * 0.72) + 0.5, math.max(4, sz * 0.22)
     ig.DrawList_AddCircleFilled(dl, cx, cy, r, (0x2FB050 << 8) | a, 0)
@@ -908,7 +912,7 @@ local function float_paint()
   local ink = ig.GetStyleColor(ctx, ig.Col_Text())
   ig.DrawList_AddRectFilled(dl, f.x, f.y, f.x + f.w, f.y + f.h, (ig.GetStyleColor(ctx, ig.Col_WindowBg()) & 0xFFFFFF00) | 0xF0, 6)
   ig.DrawList_AddRect(dl, f.x, f.y, f.x + f.w, f.y + f.h, (ink & 0xFFFFFF00) | 0x70, 6, 0, 1)
-  macro_icon_paint(dl, f.x + f.pad, f.y + f.pad, f.fh, 'trash', true, f.hd)
+  macro_icon_paint(dl, f.x + f.pad, f.y + f.pad, f.fh, 'trash', true, f.hd, true)
   if f.hd then ig.SetTooltip(ctx, 'Delete the selected ' .. (f.region and 'region' or 'event')) end
   if f.region then
     paint_return_arrow(dl, f.x + f.pad + f.fh + f.gap, f.y + f.pad, f.fh, false, f.hr, false)
@@ -1027,7 +1031,9 @@ function draw_perf_macro()
         ig.EndPopup(ctx)
       end
       ig.SameLine(ctx)
-      if ig.Button(ctx, PMAC.tree and 'Hide the parameters' or 'Add parameters...') then PMAC.tree = not PMAC.tree end
+      local bl = PMAC.tree and 'Hide the parameters' or 'Add parameters...'
+      ig.SetCursorPosX(ctx, math.max(ig.GetCursorPosX(ctx), ig.GetWindowWidth(ctx) - ig.CalcTextSize(ctx, bl) - 2 * ig.GetStyleVar(ctx, ig.StyleVar_FramePadding()) - ig.GetStyleVar(ctx, ig.StyleVar_WindowPadding()) - 4))
+      if ig.Button(ctx, bl) then PMAC.tree = not PMAC.tree end
       if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Show the racks: tick parameters to give the macro a lane each.') end
       ig.Separator(ctx)
 
