@@ -1042,7 +1042,11 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   if tr and fxi then
     local _, fxname = reaper.TrackFX_GetFXName(tr, fxi, '')
     if show_rack then
-      ig.DrawList_AddText(dl, nx, ty, rc.ink, fit_text(rack_label(tr), nw))
+      local rl = fit_text(rack_label(tr), nw - 8)             -- the rack's number and name, in a frame
+      local rw = ig.CalcTextSize(ctx, rl)
+      ig.DrawList_AddRect(dl, nx - 3, ty - 1, nx + rw + 3, ty + th + 1, (rc.ink & 0xFFFFFF00) | 0xC0, 3, 0, 1)
+      ig.DrawList_AddText(dl, nx, ty, rc.ink, rl)
+      ty = ty + 3
       ty = ty + th + 1
       ig.DrawList_AddText(dl, nx, ty, (rc.ink & 0xFFFFFF00) | 0xC8, fit_text(clean_fx_name(fxname), nw))
       ty = ty + th + 3
@@ -1148,8 +1152,13 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   for ri, r in ipairs(l.regions) do
     local sel = (selected and PMAC.sel and PMAC.sel.k == 'region' and PMAC.sel.i == ri) or (PMAC.msel and PMAC.msel[r] and true or false)
     local bx1, bx2 = px(r.a), px(r.b)
-    ig.DrawList_AddRectFilled(dl, bx1, top, bx2, bot, (lc & 0xFFFFFF00) | (sel and 0x30 or 0x18), 3)
-    ig.DrawList_AddRect(dl, bx1, top, bx2, bot, (lc & 0xFFFFFF00) | (sel and 0xFF or 0x90), 3, 0, sel and 2 or 1)
+    ig.DrawList_AddRectFilled(dl, bx1, top, bx2, bot, (lc & 0xFFFFFF00) | (sel and 0x48 or 0x18), 3)
+    if sel then                                              -- a glow around the selected region
+      for g = 5, 1, -1 do
+        ig.DrawList_AddRect(dl, bx1 - g, top - g, bx2 + g, bot + g, (lc & 0xFFFFFF00) | (0x14 + (6 - g) * 0x0C), 3 + g, 0, 2)
+      end
+    end
+    ig.DrawList_AddRect(dl, bx1, top, bx2, bot, (lc & 0xFFFFFF00) | (sel and 0xFF or 0x90), 3, 0, sel and 3 or 1)
     local n = math.max(8, math.min(96, math.floor((bx2 - bx1) / 3)))
     local prev
     for q = 0, n do
@@ -1825,15 +1834,27 @@ function draw_perf_macro()
       draw_hscroll(gx, by + RULER_H + 2, gw, ink)
       ig.SetCursorScreenPos(ctx, lx, by + RULER_H + SB_H + 8)
       draw_toolbar(m, aw)
-      -- the mouse wheel scrolls along the travel when zoomed in (the sideways wheel, or Shift with the ordinary one), over the lanes and rulers
-      if PMAC.zx > 1.0001 then
+      -- the mouse wheel over the lanes and rulers: Shift (or the sideways wheel) scrolls along the travel when zoomed in,
+      -- Cmd zooms across (round the pointer), Opt / Alt zooms the lanes' height
+      do
         local mx, my = ig.GetMousePos(ctx)
         local wv, wh = ig.GetMouseWheel(ctx)
-        local dw = wh ~= 0 and wh or ((has_mod('shift') or has_mod('alt')) and wv or 0)
-        if dw ~= 0 and mx >= lx and mx <= lx + aw and my >= y0 and my <= by + RULER_H + SB_H + 4
+        if (wv ~= 0 or wh ~= 0) and mx >= lx and mx <= lx + aw and my >= y0 and my <= by + RULER_H + SB_H + 4
            and ig.IsWindowHovered(ctx, ig.HoveredFlags_ChildWindows()) then
-          local span = 1 / PMAC.zx
-          PMAC.off = clamp(PMAC.off - dw * span * 0.15, 0, math.max(0, 1 - span))
+          if has_mod('ctrl') then
+            local nz = clamp(PMAC.zx * 1.15 ^ (wv ~= 0 and wv or wh), 1, 40)
+            local pp = PMAC.off + (mx - gx) / (PMAC.zx * gw)
+            PMAC.zx = nz
+            PMAC.off = clamp(pp - (mx - gx) / (nz * gw), 0, math.max(0, 1 - 1 / nz))
+          elseif has_mod('alt') then
+            PMAC.zy = clamp(PMAC.zy * 1.15 ^ (wv ~= 0 and wv or wh), 0.3, 4)
+          elseif PMAC.zx > 1.0001 then
+            local dw = wh ~= 0 and wh or (has_mod('shift') and wv or 0)
+            if dw ~= 0 then
+              local span = 1 / PMAC.zx
+              PMAC.off = clamp(PMAC.off - dw * span * 0.15, 0, math.max(0, 1 - span))
+            end
+          end
         end
       end
       -- the keyboard: Cmd+C, Cmd+X, Cmd+V, Backspace and Delete (not while typing in a box or dragging)
