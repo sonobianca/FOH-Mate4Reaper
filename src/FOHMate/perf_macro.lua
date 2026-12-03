@@ -324,6 +324,7 @@ PMAC.zx, PMAC.zy, PMAC.off, PMAC.lane = 1, 1, 0, 1      -- zoom across and up, w
 PMAC.sel = nil                                           -- { k = 'region' | 'event', i = index } in the lane selected
 PMAC.tree = false                                        -- the tree that adds parameters is shown
 local INFO_W, LANE_H, RULER_H, SB_H, FLAG_H = 210, 100, 18, 12, 15
+local BAND_H = 12                                        -- the band at the top of a region: the handle to move it (the rest of the box picks an area)
 local PADX, PADY = 9, 9                                  -- room around the graph inside the lane's frame, so handles at 0 and 100 % are never cropped
 
 -- the lane's parameter's number in the racks, as "3  Rack name"
@@ -1161,6 +1162,11 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
       end
     end
     ig.DrawList_AddRect(dl, bx1, top, bx2, bot, (lc & 0xFFFFFF00) | (sel and 0xFF or 0x90), 3, 0, sel and 3 or 1)
+    ig.DrawList_AddRectFilled(dl, bx1, top, bx2, top + BAND_H, (lc & 0xFFFFFF00) | (sel and 0x60 or 0x38), 3)   -- the band to move it by
+    if bx2 - bx1 > 26 then
+      local cxm = math.floor((bx1 + bx2) / 2)
+      for q = -1, 1 do ig.DrawList_AddLine(dl, cxm - 6, top + BAND_H / 2 + q * 3 + 0.5, cxm + 6, top + BAND_H / 2 + q * 3 + 0.5, (lc & 0xFFFFFF00) | 0xE0, 1) end
+    end
     local n = math.max(8, math.min(96, math.floor((bx2 - bx1) / 3)))
     local prev
     for q = 0, n do
@@ -1292,8 +1298,8 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
         elseif math.abs(mx - gl) <= (gl ~= bx1 and 3 or 5) and my >= top - 5 and my <= bot + 5 then hit = { k = 'region', i = ri, mode = 'a' }
         elseif math.abs(mx - gr) <= (gr ~= bx2 and 3 or 5) and my >= top - 5 and my <= bot + 5 then hit = { k = 'region', i = ri, mode = 'b' }
         elseif mx >= bx1 and mx <= bx2 and my >= top and my <= bot then
-          hit = { k = 'region', i = ri, mode = 'move' }
-          if adding and editing == ri then                     -- editing its points: a click in the box adds one there
+          hit = { k = 'region', i = ri, mode = (my <= top + BAND_H) and 'move' or 'body' }
+          if adding and editing == ri and hit.mode == 'body' then                     -- editing its points: a click in the box adds one there
             local xv = (mx - bx1) / math.max(1, bx2 - bx1)
             local at
             with_points(r, function(pts)
@@ -1315,14 +1321,13 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     local h = (PMAC.drag and PMAC.drag.lane == i and ig.IsItemActive(ctx)) and PMAC.drag or find_hit(false)
     if h and h.mode then
       local md = h.mode
-      set_drag_cursor((md == 'vs' or md == 've' or md == 'v' or md == 'def') and 'v' or (md == 'pt' and 'all' or 'h'))
+      if md ~= 'body' then set_drag_cursor((md == 'vs' or md == 've' or md == 'v' or md == 'def') and 'v' or ((md == 'pt' or md == 'move') and 'all' or 'h')) end
     end
   end
   if ig.IsItemActivated(ctx) then
     local prev_lane, prev_sel = PMAC.lane, PMAC.sel
     PMAC.lane = i
     local hit = find_hit(true)
-    if hit and hit.mode == 'move' and has_mod('shift') then hit = nil end    -- Shift on a region: pick an area instead of moving it
     if hit and hit.k == 'region' and has_mod('ctrl') then                     -- Cmd: add the region to the picked ones, or take it out
       local ms = PMAC.msel or {}
       if next(ms) == nil and prev_sel and prev_sel.k == 'region' then
@@ -1351,7 +1356,27 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
       local r = hit.k == 'region' and l.regions[hit.i]
       PMAC.drag = { lane = i, k = hit.k, i = hit.i, o = hit.o, orig = r and region_snap(r), orig2 = (hit.o and l.regions[hit.o]) and region_snap(l.regions[hit.o]) or nil, mode = hit.mode, q = hit.q, p0 = pos_at(mx), a0 = r and r.a, b0 = r and r.b }
       local md = hit.mode
-      if in_group and (md == 'a' or md == 'b' or md == 'both' or md == 'move' or md == 'vs' or md == 've') then
+      if md == 'body' then                                     -- the middle of a region: a click picks it, a drag picks an area
+        PMAC.drag = { lane = i, k = 'range', mode = 'range', p0 = pos_at(mx), i0 = i, mx0 = mx }
+      elseif md == 'move' then                                 -- the band: moves it (and the picked ones), from lane to lane too; Alt/Opt: moves a copy
+        local list = in_group and msel_list(m) or { { l = l, r = l.regions[hit.i], k = i } }
+        local grp, gset, dragged = {}, {}, l.regions[hit.i]
+        for _, x in ipairs(list) do grp[#grp + 1] = { r = x.r, k0 = x.k, cl = x.l, snap = region_snap(x.r) }; gset[x.r] = true end
+        if has_mod('alt') then
+          local ms
+          for _, g in ipairs(grp) do
+            local c = { a = g.r.a, b = g.r.b, v0 = g.r.v0, v1 = g.r.v1, cv = g.r.cv }
+            g.cl.regions[#g.cl.regions + 1] = c
+            gset[g.r] = nil; gset[c] = true
+            if g.r == dragged then dragged = c end
+            if in_group then ms = ms or {}; ms[c] = true end
+            g.r = c
+          end
+          if ms then PMAC.msel = ms end
+          for q, r in ipairs(l.regions) do if r == dragged then PMAC.sel = { k = 'region', i = q } end end
+        end
+        PMAC.drag.group, PMAC.drag.gset, PMAC.drag.dr, PMAC.drag.last_dp, PMAC.drag.last_dl = grp, gset, dragged, 0, 0
+      elseif in_group and (md == 'a' or md == 'b' or md == 'both' or md == 'vs' or md == 've') then
         -- several regions picked: the same drag goes to all of them (the middle grip: only to regions that share an edge)
         local grp, prs, dragged = {}, {}, nil
         for _, x in ipairs(msel_list(m)) do
@@ -1384,31 +1409,64 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
       if PMAC.range or math.abs(mx - d.mx0) >= 3 then
         local cur = clamp(i + math.floor((my - ly) / (lh + 4)), 1, #m.lanes)
         PMAC.range = { a = math.min(d.p0, p), b = math.max(d.p0, p), l1 = math.min(d.i0, cur), l2 = math.max(d.i0, cur) }
-        PMAC.sel, PMAC.edit = nil, nil
+        PMAC.sel, PMAC.edit, PMAC.msel = nil, nil, nil
       end
     elseif d.k == 'play' then m.pos = p; PERF_MACRO_DIRTY = reaper.time_precise()
     elseif d.k == 'def' then l.def = v; l.last = nil
     elseif d.k == 'event' then
       local e = l.events[d.i]
       if e then if d.mode == 'x' then e.x = p else e.v = v end end
+    elseif d.mode == 'move' and d.group then                   -- the band: all picked regions together, to other lanes where there is room
+      local dp = p - d.p0
+      local dl = clamp(i + math.floor((my - ly) / (lh + 4)), 1, #m.lanes) - d.lane
+      local function place(dpx, dlx)
+        for _, g in ipairs(d.group) do
+          local tl = m.lanes[g.k0 + dlx]
+          if not tl then return false end
+          local na, nb = g.snap.a + dpx, g.snap.b + dpx
+          if na < -1e-9 or nb > 1 + 1e-9 then return false end
+          for _, o in ipairs(tl.regions) do
+            if not d.gset[o] and o.a < nb - 1e-9 and o.b > na + 1e-9 then return false end
+          end
+        end
+        for _, g in ipairs(d.group) do
+          local tl = m.lanes[g.k0 + dlx]
+          if tl ~= g.cl then
+            for q, o in ipairs(g.cl.regions) do if o == g.r then table.remove(g.cl.regions, q); break end end
+            tl.regions[#tl.regions + 1] = g.r
+            g.cl = tl
+          end
+          g.r.a, g.r.b = g.snap.a + dpx, g.snap.b + dpx
+        end
+        return true
+      end
+      local ok = place(dp, dl)
+      if not ok then                                           -- stop against the neighbours (in the lanes it would go to)
+        local lo_d, hi_d = -1, 1
+        for _, g in ipairs(d.group) do
+          local tl = m.lanes[g.k0 + dl]
+          if tl then
+            local lo, hi = 0, 1
+            for _, o in ipairs(tl.regions) do
+              if not d.gset[o] then
+                if o.b <= g.snap.a + 1e-9 then lo = math.max(lo, o.b) end
+                if o.a >= g.snap.b - 1e-9 then hi = math.min(hi, o.a) end
+              end
+            end
+            lo_d = math.max(lo_d, lo - g.snap.a); hi_d = math.min(hi_d, hi - g.snap.b)
+          end
+        end
+        if lo_d <= 0 and hi_d >= 0 then ok = place(clamp(dp, lo_d, hi_d), dl); if ok then dp = clamp(dp, lo_d, hi_d) end end
+      end
+      if ok then d.last_dp, d.last_dl = dp, dl end
+      for k2, lane in ipairs(m.lanes) do                       -- (the dragged one is selected, in whichever lane it is now)
+        for q, o in ipairs(lane.regions) do if o == d.dr then PMAC.lane, PMAC.sel = k2, { k = 'region', i = q } end end
+      end
     elseif d.group and d.mode ~= 'pt' then
       local dp, dv = p - d.p0, v - d.vstart
       local md = d.mode
       local alt = has_mod('alt')
-      if md == 'move' then                                     -- all together, as far as the first one can go (picked neighbours don't block)
-        local lo_d, hi_d = -1, 1
-        for _, g in ipairs(d.group) do
-          local lo, hi = 0, 1
-          for _, o in ipairs(g.l.regions) do
-            if o ~= g.r and not PMAC.msel[o] then
-              if o.b <= g.snap.a + 1e-9 then lo = math.max(lo, o.b) end
-              if o.a >= g.snap.b - 1e-9 then hi = math.min(hi, o.a) end
-            end
-          end
-          lo_d = math.max(lo_d, lo - g.snap.a); hi_d = math.min(hi_d, hi - g.snap.b)
-        end
-        dp = clamp(dp, math.min(lo_d, 0), math.max(hi_d, 0))
-        for _, g in ipairs(d.group) do g.r.a, g.r.b = g.snap.a + dp, g.snap.b + dp end
+      if false then
       elseif md == 'a' or md == 'b' then                       -- the same grip on every one (Alt: crop the curves)
         for _, g in ipairs(d.group) do
           local lo, hi = region_limits(g.l, g.r)
@@ -1461,10 +1519,6 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
           end
         elseif d.mode == 'vs' then set_end_value(r, 1, v)
         elseif d.mode == 've' then set_end_value(r, 2, v)
-        elseif d.mode == 'move' then                           -- (across only: the box is as high as the lane)
-          local w = d.b0 - d.a0
-          local na = clamp(d.a0 + (p - d.p0), lo, math.max(lo, hi - w))
-          r.a, r.b = na, na + w
         elseif d.mode == 'pt' then
           with_points(r, function(pts)
             local pt = pts[d.q]
