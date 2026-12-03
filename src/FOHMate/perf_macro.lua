@@ -400,32 +400,82 @@ local function macro_icon_paint(dl, x, y, sz, shape, enabled, hov, noframe, on)
     ig.DrawList_AddRectFilled(dl, cx - r * 0.55, cy - 0.5, cx + r * 0.55, cy + 0.5, w)
     ig.DrawList_AddRectFilled(dl, cx - 0.5, cy - r * 0.55, cx + 0.5, cy + r * 0.55, w)
   end
-  local function ln(x1, y1, x2, y2, w) ig.DrawList_AddLine(dl, x + sz * x1, y + sz * y1, x + sz * x2, y + sz * y2, col, w or 1.5) end
+  local function X(v) return math.floor(x + sz * v + 0.5) end                -- (whole pixels)
+  local function Y(v) return math.floor(y + sz * v + 0.5) end
+  local function C(hex) return (hex << 8) | a end
+  local function sheet(x1, y1, x2, y2)                                      -- a white sheet with writing on it
+    local l, t, r, b = X(x1), Y(y1), X(x2), Y(y2)
+    ig.DrawList_AddRectFilled(dl, l, t, r, b, C(0xFFFFFF))
+    ig.DrawList_AddRect(dl, l + 0.5, t + 0.5, r - 0.5, b - 0.5, C(0x505050), 0, 0, 1)
+    local k = 0
+    for yy = t + 3, b - 3, 3 do
+      ig.DrawList_AddLine(dl, l + 2.5, yy + 0.5, r - 2 - (k % 2 == 1 and 3 or 0) - 0.5, yy + 0.5, C(0x6C7EA8), 1)
+      k = k + 1
+    end
+  end
   if shape == 'trash' then
     draw_trash_metal(dl, x, y, sz, a)
   elseif shape == 'copy' then                                            -- two sheets, one over the other
-    ig.DrawList_AddRect(dl, x + sz * 0.2, y + sz * 0.12, x + sz * 0.62, y + sz * 0.66, col, 1, 0, 1.5)
-    ig.DrawList_AddRectFilled(dl, x + sz * 0.38, y + sz * 0.32, x + sz * 0.8, y + sz * 0.88, (ink & 0xFFFFFF00) | math.floor(a * 0.25), 1)
-    ig.DrawList_AddRect(dl, x + sz * 0.38, y + sz * 0.32, x + sz * 0.8, y + sz * 0.88, col, 1, 0, 1.5)
-  elseif shape == 'cut' then                                             -- scissors
-    ln(0.3, 0.1, 0.68, 0.64); ln(0.7, 0.1, 0.32, 0.64)
-    ig.DrawList_AddCircle(dl, x + sz * 0.3, y + sz * 0.78, sz * 0.12, col, 0, 1.5)
-    ig.DrawList_AddCircle(dl, x + sz * 0.7, y + sz * 0.78, sz * 0.12, col, 0, 1.5)
-  elseif shape == 'paste' then                                           -- a clipboard
-    ig.DrawList_AddRect(dl, x + sz * 0.2, y + sz * 0.2, x + sz * 0.8, y + sz * 0.88, col, 2, 0, 1.5)
-    ig.DrawList_AddRectFilled(dl, x + sz * 0.37, y + sz * 0.1, x + sz * 0.63, y + sz * 0.3, col, 1)
-    ln(0.34, 0.5, 0.66, 0.5, 1); ln(0.34, 0.65, 0.66, 0.65, 1)
-  elseif shape == 'pencil' then                                          -- a pencil, tip down left
-    ln(0.3, 0.72, 0.76, 0.26, 3)
-    ig.DrawList_AddTriangleFilled(dl, x + sz * 0.2, y + sz * 0.84, x + sz * 0.22, y + sz * 0.64, x + sz * 0.38, y + sz * 0.8, col)
-  elseif shape == 'curve' then                                           -- a curve, and a little arrow down: a list
-    local pts = {}
-    for i = 0, 10 do
-      local u = i / 10
-      pts[#pts + 1] = { x + sz * (0.12 + 0.76 * u), y + sz * (0.62 - 0.44 * u * u * (3 - 2 * u)) }
+    sheet(0.12, 0.06, 0.62, 0.70)
+    sheet(0.38, 0.30, 0.88, 0.94)
+  elseif shape == 'cut' then                                             -- scissors: metal blades, red handles
+    local bl, ol = C(0xDDE2EA), C(0x56606C)
+    ig.DrawList_AddTriangleFilled(dl, X(0.28), Y(0.04), X(0.42), Y(0.62), X(0.58), Y(0.48), bl)
+    ig.DrawList_AddTriangle(dl, X(0.28), Y(0.04), X(0.42), Y(0.62), X(0.58), Y(0.48), ol, 1)
+    ig.DrawList_AddTriangleFilled(dl, X(0.72), Y(0.04), X(0.58), Y(0.62), X(0.42), Y(0.48), bl)
+    ig.DrawList_AddTriangle(dl, X(0.72), Y(0.04), X(0.58), Y(0.62), X(0.42), Y(0.48), ol, 1)
+    ig.DrawList_AddLine(dl, X(0.45), Y(0.6), X(0.32), Y(0.74), C(0x707880), 2)
+    ig.DrawList_AddLine(dl, X(0.55), Y(0.6), X(0.68), Y(0.74), C(0x707880), 2)
+    for _, hx in ipairs({ 0.27, 0.73 }) do
+      ig.DrawList_AddCircle(dl, X(hx), Y(0.8), sz * 0.15, C(0x6A0E0E), 0, 4)
+      ig.DrawList_AddCircle(dl, X(hx), Y(0.8), sz * 0.15, C(0xE03030), 0, 2.5)
     end
-    for i = 1, #pts - 1 do ig.DrawList_AddLine(dl, pts[i][1], pts[i][2], pts[i + 1][1], pts[i + 1][2], col, 1.5) end
-    ig.DrawList_AddTriangleFilled(dl, x + sz * 0.3, y + sz * 0.76, x + sz * 0.7, y + sz * 0.76, x + sz * 0.5, y + sz * 0.92, col)
+    ig.DrawList_AddCircleFilled(dl, X(0.5), Y(0.53), 1.5, C(0x30343A))
+  elseif shape == 'paste' then                                           -- a clipboard: a board, a sheet, a metal clip
+    ig.DrawList_AddRectFilled(dl, X(0.14), Y(0.12), X(0.86), Y(0.96), C(0xA47A44), 2)
+    ig.DrawList_AddRect(dl, X(0.14) + 0.5, Y(0.12) + 0.5, X(0.86) - 0.5, Y(0.96) - 0.5, C(0x5A3E1E), 2, 0, 1)
+    sheet(0.26, 0.26, 0.74, 0.88)
+    ig.DrawList_AddRectFilled(dl, X(0.36), Y(0.04), X(0.64), Y(0.24), C(0xC8CCD2), 1)
+    ig.DrawList_AddRect(dl, X(0.36) + 0.5, Y(0.04) + 0.5, X(0.64) - 0.5, Y(0.24) - 0.5, C(0x586068), 1, 0, 1)
+    ig.DrawList_AddCircleFilled(dl, X(0.5), Y(0.12), 1.5, C(0x586068))
+  elseif shape == 'pencil' then                                          -- the design mode's pencil button
+    draw_pencil(dl, x, y, sz, on, enabled, hov, ink)
+  elseif shape == 'curve' then                                           -- a curve over two axes, the area under it grey
+    local ax, ay, bx, by = X(0.14), Y(0.1), X(0.92), Y(0.86)               -- (the axes meet at the bottom left)
+    local pts = {}
+    for k = 0, 16 do
+      local u = k / 16
+      local v = u * u * u * (u * (u * 6 - 15) + 10)
+      pts[#pts + 1] = { ax + 2 + u * (bx - ax - 3), by - 2 - v * (by - ay - 5) }
+    end
+    for k = 1, #pts - 1 do
+      ig.DrawList_AddQuadFilled(dl, pts[k][1], pts[k][2], pts[k + 1][1], pts[k + 1][2], pts[k + 1][1], by, pts[k][1], by, (ink & 0xFFFFFF00) | math.floor(a * 0.3))
+    end
+    ig.DrawList_AddLine(dl, ax + 0.5, ay, ax + 0.5, by + 0.5, col, 1)
+    ig.DrawList_AddLine(dl, ax, by + 0.5, bx, by + 0.5, col, 1)
+    for k = 1, #pts - 1 do ig.DrawList_AddLine(dl, pts[k][1], pts[k][2], pts[k + 1][1], pts[k + 1][2], col, 1.5) end
+  elseif shape == 'ptdel' or shape == 'ptmode' then                      -- a point on a line, or on a curve angled on one side
+    local px, py = X(0.5), Y(0.5)
+    if shape == 'ptdel' then
+      ig.DrawList_AddLine(dl, X(0.08), Y(0.72), X(0.92), Y(0.28), col, 1.5)
+    else
+      ig.DrawList_AddLine(dl, X(0.08), Y(0.26), px, py, col, 1.5)
+      local prev = { px, py }
+      for k = 1, 8 do
+        local u = k / 8
+        local q = { px + u * (X(0.92) - px), py - (u * (2 - u)) * (py - Y(0.2)) }
+        ig.DrawList_AddLine(dl, prev[1], prev[2], q[1], q[2], col, 1.5)
+        prev = q
+      end
+    end
+    ig.DrawList_AddCircleFilled(dl, px, py, 3, (0xFFD030 << 8) | a)
+    ig.DrawList_AddCircle(dl, px, py, 3, C(0x202020), 0, 1)
+    if shape == 'ptdel' then
+      local cx, cy, rr = X(0.76), Y(0.76), math.max(4, sz * 0.22)
+      ig.DrawList_AddCircleFilled(dl, cx, cy, rr, C(0xD83030))
+      ig.DrawList_AddCircle(dl, cx, cy, rr, C(0x701010), 0, 1)
+      ig.DrawList_AddRectFilled(dl, cx - rr * 0.55, cy - 0.5, cx + rr * 0.55, cy + 0.5, C(0xFFFFFF))
+    end
   elseif shape == 'event' then                                           -- a yellow triangle flag on a pole
     local px = math.floor(x + sz * 0.28) + 0.5
     ig.DrawList_AddLine(dl, px, y + sz * 0.14, px, y + sz * 0.86, col, 1.5)
@@ -463,7 +513,7 @@ local function reverse_region(r)
   local cv = r.cv and curve_parse(r.cv)
   if cv and cv.kind == 'pts' then
     local pts = {}
-    for q = #cv.pts, 1, -1 do pts[#pts + 1] = { x = 1 - cv.pts[q].x, y = cv.pts[q].y } end
+    for q = #cv.pts, 1, -1 do local mm = cv.pts[q].m; pts[#pts + 1] = { x = 1 - cv.pts[q].x, y = cv.pts[q].y, m = (mm == 'sa' and 'as') or (mm == 'as' and 'sa') or mm } end
     r.cv = curve_spec({ kind = 'pts', smooth = cv.smooth, pts = pts })
   else
     r.v0, r.v1 = r.v1, r.v0
@@ -507,7 +557,11 @@ local function curve_menu(r)
     if ig.IsItemDeactivatedAfterEdit(ctx) then perf_save('Change a macro') end
   elseif cv then
     local rv, sm = ig.Checkbox(ctx, 'Smooth (off: straight lines)', cv.smooth)
-    if rv then set(curve_spec({ kind = 'pts', smooth = sm, pts = cv.pts })) end
+    if rv then
+      local pts = {}
+      for q, pp in ipairs(cv.pts) do pts[q] = { x = pp.x, y = pp.y } end          -- (every point follows the choice again)
+      set(curve_spec({ kind = 'pts', smooth = sm, pts = pts }))
+    end
   end
   ig.Separator(ctx)
   ig.TextDisabled(ctx, 'Saved curves')
@@ -525,7 +579,7 @@ local function with_points(r, change)
   local cv = r.cv and curve_parse(r.cv)
   if not (cv and cv.kind == 'pts') then return false end
   local pts = {}
-  for q, pp in ipairs(cv.pts) do pts[q] = { x = pp.x, y = pp.y } end
+  for q, pp in ipairs(cv.pts) do pts[q] = { x = pp.x, y = pp.y, m = pp.m } end
   change(pts)
   r.cv = curve_spec({ kind = 'pts', smooth = cv.smooth, pts = pts })
   return true
@@ -573,44 +627,69 @@ end
 
 local function region_fn(R) return function(p) return perf_macro_region_value(R, (p - R.a) / (R.b - R.a)) end end
 
--- a piece of a curve as a region of its own (custom points, sampled)
-local function sample_region(fn, s, e)
-  local pts, n = {}, 16
-  for i = 0, n do pts[#pts + 1] = { x = i / n, y = fn(s + (e - s) * i / n) } end
-  return { a = s, b = e, v0 = pts[1].y, v1 = pts[n + 1].y, cv = curve_spec({ kind = 'pts', smooth = true, pts = pts }) }
+-- a piece of a curve as a region of its own: a straight piece stays straight; any other is sampled into custom points joined by straight
+-- lines (angled, as the curves of the regions are), with a point at every place in `marks` (where regions begin or end)
+local function sample_region(R, s, e, marks)
+  local fn = region_fn(R)
+  if not R.cv then return { a = s, b = e, v0 = fn(s), v1 = fn(e) } end
+  return nil
 end
 
--- N goes in; the regions it overlaps are split around it (mode 'split') or mixed with it where they overlap (mode 'combine': the
--- two curves averaged there, as a custom-points curve; the rest of each stays as it is)
+local function sample_fn(fn, s, e, marks)
+  local xs, n = { 0, 1 }, 32
+  for i = 1, n - 1 do xs[#xs + 1] = i / n end
+  for _, mk in ipairs(marks or {}) do if mk > s + 1e-6 and mk < e - 1e-6 then xs[#xs + 1] = (mk - s) / (e - s) end end
+  table.sort(xs)
+  local pts = {}
+  for _, u in ipairs(xs) do
+    if #pts == 0 or u - pts[#pts].x > 0.004 then pts[#pts + 1] = { x = u, y = fn(s + (e - s) * u) } end
+  end
+  pts[#pts].x = 1
+  return { a = s, b = e, v0 = pts[1].y, v1 = pts[#pts].y, cv = curve_spec({ kind = 'pts', smooth = false, pts = pts }) }
+end
+
+-- N goes in; the regions it overlaps are split around it (mode 'split': the pieces left over keep their shape), or become one region
+-- with N (mode 'combine': where the two overlap the curves are averaged, the rest of each stays as it is; a custom-points curve)
 local function macro_place_region(m, l, N, mode)
   local over, out = {}, {}
   for _, r in ipairs(l.regions) do
     if r.a < N.b - 1e-9 and r.b > N.a + 1e-9 then over[#over + 1] = r else out[#out + 1] = r end
   end
-  local cuts = { N.a, N.b }
-  for _, r in ipairs(over) do cuts[#cuts + 1] = r.a; cuts[#cuts + 1] = r.b end
-  table.sort(cuts)
   local nfn = region_fn(N)
-  for k = 1, #cuts - 1 do
-    local s, e = cuts[k], cuts[k + 1]
-    if e - s > 1e-6 then
-      local mid, R = (s + e) / 2, nil
-      for _, r in ipairs(over) do if mid > r.a and mid < r.b then R = r end end
-      local inN = mid > N.a and mid < N.b
-      if mode == 'split' then
-        if R and not inN then out[#out + 1] = sample_region(region_fn(R), s, e) end
-      elseif R and inN then
-        local rf = region_fn(R)
-        out[#out + 1] = sample_region(function(p) return (rf(p) + nfn(p)) / 2 end, s, e)
-      elseif R then out[#out + 1] = sample_region(region_fn(R), s, e)
-      elseif inN then out[#out + 1] = sample_region(nfn, s, e) end
+  local function over_at(p) for _, r in ipairs(over) do if p > r.a and p < r.b then return r end end end
+  local placed
+  if mode == 'split' then
+    local cuts = { N.a, N.b }
+    for _, r in ipairs(over) do cuts[#cuts + 1] = r.a; cuts[#cuts + 1] = r.b end
+    table.sort(cuts)
+    for k = 1, #cuts - 1 do
+      local s, e = cuts[k], cuts[k + 1]
+      local R = e - s > 1e-6 and over_at((s + e) / 2)
+      if R and not ((s + e) / 2 > N.a and (s + e) / 2 < N.b) then
+        out[#out + 1] = sample_region(R, s, e) or sample_fn(region_fn(R), s, e)
+      end
     end
+    out[#out + 1] = N
+    placed = N
+  else
+    local lo, hi, marks = N.a, N.b, { N.a, N.b }
+    for _, r in ipairs(over) do lo, hi = math.min(lo, r.a), math.max(hi, r.b); marks[#marks + 1] = r.a; marks[#marks + 1] = r.b end
+    local fns = {}
+    for k, r in ipairs(over) do fns[k] = region_fn(r) end
+    placed = sample_fn(function(p)
+      local R, rf = nil, nil
+      for k, r in ipairs(over) do if p >= r.a and p <= r.b then R, rf = r, fns[k] end end
+      local inN = p >= N.a and p <= N.b
+      if R and inN then return (rf(p) + nfn(p)) / 2 end
+      if R then return rf(p) end
+      return nfn(p)
+    end, lo, hi, marks)
+    out[#out + 1] = placed
   end
-  if mode == 'split' then out[#out + 1] = N end
   table.sort(out, function(x, y) return x.a < y.a end)
   l.regions = out
   PMAC.sel, PMAC.edit = nil, nil
-  for i, r in ipairs(out) do if r == N then PMAC.sel = { k = 'region', i = i } end end
+  for i, r in ipairs(out) do if r == placed then PMAC.sel = { k = 'region', i = i } end end
   perf_macro_apply(m, true)
   perf_save('Change a macro')
 end
@@ -801,8 +880,9 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
       if cv and cv.kind == 'pts' then
         for q = 2, #cv.pts - 1 do
           local p = cv.pts[q]
-          ig.DrawList_AddCircleFilled(dl, bx1 + p.x * (bx2 - bx1), vy(p.y), 4.5, 0xFFFFFFFF)
-          ig.DrawList_AddCircle(dl, bx1 + p.x * (bx2 - bx1), vy(p.y), 4.5, 0x202020FF, 0, 1.5)
+          local isel = PMAC.edit and PMAC.edit.pt == q
+          ig.DrawList_AddCircleFilled(dl, bx1 + p.x * (bx2 - bx1), vy(p.y), 4.5, isel and 0xFFD030FF or 0xFFFFFFFF)
+          ig.DrawList_AddCircle(dl, bx1 + p.x * (bx2 - bx1), vy(p.y), isel and 5.5 or 4.5, 0x202020FF, 0, 1.5)
         end
       end
     end
@@ -896,6 +976,7 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     if hit and hit.k == 'region' and editing ~= hit.i then PMAC.edit = nil end
     if not hit then PMAC.edit = nil end
     PMAC.sel = hit and { k = hit.k, i = hit.i } or nil
+    if PMAC.edit then PMAC.edit.pt = (hit and hit.mode == 'pt') and hit.q or nil end
     if hit and hit.mode then
       local r = hit.k == 'region' and l.regions[hit.i]
       PMAC.drag = { lane = i, k = hit.k, i = hit.i, mode = hit.mode, q = hit.q, p0 = pos_at(mx), a0 = r and r.a, b0 = r and r.b }
@@ -957,6 +1038,7 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
       if q then
         done = true
         with_points(r, function(pts) table.remove(pts, q) end)
+        PMAC.edit.pt = nil
         perf_macro_apply(m, true); perf_save('Change a macro')
       elseif r and mx >= px(r.a) and mx <= px(r.b) then
         done = true
@@ -1035,15 +1117,25 @@ local function float_begin(m, i, l, lane_top, lh, gx, gw)
   local editing = PMAC.edit and PMAC.edit.lane == i and PMAC.edit.i == sel.i
   local btns
   if sel.k == 'region' then
-    btns = { { 'copy', 'Copy the region' }, { 'cut', 'Cut the region' }, { 'pencil', editing and 'Stop editing the curve' or 'Edit the curve: points, and the curve menu on a right-click', editing },
-             { 'curve', 'The curve: linear, ease, custom points, saved curves' }, { 'rev', 'Reverse the region: its curve goes the other way along the travel.' },
-             { 'trash', 'Delete the region' } }
+    local cvp = item.cv and curve_parse(item.cv)
+    local q = editing and PMAC.edit.pt
+    local haspt = editing and cvp and cvp.kind == 'pts'
+    btns = { { 'copy', 'Copy the region' }, { 'cut', 'Cut the region' },
+             { 'pencil', editing and 'Stop editing the curve' or 'Edit the curve: points, and the curve menu on a right-click', editing, true, sep = true },
+             { 'curve', 'The curve: linear, ease, custom points, saved curves', false, true } }
+    if haspt then
+      btns[#btns + 1] = { 'ptdel', 'Delete the selected point (click a point first; the ends stay)', false, q ~= nil and q > 1 and q < #cvp.pts, sep = true }
+      btns[#btns + 1] = { 'ptmode', 'The selected point: angled, smooth, or one of each side (click a point first)', false, q ~= nil }
+    end
+    btns[#btns + 1] = { 'rev', 'Reverse the region: its curve goes the other way along the travel.', false, true, sep = true }
+    btns[#btns + 1] = { 'trash', 'Delete the region', false, true }
   else
-    btns = { { 'copy', 'Copy the event' }, { 'cut', 'Cut the event' }, { 'trash', 'Delete the event' } }
+    btns = { { 'copy', 'Copy the event' }, { 'cut', 'Cut the event' }, { 'trash', 'Delete the event', false, true, sep = true } }
   end
-  local n = #btns
-  local pad, gap = 4, 3
-  local w, h = n * fh + (n - 1) * gap + 2 * pad, fh + 2 * pad
+  local pad, gap, sepw = 4, 3, 6
+  local w = 2 * pad - gap
+  for _, b in ipairs(btns) do if b[4] == nil then b[4] = true end; w = w + fh + gap + (b.sep and sepw or 0) end
+  local h = fh + 2 * pad
   local mid = (math.max(x1, gx) + math.min(x2, gx + gw)) / 2
   local x = math.floor(clamp(mid - w / 2, gx, gx + gw - w))
   local wx, wy = ig.GetWindowPos(ctx)
@@ -1055,23 +1147,49 @@ local function float_begin(m, i, l, lane_top, lh, gx, gw)
   end
   y = math.floor(y)
   local clicked
-  for q, b in ipairs(btns) do
-    local bx = x + pad + (q - 1) * (fh + gap)
+  local bx = x + pad
+  for _, b in ipairs(btns) do
+    if b.sep then bx = bx + sepw end
     ig.SetCursorScreenPos(ctx, bx, y + pad)
     ig.InvisibleButton(ctx, '##f' .. b[1], fh, fh)
-    b.x, b.hov = bx, ig.IsItemHovered(ctx)
-    if ig.IsItemClicked(ctx, 0) then clicked = b[1]; b.px = bx end
+    b.x, b.hov = bx, ig.IsItemHovered(ctx, ig.HoveredFlags_AllowWhenDisabled())
+    if ig.IsItemClicked(ctx, 0) and b[4] then clicked = b[1] end
+    bx = bx + fh + gap
   end
   PMAC.fl = { x = x, y = y, w = w, h = h, pad = pad, fh = fh, btns = btns }
   if clicked == 'curve' then ig.OpenPopup(ctx, '##fcurve') end
+  if clicked == 'ptmode' then ig.OpenPopup(ctx, '##fptm') end
   if ig.BeginPopup(ctx, '##fcurve') then
     if sel.k == 'region' and l.regions[sel.i] then curve_menu(l.regions[sel.i]); perf_macro_apply(m, true) end
+    ig.EndPopup(ctx)
+  end
+  if ig.BeginPopup(ctx, '##fptm') then
+    local r0 = sel.k == 'region' and l.regions[sel.i]
+    local cv0 = r0 and r0.cv and curve_parse(r0.cv)
+    local q = PMAC.edit and PMAC.edit.pt
+    local pt = cv0 and cv0.kind == 'pts' and q and cv0.pts[q]
+    if pt then
+      local ins, outs = curve_pt_sides(cv0, pt)
+      for _, o in ipairs({ { 'a', 'Angle' }, { 's', 'Smooth' }, { 'sa', 'Smooth in, angle out' }, { 'as', 'Angle in, smooth out' } }) do
+        local cur = (ins and outs and 's') or (ins and 'sa') or (outs and 'as') or 'a'
+        if ig.MenuItem(ctx, o[2], nil, cur == o[1]) then
+          with_points(r0, function(pts) pts[q].m = o[1] end)
+          perf_macro_apply(m, true); perf_save('Change a macro')
+        end
+      end
+    end
     ig.EndPopup(ctx)
   end
   if clicked == 'copy' then macro_copy(m, l, sel, false)
   elseif clicked == 'cut' then macro_copy(m, l, sel, true)
   elseif clicked == 'trash' then macro_delete(m, l, sel); PMAC.fl = nil
   elseif clicked == 'pencil' then PMAC.edit = (not editing) and { lane = i, i = sel.i } or nil
+  elseif clicked == 'ptdel' then
+    local q = PMAC.edit.pt
+    with_points(item, function(pts) table.remove(pts, q) end)
+    PMAC.edit.pt = nil
+    perf_macro_apply(m, true)
+    perf_save('Change a macro')
   elseif clicked == 'rev' then
     reverse_region(item)
     perf_macro_apply(m, true)
@@ -1089,9 +1207,10 @@ local function float_paint()
   ig.DrawList_AddRect(dl, f.x, f.y, f.x + f.w, f.y + f.h, (ink & 0xFFFFFF00) | 0x70, 6, 0, 1)
   for _, b in ipairs(f.btns) do
     local by = f.y + f.pad
+    if b.sep and b.x > f.x + f.pad + 1 then ig.DrawList_AddLine(dl, b.x - 5.5, by + 3, b.x - 5.5, by + f.fh - 3, (ink & 0xFFFFFF00) | 0x50, 1) end
     if b[1] == 'rev' then paint_return_arrow(dl, b.x, by, f.fh, false, b.hov, false)
-    else macro_icon_paint(dl, b.x, by, f.fh, b[1], true, b.hov, true, b[3]) end
-    if b.hov and not ig.IsPopupOpen(ctx, '##fcurve') then ig.SetTooltip(ctx, b[2]) end
+    else macro_icon_paint(dl, b.x, by, f.fh, b[1], b[4], b.hov, true, b[3]) end
+    if b.hov and not ig.IsPopupOpen(ctx, '##fcurve') and not ig.IsPopupOpen(ctx, '##fptm') then ig.SetTooltip(ctx, b[2]) end
   end
 end
 
@@ -1176,6 +1295,7 @@ function draw_perf_macro()
   if not PMAC.win then return end
   local vis, open = begin_window('perf_macro', 'Macro', 900, 640, true)
   if vis then
+    CONFIRM_HOST = 'perf_macro'                               -- a question asked here opens here, in front
     local m = perf_macro_find(PMAC.id)
     if not m then
       ig.TextDisabled(ctx, 'That macro is gone.')
@@ -1283,7 +1403,10 @@ function draw_perf_macro()
         draw_tree(PMAC.P, param_pick_data(PMAC.P), PMAC_TREE)
       end
     end
+    draw_confirm('perf_macro')
+    CONFIRM_HOST = nil
     ig.End(ctx)
   end
+  if confirm and confirm.host == 'perf_macro' and not (vis and open) then confirm = nil end   -- closed while asking: Cancel
   if not open then PMAC.win = false end
 end

@@ -19,6 +19,16 @@ CURVE_N     = 256  -- the curve is also kept as CURVE_N + 1 samples, to find a p
 -- the controls a curve is for: encoders (smooth and stepped) and width / Q bands
 function param_curve_ok(kind) return kind == 'knob' or kind == 'steps' or kind == 'band' or kind == 'qband' end
 
+-- a point's two sides: smooth in, smooth out (true / false)
+function curve_pt_sides(cv, p)
+  local m = p.m
+  if m == 'a' then return false, false end
+  if m == 's' then return true, true end
+  if m == 'sa' then return true, false end
+  if m == 'as' then return false, true end
+  return cv.smooth == true, cv.smooth == true
+end
+
 local function curve_y(cv, x)
   if cv.kind == 'in' then return x ^ cv.k end
   if cv.kind == 'out' then return 1 - (1 - x) ^ cv.k end
@@ -28,11 +38,19 @@ local function curve_y(cv, x)
   local a, b = p[i], p[i + 1]
   local t = (b.x > a.x) and (x - a.x) / (b.x - a.x) or 0
   -- (two points only: a straight line, smooth or not; smoothing them would make an S)
-  if not cv.smooth or #p == 2 then return a.y + (b.y - a.y) * t end
-  -- smooth: a Catmull-Rom curve through the points (the ends repeated), kept inside 0..1
+  if #p == 2 then return a.y + (b.y - a.y) * t end
+  -- each point can be smooth or angled on each side (p.m: 'a' angled, 's' smooth, 'sa' smooth in and angled out, 'as' the other
+  -- way; none: as the whole curve says). A segment is a Hermite curve: a smooth end leaves along the Catmull-Rom direction, an
+  -- angled end along the straight line to the other point. Smooth ends everywhere = the Catmull-Rom curve through the points.
+  local _, outs = curve_pt_sides(cv, a)
+  local ins = curve_pt_sides(cv, b)
+  if not outs and not ins then return a.y + (b.y - a.y) * t end
   local y0, y3 = (p[i - 1] or a).y, (p[i + 2] or b).y
   local y1, y2 = a.y, b.y
-  local y = 0.5 * (2 * y1 + (y2 - y0) * t + (2 * y0 - 5 * y1 + 4 * y2 - y3) * t * t + (3 * y1 - y0 - 3 * y2 + y3) * t * t * t)
+  local m1 = outs and (y2 - y0) / 2 or (y2 - y1)
+  local m2 = ins and (y3 - y1) / 2 or (y2 - y1)
+  local t2, t3 = t * t, t * t * t
+  local y = (2 * t3 - 3 * t2 + 1) * y1 + (t3 - 2 * t2 + t) * m1 + (-2 * t3 + 3 * t2) * y2 + (t3 - t2) * m2
   return math.max(0, math.min(1, y))
 end
 
@@ -45,8 +63,8 @@ function curve_parse(spec)
   elseif kind == 'pts' then
     local sm, list = rest:match('^(%d):(.*)$')
     local pts = {}
-    for x, y in (list or ''):gmatch('([%d%.%-]+),([%d%.%-]+)') do
-      pts[#pts + 1] = { x = math.max(0, math.min(1, tonumber(x))), y = math.max(0, math.min(1, tonumber(y))) }
+    for x, y, m in (list or ''):gmatch('([%d%.%-]+),([%d%.%-]+),?(%a*)') do
+      pts[#pts + 1] = { x = math.max(0, math.min(1, tonumber(x))), y = math.max(0, math.min(1, tonumber(y))), m = (m ~= '') and m or nil }
     end
     table.sort(pts, function(a, b) return a.x < b.x end)
     if #pts < 2 then pts = { { x = 0, y = 0 }, { x = 1, y = 1 } } end
@@ -65,7 +83,7 @@ end
 function curve_spec(cv)
   if cv.kind ~= 'pts' then return ('%s:%.2f'):format(cv.kind, cv.k) end
   local t = {}
-  for i, p in ipairs(cv.pts) do t[i] = ('%.3f,%.3f'):format(p.x, p.y) end
+  for i, p in ipairs(cv.pts) do t[i] = ('%.3f,%.3f'):format(p.x, p.y) .. (p.m and (',' .. p.m) or '') end
   return ('pts:%d:%s'):format(cv.smooth and 1 or 0, table.concat(t, ' '))
 end
 
