@@ -1042,10 +1042,12 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   if tr and fxi then
     local _, fxname = reaper.TrackFX_GetFXName(tr, fxi, '')
     if show_rack then
-      local rl = fit_text(rack_label(tr), nw - 8)             -- the rack's number and name, in a frame
-      local rw = ig.CalcTextSize(ctx, rl)
+      local rn, rname = rack_label(tr):match('^(%d+)%s+(.*)$')   -- the rack's number in a frame, then its name
+      rn = rn or '0'
+      local rw = ig.CalcTextSize(ctx, rn)
       ig.DrawList_AddRect(dl, nx - 3, ty - 1, nx + rw + 3, ty + th + 1, (rc.ink & 0xFFFFFF00) | 0xC0, 3, 0, 1)
-      ig.DrawList_AddText(dl, nx, ty, rc.ink, rl)
+      ig.DrawList_AddText(dl, nx, ty, rc.ink, rn)
+      ig.DrawList_AddText(dl, nx + rw + 9, ty, rc.ink, fit_text(rname or '', nw - rw - 12))
       ty = ty + 3
       ty = ty + th + 1
       ig.DrawList_AddText(dl, nx, ty, (rc.ink & 0xFFFFFF00) | 0xC8, fit_text(clean_fx_name(fxname), nw))
@@ -1333,7 +1335,8 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
       PMAC.sel = { k = 'region', i = hit.i }
       hit = false
     end
-    if hit ~= false and not (hit and hit.k == 'play') then PMAC.msel = nil end
+    local in_group = hit and hit.k == 'region' and PMAC.msel and PMAC.msel[l.regions[hit.i]]
+    if hit ~= false and not (hit and hit.k == 'play') and not in_group then PMAC.msel = nil end
     if hit ~= false and not (hit and hit.k == 'play') then PMAC.range = nil end
     if hit == false then
       -- (done above)
@@ -1347,6 +1350,22 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     if hit and hit.mode then
       local r = hit.k == 'region' and l.regions[hit.i]
       PMAC.drag = { lane = i, k = hit.k, i = hit.i, o = hit.o, orig = r and region_snap(r), orig2 = (hit.o and l.regions[hit.o]) and region_snap(l.regions[hit.o]) or nil, mode = hit.mode, q = hit.q, p0 = pos_at(mx), a0 = r and r.a, b0 = r and r.b }
+      local md = hit.mode
+      if in_group and (md == 'a' or md == 'b' or md == 'both' or md == 'move' or md == 'vs' or md == 've') then
+        -- several regions picked: the same drag goes to all of them (the middle grip: only to regions that share an edge)
+        local grp, prs, dragged = {}, {}, nil
+        for _, x in ipairs(msel_list(m)) do
+          grp[#grp + 1] = { r = x.r, l = x.l, snap = region_snap(x.r) }
+          local o = region_touching(x.l, x.r)
+          if o and PMAC.msel[o] then prs[#prs + 1] = { r = x.r, o = o, s1 = region_snap(x.r), s2 = region_snap(o) } end
+        end
+        if md == 'both' and hit.o and l.regions[hit.o] then
+          local a_, b_ = l.regions[hit.i], l.regions[hit.o]
+          for _, pr in ipairs(prs) do if pr.r == a_ and pr.o == b_ then dragged = true end end
+          if not dragged then prs[#prs + 1] = { r = a_, o = b_, s1 = region_snap(a_), s2 = region_snap(b_) } end
+        end
+        PMAC.drag.group, PMAC.drag.pairs, PMAC.drag.vstart = grp, prs, val_at(my)
+      end
     elseif not hit then                                        -- nothing under the pointer: dragging picks an area
       PMAC.drag = { lane = i, k = 'range', mode = 'range', p0 = pos_at(mx), i0 = i, mx0 = mx }
     else
@@ -1372,6 +1391,49 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     elseif d.k == 'event' then
       local e = l.events[d.i]
       if e then if d.mode == 'x' then e.x = p else e.v = v end end
+    elseif d.group and d.mode ~= 'pt' then
+      local dp, dv = p - d.p0, v - d.vstart
+      local md = d.mode
+      local alt = has_mod('alt')
+      if md == 'move' then                                     -- all together, as far as the first one can go (picked neighbours don't block)
+        local lo_d, hi_d = -1, 1
+        for _, g in ipairs(d.group) do
+          local lo, hi = 0, 1
+          for _, o in ipairs(g.l.regions) do
+            if o ~= g.r and not PMAC.msel[o] then
+              if o.b <= g.snap.a + 1e-9 then lo = math.max(lo, o.b) end
+              if o.a >= g.snap.b - 1e-9 then hi = math.min(hi, o.a) end
+            end
+          end
+          lo_d = math.max(lo_d, lo - g.snap.a); hi_d = math.min(hi_d, hi - g.snap.b)
+        end
+        dp = clamp(dp, math.min(lo_d, 0), math.max(hi_d, 0))
+        for _, g in ipairs(d.group) do g.r.a, g.r.b = g.snap.a + dp, g.snap.b + dp end
+      elseif md == 'a' or md == 'b' then                       -- the same grip on every one (Alt: crop the curves)
+        for _, g in ipairs(d.group) do
+          local lo, hi = region_limits(g.l, g.r)
+          region_set(g.r, g.snap)
+          if md == 'a' then
+            local na = clamp(g.snap.a + dp, lo, g.snap.b - 0.002)
+            if alt then region_set(g.r, region_crop(g.snap, na, g.snap.b)) else g.r.a = na end
+          else
+            local nb = clamp(g.snap.b + dp, g.snap.a + 0.002, hi)
+            if alt then region_set(g.r, region_crop(g.snap, g.snap.a, nb)) else g.r.b = nb end
+          end
+        end
+      elseif md == 'vs' or md == 've' then                     -- the same value handle on every one
+        for _, g in ipairs(d.group) do
+          region_set(g.r, g.snap)
+          set_end_value(g.r, md == 'vs' and 1 or 2, clamp((md == 'vs' and g.snap.v0 or g.snap.v1) + dv, 0, 1))
+        end
+      elseif md == 'both' then                                 -- only where two picked regions share an edge
+        for _, pr in ipairs(d.pairs) do
+          local np = clamp(pr.s1.b + dp, pr.s1.a + 0.002, pr.s2.b - 0.002)
+          region_set(pr.r, pr.s1); region_set(pr.o, pr.s2)
+          if np < pr.s1.b then region_set(pr.r, region_crop(pr.s1, pr.s1.a, np)); pr.o.a = np
+          else pr.r.b = np; region_set(pr.o, region_crop(pr.s2, np, pr.s2.b)) end
+        end
+      end
     else
       local r = l.regions[d.i]
       if r then
