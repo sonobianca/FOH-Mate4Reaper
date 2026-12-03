@@ -173,6 +173,13 @@ end
 
 ---------------------------------------------------------------- making and removing macros
 
+function perf_macro_name_taken(name, except)
+  name = name:match('^%s*(.-)%s*$')
+  if name == '' then return true end
+  for _, x in ipairs(PERF_MACROS) do if x ~= except and x.name == name then return true end end
+  return false
+end
+
 function perf_macro_new(open_editor)
   later[#later + 1] = function()
     local n = 1
@@ -181,6 +188,7 @@ function perf_macro_new(open_editor)
     if not ok then return end
     name = name:match('^%s*(.-)%s*$')
     if name == '' then name = 'Macro ' .. n end
+    while perf_macro_name_taken(name) do name = name .. ' ' .. n end
     local m = { id = 'm' .. n, name = name, pos = 0, lanes = {} }
     PERF_MACROS[#PERF_MACROS + 1] = m
     perf_save('New macro')
@@ -374,13 +382,7 @@ local function draw_trash_metal(dl, x, y, s, a)
 end
 
 -- a square toolbar button in the look of the XY pad's (perf_xy_icon_button): shape 'event', 'region' or 'trash'. Returns true when clicked.
-local function macro_icon_button(id, shape, enabled, tip)
-  local sz = math.floor(ig.GetFrameHeight(ctx))
-  local x, y = ig.GetCursorScreenPos(ctx)
-  ig.InvisibleButton(ctx, '##' .. id, sz, sz)
-  local hov = ig.IsItemHovered(ctx, ig.HoveredFlags_AllowWhenDisabled())
-  local clicked = ig.IsItemClicked(ctx, 0) and enabled
-  local dl = ig.GetWindowDrawList(ctx)
+local function macro_icon_paint(dl, x, y, sz, shape, enabled, hov)
   local ink = ig.GetStyleColor(ctx, ig.Col_Text())
   local a = enabled and 0xFF or 0x50
   local col = (ink & 0xFFFFFF00) | a
@@ -414,6 +416,15 @@ local function macro_icon_button(id, shape, enabled, tip)
     for i = 1, #pts - 1 do ig.DrawList_AddLine(dl, pts[i][1], pts[i][2], pts[i + 1][1], pts[i + 1][2], col, 1.5) end
     plus()
   end
+end
+
+local function macro_icon_button(id, shape, enabled, tip)
+  local sz = math.floor(ig.GetFrameHeight(ctx))
+  local x, y = ig.GetCursorScreenPos(ctx)
+  ig.InvisibleButton(ctx, '##' .. id, sz, sz)
+  local hov = ig.IsItemHovered(ctx, ig.HoveredFlags_AllowWhenDisabled())
+  local clicked = ig.IsItemClicked(ctx, 0) and enabled
+  macro_icon_paint(ig.GetWindowDrawList(ctx), x, y, sz, shape, enabled, hov)
   if hov and tip then ig.SetTooltip(ctx, tip) end
   return clicked
 end
@@ -841,17 +852,17 @@ local function selected_lane(m) return m.lanes[PMAC.lane] end
 -- the toolbar under the lanes: events, regions, delete, reverse (left); the two zooms (right)
 -- the floating toolbar of the selected region (trash, reverse) or event (trash): right above it, or below it near the top of the view
 -- (never over the ruler). Submitted BEFORE the lanes (the first item under the pointer wins the click) and drawn on top of them
--- (the draw list's second channel). Returns the splitter to merge after the lanes, or nil.
+-- (float_paint, after the lanes).
 local function float_begin(m, i, l, lane_top, lh, gx, gw)
   local sel = PMAC.sel
-  if not (l and sel and PMAC.lane == i) then return nil end
+  if not (l and sel and PMAC.lane == i) then return end
   local item = (sel.k == 'region' and l.regions[sel.i]) or (sel.k == 'event' and l.events and l.events[sel.i])
-  if not item then return nil end
+  if not item then return end
   local a, b
   if sel.k == 'region' then a, b = item.a, item.b else a, b = item.x, item.x end
   local function px(p) return gx + (p - PMAC.off) * PMAC.zx * gw end
   local x1, x2 = px(a), px(b)
-  if x2 < gx or x1 > gx + gw then return nil end
+  if x2 < gx or x1 > gx + gw then return end
   local fh = math.floor(ig.GetFrameHeight(ctx))
   local n = sel.k == 'region' and 2 or 1
   local pad, gap = 4, 3
@@ -866,24 +877,20 @@ local function float_begin(m, i, l, lane_top, lh, gx, gw)
     if y + h > wy + wh then y = lane_top + 4 end
   end
   y = math.floor(y)
-  local dl = ig.GetWindowDrawList(ctx)
-  local sp = ig.CreateDrawListSplitter(dl)
-  ig.DrawListSplitter_Split(sp, 2)
-  ig.DrawListSplitter_SetCurrentChannel(sp, 1)
-  local ink = ig.GetStyleColor(ctx, ig.Col_Text())
-  ig.DrawList_AddRectFilled(dl, x, y, x + w, y + h, (ig.GetStyleColor(ctx, ig.Col_WindowBg()) & 0xFFFFFF00) | 0xF0, 6)
-  ig.DrawList_AddRect(dl, x, y, x + w, y + h, (ink & 0xFFFFFF00) | 0x70, 6, 0, 1)
+  PMAC.fl = nil
   ig.SetCursorScreenPos(ctx, x + pad, y + pad)
-  local del = macro_icon_button('mdel', 'trash', true, 'Delete the selected ' .. (sel.k == 'region' and 'region' or 'event'))
-  local rev = false
+  ig.InvisibleButton(ctx, '##fdel', fh, fh)
+  local hd, del = ig.IsItemHovered(ctx), ig.IsItemClicked(ctx, 0)
+  local hr, rev = false, false
   if sel.k == 'region' then
     ig.SetCursorScreenPos(ctx, x + pad + fh + gap, y + pad)
-    rev = return_button('##mrev', false, fh, 'Reverse the selected region: its curve goes the other way along the travel.')
+    ig.InvisibleButton(ctx, '##frev', fh, fh)
+    hr, rev = ig.IsItemHovered(ctx), ig.IsItemClicked(ctx, 0)
   end
-  ig.DrawListSplitter_SetCurrentChannel(sp, 0)
+  PMAC.fl = { x = x, y = y, w = w, h = h, pad = pad, gap = gap, fh = fh, region = sel.k == 'region', hd = hd, hr = hr }
   if del then
     table.remove(sel.k == 'event' and l.events or l.regions, sel.i)
-    PMAC.sel, PMAC.edit = nil, nil
+    PMAC.sel, PMAC.edit, PMAC.fl = nil, nil, nil
     perf_macro_apply(m, true)
     perf_save('Change a macro')
   elseif rev then
@@ -891,7 +898,22 @@ local function float_begin(m, i, l, lane_top, lh, gx, gw)
     perf_macro_apply(m, true)
     perf_save('Change a macro')
   end
-  return sp
+end
+
+-- ... and painted after the lanes, on top of them
+local function float_paint()
+  local f = PMAC.fl
+  if not f then return end
+  local dl = ig.GetWindowDrawList(ctx)
+  local ink = ig.GetStyleColor(ctx, ig.Col_Text())
+  ig.DrawList_AddRectFilled(dl, f.x, f.y, f.x + f.w, f.y + f.h, (ig.GetStyleColor(ctx, ig.Col_WindowBg()) & 0xFFFFFF00) | 0xF0, 6)
+  ig.DrawList_AddRect(dl, f.x, f.y, f.x + f.w, f.y + f.h, (ink & 0xFFFFFF00) | 0x70, 6, 0, 1)
+  macro_icon_paint(dl, f.x + f.pad, f.y + f.pad, f.fh, 'trash', true, f.hd)
+  if f.hd then ig.SetTooltip(ctx, 'Delete the selected ' .. (f.region and 'region' or 'event')) end
+  if f.region then
+    paint_return_arrow(dl, f.x + f.pad + f.fh + f.gap, f.y + f.pad, f.fh, false, f.hr, false)
+    if f.hr then ig.SetTooltip(ctx, 'Reverse the selected region: its curve goes the other way along the travel.') end
+  end
 end
 
 local function draw_toolbar(m, aw)
@@ -973,19 +995,37 @@ function draw_perf_macro()
     if not m then
       ig.TextDisabled(ctx, 'That macro is gone.')
     else
+      -- the macro's name: a box you can type in (saved at once, unless another macro has that name: then it is red and the last
+      -- good name stays), and a list to pick the macro to edit, with "New macro..." on top
+      if PMAC.nm_id ~= m.id then PMAC.nm_id, PMAC.nm, PMAC.nm_bad = m.id, m.name, false end
       ig.AlignTextToFramePadding(ctx)
-      ig.Text(ctx, 'Name')
+      ig.Text(ctx, 'Macro')
       ig.SameLine(ctx)
-      ig.SetNextItemWidth(ctx, 200)
-      local rv, nm = ig.InputText(ctx, '##mname', m.name)
-      if rv then m.name = nm end
-      if ig.IsItemDeactivatedAfterEdit(ctx) then perf_save('Change a macro') end
-      ig.SameLine(ctx)
-      ig.Text(ctx, 'Position')
-      ig.SameLine(ctx)
-      ig.SetNextItemWidth(ctx, 200)
-      local rp, pv = ig.SliderDouble(ctx, '##mpos', (m.pos or 0) * 100, 0, 100, '%.1f %%')
-      if rp then m.pos = clamp(pv / 100, 0, 1); perf_macro_apply(m); PERF_MACRO_DIRTY = reaper.time_precise() end
+      ig.SetNextItemWidth(ctx, 220)
+      if PMAC.nm_bad then ig.PushStyleColor(ctx, ig.Col_FrameBg(), 0xA02020FF) end
+      local rv, nm = ig.InputText(ctx, '##mname', PMAC.nm)
+      if PMAC.nm_bad then ig.PopStyleColor(ctx) end
+      if rv then
+        PMAC.nm = nm
+        PMAC.nm_bad = perf_macro_name_taken(nm, m)
+        if not PMAC.nm_bad then m.name = nm end
+      end
+      if PMAC.nm_bad and ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Another macro already has this name (or it is empty): the last good name is kept.') end
+      if ig.IsItemDeactivated(ctx) then
+        if PMAC.nm_bad then PMAC.nm, PMAC.nm_bad = m.name, false end
+        perf_save('Change a macro')
+      end
+      ig.SameLine(ctx, 0, 2)
+      if ig.ArrowButton(ctx, '##mlist', ig.Dir_Down()) then ig.OpenPopup(ctx, 'perf_macro_list') end
+      if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'The macros: pick the one to edit') end
+      if ig.BeginPopup(ctx, 'perf_macro_list') then
+        if ig.Selectable(ctx, 'New macro...') then perf_macro_new(true) end
+        ig.Separator(ctx)
+        for _, x in ipairs(PERF_MACROS) do
+          if ig.Selectable(ctx, x.name .. '##ml' .. x.id, x.id == m.id) and x.id ~= m.id then perf_macro_open(x); PMAC.lane, PMAC.sel, PMAC.edit = 1, nil, nil end
+        end
+        ig.EndPopup(ctx)
+      end
       ig.SameLine(ctx)
       if ig.Button(ctx, PMAC.tree and 'Hide the parameters' or 'Add parameters...') then PMAC.tree = not PMAC.tree end
       if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Show the racks: tick parameters to give the macro a lane each.') end
@@ -1005,6 +1045,15 @@ function draw_perf_macro()
       local avail = ah - RULER_H - 4 - below
       local lanes_h = PMAC.tree and math.max(120, avail * 0.5) or math.max(120, avail)
 
+      do                                                         -- the position, above the lanes' info boxes
+        ig.SetCursorScreenPos(ctx, lx, y0)
+        ig.PushStyleVar(ctx, ig.StyleVar_FramePadding(), 4, math.max(0, math.floor((RULER_H - ig.GetTextLineHeight(ctx)) / 2)))
+        ig.SetNextItemWidth(ctx, INFO_W)
+        local rp, pv = ig.SliderDouble(ctx, '##mpos', (m.pos or 0) * 100, 0, 100, 'Position  %.1f %%')
+        ig.PopStyleVar(ctx)
+        if rp then m.pos = clamp(pv / 100, 0, 1); perf_macro_apply(m); PERF_MACRO_DIRTY = reaper.time_precise() end
+        if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'The macro\'s position: what its controls show. The red line in the lanes.') end
+      end
       draw_ruler(dl, gx, y0, gw, ink, true)                      -- the top ruler: click or drag to put the macro's position
       ig.SetCursorScreenPos(ctx, gx, y0)
       ig.InvisibleButton(ctx, '##mrt', gw, RULER_H)
@@ -1023,14 +1072,14 @@ function draw_perf_macro()
         if #m.lanes == 0 then ig.TextDisabled(ctx, 'No parameter yet: "Add parameters..." shows the racks, tick some there.') end
         local cx, cy = ig.GetCursorScreenPos(ctx)
         local lh = math.floor(LANE_H * PMAC.zy)
-        local sp
+        PMAC.fl = nil
         for i, l in ipairs(m.lanes) do
-          if PMAC.lane == i then sp = float_begin(m, i, l, cy + (i - 1) * (lh + 4), lh, gx, gw) end
+          if PMAC.lane == i then float_begin(m, i, l, cy + (i - 1) * (lh + 4), lh, gx, gw) end
         end
         for i, l in ipairs(m.lanes) do
           draw_lane(m, i, l, cx, cy + (i - 1) * (lh + 4), lh, gx, gw, ink)
         end
-        if sp then ig.DrawListSplitter_Merge(sp) end
+        float_paint()
         ig.SetCursorScreenPos(ctx, cx, cy + #m.lanes * (lh + 4))
         ig.Dummy(ctx, 1, 1)
         ig.EndChild(ctx)

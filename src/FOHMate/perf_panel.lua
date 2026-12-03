@@ -1762,7 +1762,12 @@ function draw_perf_panel(w, h, M)
       if ig.IsItemClicked(ctx, 0) then ig.OpenPopup(ctx, 'perf_opts_menu') end
       if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Options') end
       if ig.BeginPopup(ctx, 'perf_opts_menu') then
-        ig.TextDisabled(ctx, 'No options here yet.')
+        local m1 = perf_macro_find(PMAC.id) or PERF_MACROS[1]
+        if ig.MenuItem(ctx, 'Show the macro editor, the toolbox and the inspector', nil, false, true) then
+          S.lib_open, S.cinsp_open = true, true
+          raise_window('perf_lib'); raise_window('perf_cinsp')
+          if m1 then perf_macro_open(m1) end
+        end
         ig.EndPopup(ctx)
       end
       local mx0 = bx0 + ps + bgap

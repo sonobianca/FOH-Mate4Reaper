@@ -757,11 +757,8 @@ end
 
 -- A small toggle drawn as a return arrow (a U-turn): on, it is lit and framed. For "go back to the default when released".
 -- Placed at the cursor, sz pixels square. Returns true when clicked.
-function return_button(id, on, sz, tip, disabled)
-  local x, y = ig.GetCursorScreenPos(ctx)
-  ig.InvisibleButton(ctx, id, sz, sz)
-  local hov = ig.IsItemHovered(ctx)
-  local dl = ig.GetWindowDrawList(ctx)
+-- the return arrow itself (return_button, and buttons that are painted apart from where they are clicked)
+function paint_return_arrow(dl, x, y, sz, on, hov, disabled)
   local ink = ig.GetStyleColor(ctx, ig.Col_Text())
   local col = (ink & 0xFFFFFF00) | (disabled and 0x35 or (on and 0xFF or (hov and 0xC0 or 0x70)))
   local cx, cy = x + sz / 2, y + sz / 2
@@ -780,6 +777,13 @@ function return_button(id, on, sz, tip, disabled)
   local h = sz * 0.17
   ig.DrawList_AddTriangleFilled(dl, ex + tx * h, ey + ty * h, ex - tx * h * 0.2 + nx * h * 0.8, ey - ty * h * 0.2 + ny * h * 0.8,
                                 ex - tx * h * 0.2 - nx * h * 0.8, ey - ty * h * 0.2 - ny * h * 0.8, col)
+end
+
+function return_button(id, on, sz, tip, disabled)
+  local x, y = ig.GetCursorScreenPos(ctx)
+  ig.InvisibleButton(ctx, id, sz, sz)
+  local hov = ig.IsItemHovered(ctx)
+  paint_return_arrow(ig.GetWindowDrawList(ctx), x, y, sz, on, hov, disabled)
   if tip and hov then ig.SetTooltip(ctx, tip) end
   return (not disabled) and ig.IsItemClicked(ctx, 0)
 end
