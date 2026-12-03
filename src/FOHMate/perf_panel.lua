@@ -536,14 +536,16 @@ end
 
 -- the pencil button, next to the title box and as tall as it: a frame, and a pencil drawn from corner to corner
 -- (tip at the lower left, eraser at the upper right); lit while design mode is on, brighter when pointed at
-function draw_pencil(dl, x, y, s, on, enabled, hov, ink_in)
+function draw_pencil(dl, x, y, s, on, enabled, hov, ink_in, noborder)
   local ink = ink_in or perf_ink()           -- (ink_in: another window than the panel, its own text color)
   local a = enabled and 0xFF or 0x50
   local col = (ink & 0xFFFFFF00) | a
   if on or (hov and enabled) then
     ig.DrawList_AddRectFilled(dl, x, y, x + s, y + s, (ink & 0xFFFFFF00) | (on and 0x40 or 0x28), ROUNDING)
   end
-  ig.DrawList_AddRect(dl, x, y, x + s, y + s, (hov and enabled) and col or ((ink & 0xFFFFFF00) | math.floor(a * 0.7)), ROUNDING, 0, hov and 2 or 1)
+  if not noborder then
+    ig.DrawList_AddRect(dl, x, y, x + s, y + s, (hov and enabled) and col or ((ink & 0xFFFFFF00) | math.floor(a * 0.7)), ROUNDING, 0, hov and 2 or 1)
+  end
 
   -- the pencil is a rod along (ux, uy), from the tip to the eraser; nx, ny is across it
   -- (the eraser end is the heavier one: the rod sits a little toward the tip, so the drawing looks centered in its frame)
@@ -654,24 +656,6 @@ function draw_grid_icon(dl, x, y, s, hov)
     ig.DrawList_AddRectFilled(dl, x1 + i * cell, y1, x1 + i * cell + 1, y1 + tot + 1, ink)
     ig.DrawList_AddRectFilled(dl, x1, y1 + i * cell, x1 + tot + 1, y1 + i * cell + 1, ink)
   end
-end
-
--- a trash can, on whole pixels: a lid with its handle, and the can with two grooves
-function draw_trash_icon(dl, x, y, s, col)
-  local X0, Y0, S = math.floor(x + 0.5), math.floor(y + 0.5), math.floor(s + 0.5)
-  local w = math.max(6, math.floor(S * 0.4) // 2 * 2)        -- the can's width (even, so it centres)
-  local cx = X0 + S // 2
-  local top = Y0 + math.floor(S * 0.24)
-  local bot = Y0 + S - math.floor(S * 0.22)
-  local hw = w // 2
-  ig.DrawList_AddRectFilled(dl, cx - 2, top, cx + 2, top + 2, col)                       -- the handle
-  ig.DrawList_AddRectFilled(dl, cx - hw - 2, top + 2, cx + hw + 2, top + 4, col)         -- the lid
-  local c0 = top + 5
-  ig.DrawList_AddRectFilled(dl, cx - hw, c0, cx + hw, c0 + 2, col)                      -- the can: top edge
-  ig.DrawList_AddRectFilled(dl, cx - hw, bot - 2, cx + hw, bot, col)                    -- bottom
-  ig.DrawList_AddRectFilled(dl, cx - hw, c0, cx - hw + 2, bot, col)                     -- sides
-  ig.DrawList_AddRectFilled(dl, cx + hw - 2, c0, cx + hw, bot, col)
-  ig.DrawList_AddRectFilled(dl, cx - 1, c0 + 3, cx + 1, bot - 3, col)                   -- a groove in the middle
 end
 
 -- deletes a page and the controls on it; the page next to it is shown
@@ -2301,9 +2285,7 @@ function draw_perf_panel(w, h, M)
                             function() perf_delete_page(pid) end, 'Delete')
           end
         end
-        local dcol = (ink & 0xFFFFFF00) | (not can_del and 0x30 or (dhov and 0xD0 or 0x80))
-        ig.DrawList_AddRect(pdl, dx0, ty, dx0 + tab_h, ty + tab_h, (ink & 0xFFFFFF00) | ((dhov and can_del) and 0xA0 or 0x50), ROUNDING, 0, (dhov and can_del) and 1.5 or 1)
-        draw_trash_icon(pdl, dx0, ty, tab_h, dcol)
+        draw_icon(pdl, dx0, ty, tab_h, 'trash', can_del, dhov, true)
         if dhov then ig.SetTooltip(ctx, can_del and 'Delete this page' or 'The last page can not be deleted') end
         hint_hovered(can_del and 'Delete the page shown, and the controls on it (asks first)' or 'The last page can not be deleted')
       end
