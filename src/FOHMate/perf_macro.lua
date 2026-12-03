@@ -32,7 +32,7 @@ local function macros_encode()
       local evs = {}
       for _, e in ipairs(l.events or {}) do evs[#evs + 1] = ('%.6f:%.6f:%s'):format(e.x, e.v, mesc(e.name)) end
       lanes[#lanes + 1] = table.concat({ l.tr, l.fx, tostring(l.idx), mesc(l.pname), l.on and '1' or '0', '0',
-                                         l.hold == 'none' and 'n' or 'e', table.concat(regs, '/'), table.concat(evs, '/'), l.def and ('%.6f'):format(l.def) or '' }, ';')
+                                         (l.hold == 'none' and 'n') or (l.hold == 'default' and 'd') or 'e', table.concat(regs, '/'), table.concat(evs, '/'), l.def and ('%.6f'):format(l.def) or '' }, ';')
     end
     lines[#lines + 1] = ('%s,%s,%.6f,%s'):format(m.id, mesc(m.name), m.pos or 0, table.concat(lanes, '|'))
   end
@@ -50,7 +50,7 @@ local function macros_decode(str)
         for part in (ls .. ';'):gmatch('([^;]*);') do f[#f + 1] = part end
         if f[1] and f[1] ~= '' and tonumber(f[3]) then
           local l = { tr = f[1], fx = f[2], idx = tonumber(f[3]), pname = perf_unesc(f[4]), on = f[5] ~= '0',
-                      hold = f[7] == 'n' and 'none' or 'edge', regions = {}, events = {}, def = tonumber(f[10]) }
+                      hold = (f[7] == 'n' and 'none') or (f[7] == 'd' and 'default') or 'edge', regions = {}, events = {}, def = tonumber(f[10]) }
           for tok in (f[8] or ''):gmatch('[^/]+') do
             local a, b, v0, v1, rev, cv = tok:match('^([%d%.%-]+):([%d%.%-]+):([%d%.%-]+):([%d%.%-]+):?(%d?):?(.*)$')
             if a then
@@ -153,9 +153,12 @@ function perf_macro_lane_value(l, pos)
   for _, r in ipairs(l.regions) do if r.b <= pos and r.b > bx then bx, bv, bev = r.b, perf_macro_region_value(r, 1), false end end
   for _, e in ipairs(l.events or {}) do if e.x <= pos and e.x >= bx then bx, bv, bev = e.x, e.v, true end end
   if bv then
-    if bev or l.hold ~= 'none' then return bv end
+    if bev then return bv end
+    if l.hold == 'default' and l.def then return l.def end
+    if l.hold ~= 'none' then return bv end
     return nil
   end
+  if l.hold == 'default' and l.def then return l.def end
   if l.hold == 'none' then return nil end
   local fx, fv = 2, nil                                      -- before everything: the first thing's value
   for _, r in ipairs(l.regions) do if r.a < fx then fx, fv = r.a, perf_macro_region_value(r, 0) end end
@@ -303,7 +306,7 @@ PMAC_TREE = {
       if adding and not at then
         local fxi = fx_guid_map(tr)[t.guid]
         local now = fxi and reaper.TrackFX_GetParamNormalized(tr, fxi, t.idx) or 0
-        m.lanes[#m.lanes + 1] = { tr = guid, fx = t.guid, idx = t.idx, pname = t.name, on = true, hold = 'edge',
+        m.lanes[#m.lanes + 1] = { tr = guid, fx = t.guid, idx = t.idx, pname = t.name, on = true, hold = 'default',
                                   regions = {}, events = {}, def = now }
       elseif not adding and at then
         table.remove(m.lanes, at)
@@ -997,12 +1000,14 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   if show_hold then
     ig.SetCursorScreenPos(ctx, nx, show_val and (ly + hh + 4 - bh - 8 - fh) or (ly + lh - fh - 3))
     ig.SetNextItemWidth(ctx, nw)
-    if ig.BeginCombo(ctx, '##mhold' .. i, l.hold == 'none' and 'Outside: leave alone' or 'Outside: hold the edge') then
-      if ig.Selectable(ctx, 'Hold the nearest edge', l.hold ~= 'none') then l.hold = 'edge'; l.last = nil; perf_save('Change a macro') end
+    local now = (l.hold == 'none' and 'Outside: leave alone') or (l.hold == 'default' and 'Outside: default value') or 'Outside: hold the edge'
+    if ig.BeginCombo(ctx, '##mhold' .. i, now) then
+      if ig.Selectable(ctx, 'Go to the default value', l.hold == 'default') then l.hold = 'default'; l.last = nil; perf_macro_apply(m, true); perf_save('Change a macro') end
+      if ig.Selectable(ctx, 'Hold the nearest edge', l.hold ~= 'none' and l.hold ~= 'default') then l.hold = 'edge'; l.last = nil; perf_macro_apply(m, true); perf_save('Change a macro') end
       if ig.Selectable(ctx, 'Leave the parameter alone', l.hold == 'none') then l.hold = 'none'; l.last = nil; perf_save('Change a macro') end
       ig.EndCombo(ctx)
     end
-    if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Where no region covers the control\'s position: the parameter holds the value of the nearest edge, or is left alone.') end
+    if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Where no region covers the control\'s position: the parameter goes to the lane\'s default value, holds the value of the nearest edge, or is left alone. (After an event, the event\'s value holds.)') end
   end
   -- (submitted after the check box, the trash and the combo: they keep their clicks)
   ig.SetCursorScreenPos(ctx, lx, ly)
