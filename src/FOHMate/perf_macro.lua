@@ -288,6 +288,7 @@ PMAC.zx, PMAC.zy, PMAC.off, PMAC.lane = 1, 1, 0, 1      -- zoom across and up, w
 PMAC.sel = nil                                           -- { k = 'region' | 'event', i = index } in the lane selected
 PMAC.tree = false                                        -- the tree that adds parameters is shown
 local INFO_W, LANE_H, RULER_H, SB_H, FLAG_H = 210, 100, 18, 12, 15
+local PADX, PADY = 9, 9                                  -- room around the graph inside the lane's frame, so handles at 0 and 100 % are never cropped
 
 -- the lane's parameter's number in the racks, as "3  Rack name"
 local function rack_label(tr)
@@ -512,7 +513,8 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   local hh = lh - 4
   local zx, off = PMAC.zx, PMAC.off
   local function px(p) return gx + (p - off) * zx * gw end
-  local function vy(v) return ly + 2 + (1 - v) * hh end
+  local gv = lh - 2 * PADY                                   -- the graph's height (0..1 of the value)
+  local function vy(v) return ly + PADY + (1 - v) * gv end
   local selected = PMAC.lane == i
 
   ---- the info box
@@ -586,10 +588,11 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
 
   ---- the graph
   local bg = rc.sec_bg
-  ig.DrawList_AddRectFilled(dl, gx, ly, gx + gw, ly + hh + 4, bg, 4)
-  ig.DrawList_PushClipRect(dl, gx, ly, gx + gw, ly + hh + 4, true)
+  local fx1, fx2 = gx - PADX, gx + gw + PADX                   -- the lane's frame
+  ig.DrawList_AddRectFilled(dl, fx1, ly, fx2, ly + hh + 4, bg, 4)
+  ig.DrawList_PushClipRect(dl, fx1, ly, fx2, ly + hh + 4, true)
   local gridc = (ink & 0xFFFFFF00) | 0x1C
-  for q = 0, 4 do local y = math.floor(ly + 2 + q * 0.25 * hh) + 0.5; ig.DrawList_AddLine(dl, gx, y, gx + gw, y, gridc, 1) end
+  for q = 0, 4 do local y = math.floor(ly + PADY + q * 0.25 * gv) + 0.5; ig.DrawList_AddLine(dl, fx1, y, fx2, y, gridc, 1) end
   do                                                        -- the vertical grid: the ruler's steps
     local span = 1 / zx
     local step = 0.01
@@ -604,7 +607,7 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   local lc = param_name_color(base, dark)
   local editing = PMAC.edit and PMAC.edit.lane == i and PMAC.edit.i
   -- the regions: a box as high as the lane, its curve inside, a grip in the middle of each side, a handle at the start value and the end value
-  local top, bot = ly + 2, ly + 2 + hh
+  local top, bot = ly + PADY, ly + PADY + gv
   for ri, r in ipairs(l.regions) do
     local sel = selected and PMAC.sel and PMAC.sel.k == 'region' and PMAC.sel.i == ri
     local bx1, bx2 = px(r.a), px(r.b)
@@ -620,7 +623,7 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     end
     local gcol = (lc & 0xFFFFFF00) | (sel and 0xFF or 0xC0)
     local mym = (top + bot) / 2
-    local gh = math.min(18, hh * 0.3)
+    local gh = math.min(18, gv * 0.3)
     ig.DrawList_AddRectFilled(dl, bx1 - 2, mym - gh / 2, bx1 + 2, mym + gh / 2, gcol, 2)
     ig.DrawList_AddRectFilled(dl, bx2 - 2, mym - gh / 2, bx2 + 2, mym + gh / 2, gcol, 2)
     for _, h in ipairs({ { bx1, perf_macro_region_value(r, 0) }, { bx2, perf_macro_region_value(r, 1) } }) do
@@ -668,20 +671,20 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   end
   -- where the macro is now
   local ppx = px(m.pos or 0)
-  if ppx >= gx and ppx <= gx + gw then ig.DrawList_AddLine(dl, ppx, ly, ppx, ly + hh + 4, 0xFF5050FF, 1.5) end
+  if ppx >= gx - 0.5 and ppx <= gx + gw + 0.5 then ig.DrawList_AddLine(dl, ppx, ly, ppx, ly + hh + 4, 0xFF5050FF, 1.5) end
   ig.DrawList_PopClipRect(dl)
-  ig.DrawList_AddRect(dl, gx, ly, gx + gw, ly + hh + 4, selected and rc.ink or rc.border, 4, 0, selected and 2 or 1)
+  ig.DrawList_AddRect(dl, fx1, ly, fx2, ly + hh + 4, selected and rc.ink or rc.border, 4, 0, selected and 2 or 1)
   if not l.on then                                           -- inactive: greyed out, the info box as well
     local wb = (ig.GetStyleColor(ctx, ig.Col_WindowBg()) & 0xFFFFFF00) | 0xB4
-    ig.DrawList_AddRectFilled(dl, lx, ly, gx + gw, ly + hh + 4, wb, 4)
+    ig.DrawList_AddRectFilled(dl, lx, ly, fx2, ly + hh + 4, wb, 4)
   end
 
   ---- the mouse on the graph: events (flag, dot), then a region's start and end values, its sides, its curve's points, its box, the lane
-  ig.SetCursorScreenPos(ctx, gx, ly)
-  ig.InvisibleButton(ctx, '##mg' .. i, gw, hh + 4)
+  ig.SetCursorScreenPos(ctx, fx1, ly)
+  ig.InvisibleButton(ctx, '##mg' .. i, fx2 - fx1, hh + 4)
   local mx, my = ig.GetMousePos(ctx)
   local function pos_at(xx) return clamp(off + (xx - gx) / (zx * gw), 0, 1) end
-  local function val_at(yy) return clamp(1 - (yy - top) / hh, 0, 1) end
+  local function val_at(yy) return clamp(1 - (yy - top) / gv, 0, 1) end
   local function point_at(r)                                  -- a point of the curve being edited, between its ends, under the pointer
     local cv = r.cv and curve_parse(r.cv)
     if not (cv and cv.kind == 'pts') then return nil end
@@ -952,7 +955,7 @@ function draw_perf_macro()
       local fh = ig.GetFrameHeightWithSpacing(ctx)
       local lx, y0 = ig.GetCursorScreenPos(ctx)
       local sbw = 16                                             -- (the lanes' own scroll bar)
-      local gx, gw = lx + INFO_W + 8, aw - INFO_W - 8 - sbw
+      local gx, gw = lx + INFO_W + 8 + PADX, aw - INFO_W - 8 - sbw - 2 * PADX
       local dl = ig.GetWindowDrawList(ctx)
       local below = fh + SB_H + RULER_H + 16                      -- the bottom ruler, the scroll bar, the toolbar
       local avail = ah - RULER_H - 4 - below
