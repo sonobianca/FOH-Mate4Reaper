@@ -3,7 +3,7 @@
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are not kept here: they go to `docs/archive/TESTING-done-YYYY-MM-DD.md` at the end of each day
 (one file per day, never read at the start of a session).
-New items get the next free number (next: 374).
+New items get the next free number (next: 375).
 
 ## Open
 
@@ -12,6 +12,8 @@ New items get the next free number (next: 374).
 - [ ] 370. (0.15.189) The + in the Macros row of the parameter window is centered in its square box, and a little in from the right edge.
 
 - [ ] 373. (0.15.192) The pencil on a macro row sits 2 px lower: equal gap above and below it in the row's highlight (before: no gap at the top, a gap at the bottom). Check with the row selected and not selected. If it is still off, say which way and I will move it by the pixel.
+
+- [ ] 374. (0.15.193) The Macro window is a timeline (Macros, step 2). Open a macro that has a few lanes ('Add parameters...' shows the tree). C1: each lane has an info box at the left (fixed) in the parameter's colour: the check box top left (grey out = inactive, the whole lane greys), the trash right below it (asks first), then to the right the rack's number and name, the FX name, the parameter's name bigger, and at the bottom the parameter's value at the macro's position. Clicking the box selects the lane (bright outline). C2: the graph shows the control's course 0 to 100 %: a grid, a ruler on top and one at the bottom, the macro's position as a red line (a red arrow on the top ruler; click or drag on the top ruler moves it), the lane's curve, and a new lane is one region (a handle at each end). C3: drag a region's handle: it moves the start or the end along the travel and sets the value there at the same time; two regions of one lane never overlap. C4: toolbar 'Add event': an event with a flag (E1...) at the macro's position, with the value the lane has there; drag the flag = along the timeline, drag the dot = its value; right-click the flag renames it. After an event the value holds. C5: 'Add region': starts at the macro's position and ends at the end of the travel or at the next region or event; disabled (tooltip says why) inside another region. C6: the trash (enabled when an event or a region is selected) deletes it; 'Reverse' swaps the start and end values of the selected region. C7: right of the toolbar, two zoom sliders: Horizontal (zooms around the middle) and Vertical (taller lanes, the window then scrolls up and down); the scroll bar above the toolbar scrolls the lanes left and right, the info boxes stay, the events scroll under. C8: the parameters follow while dragging; save, reopen: events and regions are kept. Not yet: the curve of a region (a straight line for now).
 
 ## Delayed (back to it later)
 

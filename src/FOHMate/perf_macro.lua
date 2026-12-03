@@ -7,7 +7,7 @@
 -- Copyright (C) 2026 Bianca and the FOH-Mate contributors
 -- SPDX-License-Identifier: MIT
 
-PERF_MACROS = {}         -- { id, name, pos, lanes = { { tr, fx, idx, pname, on, inv, hold, regions = { { a, b, v0, v1 } } } } }
+PERF_MACROS = {}         -- { id, name, pos, lanes = { { tr, fx, idx, pname, on, hold, regions = { { a, b, v0, v1 } }, events = { { x, v, name } } } } }
 PMAC = { id = nil, win = false, P = { filter = '', sel = {}, order = {}, open = {}, win = false } }
 
 function perf_macro_find(id)
@@ -17,7 +17,7 @@ end
 
 ---------------------------------------------------------------- saving and loading (the master track's data, like the panel)
 
-local function mesc(t) return ((t or ''):gsub('[%%,;|:\n\r]', function(ch) return ('%%%02X'):format(ch:byte()) end)) end
+local function mesc(t) return ((t or ''):gsub('[%%,;|:/\n\r]', function(ch) return ('%%%02X'):format(ch:byte()) end)) end
 
 local function macros_encode()
   local lines = {}
@@ -26,8 +26,10 @@ local function macros_encode()
     for _, l in ipairs(m.lanes) do
       local regs = {}
       for _, r in ipairs(l.regions) do regs[#regs + 1] = ('%.6f:%.6f:%.6f:%.6f'):format(r.a, r.b, r.v0, r.v1) end
-      lanes[#lanes + 1] = table.concat({ l.tr, l.fx, tostring(l.idx), mesc(l.pname), l.on and '1' or '0', l.inv and '1' or '0',
-                                         l.hold == 'none' and 'n' or 'e', table.concat(regs, '/') }, ';')
+      local evs = {}
+      for _, e in ipairs(l.events or {}) do evs[#evs + 1] = ('%.6f:%.6f:%s'):format(e.x, e.v, mesc(e.name)) end
+      lanes[#lanes + 1] = table.concat({ l.tr, l.fx, tostring(l.idx), mesc(l.pname), l.on and '1' or '0', '0',
+                                         l.hold == 'none' and 'n' or 'e', table.concat(regs, '/'), table.concat(evs, '/') }, ';')
     end
     lines[#lines + 1] = ('%s,%s,%.6f,%s'):format(m.id, mesc(m.name), m.pos or 0, table.concat(lanes, '|'))
   end
@@ -44,12 +46,15 @@ local function macros_decode(str)
         local f = {}
         for part in (ls .. ';'):gmatch('([^;]*);') do f[#f + 1] = part end
         if f[1] and f[1] ~= '' and tonumber(f[3]) then
-          local l = { tr = f[1], fx = f[2], idx = tonumber(f[3]), pname = perf_unesc(f[4]), on = f[5] ~= '0', inv = f[6] == '1',
-                      hold = f[7] == 'n' and 'none' or 'edge', regions = {} }
+          local l = { tr = f[1], fx = f[2], idx = tonumber(f[3]), pname = perf_unesc(f[4]), on = f[5] ~= '0',
+                      hold = f[7] == 'n' and 'none' or 'edge', regions = {}, events = {} }
           for a, b, v0, v1 in (f[8] or ''):gmatch('([%d%.%-]+):([%d%.%-]+):([%d%.%-]+):([%d%.%-]+)') do
             l.regions[#l.regions + 1] = { a = tonumber(a), b = tonumber(b), v0 = tonumber(v0), v1 = tonumber(v1) }
           end
-          if #l.regions == 0 then l.regions[1] = { a = 0, b = 1, v0 = 0, v1 = 1 } end
+          for x, v, nm in (f[9] or ''):gmatch('([%d%.%-]+):([%d%.%-]+):([^/:]*)') do
+            l.events[#l.events + 1] = { x = tonumber(x), v = tonumber(v), name = perf_unesc(nm) }
+          end
+          if #l.regions == 0 and #l.events == 0 then l.regions[1] = { a = 0, b = 1, v0 = 0, v1 = 1 } end
           m.lanes[#m.lanes + 1] = l
         end
       end
@@ -84,23 +89,30 @@ end
 
 ---------------------------------------------------------------- the runtime
 
--- the value (0..1 of the parameter's range) a lane gives at a position of the travel, or nil to leave the parameter alone
+-- the value (0..1 of the parameter's range) a lane gives at a position of the travel, or nil to leave the parameter alone.
+-- Inside a region: along the region. Elsewhere: the value of the last thing to the left (the end of a region, or an
+-- event: it changes the value at its place and the value holds after it); before everything, the first thing's value.
+-- A lane set to 'leave alone' gives nothing outside its regions, except after an event.
 function perf_macro_lane_value(l, pos)
-  if l.inv then pos = 1 - pos end
-  local best, bd = nil, math.huge
   for _, r in ipairs(l.regions) do
-    if pos >= r.a and pos <= r.b then best, bd, pos = r, 0, pos; break end
-    local d = pos < r.a and (r.a - pos) or (pos - r.b)
-    if d < bd then best, bd = r, d end
+    if pos >= r.a and pos <= r.b then
+      local span = r.b - r.a
+      local t = span > 1e-9 and (pos - r.a) / span or 0
+      return clamp(r.v0 + (r.v1 - r.v0) * t, 0, 1)
+    end
   end
-  if not best then return nil end
-  if bd > 0 then                                     -- outside every region: hold the nearest edge, or leave it
-    if l.hold == 'none' then return nil end
-    pos = clamp(pos, best.a, best.b)
+  local bx, bv, bev = -1, nil, false                        -- the last thing at or before pos
+  for _, r in ipairs(l.regions) do if r.b <= pos and r.b > bx then bx, bv, bev = r.b, r.v1, false end end
+  for _, e in ipairs(l.events or {}) do if e.x <= pos and e.x >= bx then bx, bv, bev = e.x, e.v, true end end
+  if bv then
+    if bev or l.hold ~= 'none' then return bv end
+    return nil
   end
-  local span = best.b - best.a
-  local t = span > 1e-9 and (pos - best.a) / span or 0
-  return clamp(best.v0 + (best.v1 - best.v0) * t, 0, 1)
+  if l.hold == 'none' then return nil end
+  local fx, fv = 2, nil                                      -- before everything: the first thing's value
+  for _, r in ipairs(l.regions) do if r.a < fx then fx, fv = r.a, r.v0 end end
+  for _, e in ipairs(l.events or {}) do if e.x < fx then fx, fv = e.x, e.v end end
+  return fv
 end
 
 -- puts the parameters of a macro where its position says (force: even where nothing changed)
@@ -233,8 +245,8 @@ PMAC_TREE = {
       local at
       for i, l in ipairs(m.lanes) do if l.fx == t.guid and l.idx == t.idx then at = i; break end end
       if adding and not at then
-        m.lanes[#m.lanes + 1] = { tr = guid, fx = t.guid, idx = t.idx, pname = t.name, on = true, inv = false, hold = 'edge',
-                                  regions = { { a = 0, b = 1, v0 = 0, v1 = 1 } } }
+        m.lanes[#m.lanes + 1] = { tr = guid, fx = t.guid, idx = t.idx, pname = t.name, on = true, hold = 'edge',
+                                  regions = { { a = 0, b = 1, v0 = 0, v1 = 1 } }, events = {} }
       elseif not adding and at then
         table.remove(m.lanes, at)
       end
@@ -243,60 +255,389 @@ PMAC_TREE = {
   end,
 }
 
--- a lane's value at one end of its range, as the parameter writes it ("-6.0 dB"): read again only when the value changed
-local function lane_text(l, key, tr, fxi, v)
-  local c = l[key]
-  if not c or c.v ~= v then c = { v = v, t = param_text_at(tr, fxi, l.idx, v) }; l[key] = c end
-  return c.t
+
+---------------------------------------------------------------- the editor: a timeline of the control's whole course
+
+PMAC.zx, PMAC.zy, PMAC.off, PMAC.lane = 1, 1, 0, 1      -- zoom across and up, where the view starts (0..1 of the travel), the lane selected
+PMAC.sel = nil                                           -- { k = 'region' | 'event', i = index } in the lane selected
+PMAC.tree = false                                        -- the tree that adds parameters is shown
+local INFO_W, LANE_H, RULER_H, SB_H, FLAG_H = 210, 100, 18, 12, 15
+
+-- the lane's parameter's number in the racks, as "3  Rack name"
+local function rack_label(tr)
+  local n = 0
+  for i, rk in ipairs(param_racks()) do if rk.tr == tr then n = i; break end end
+  return ('%d  %s'):format(n, raw_name(tr))
 end
 
-local function draw_lanes(m)
-  local dark = not S.daylight
-  local remove
-  for i, l in ipairs(m.lanes) do
-    local tr = perf_track(l.tr)
-    local fxi = tr and fx_guid_map(tr)[l.fx]
-    local sfx = '##ml' .. i
-    local rv, on = ig.Checkbox(ctx, sfx .. 'on', l.on)
-    if rv then l.on = on; l.last = nil; perf_save('Change a macro') end
-    if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Switch this lane off: the macro leaves the parameter alone.') end
-    ig.SameLine(ctx)
-    if tr and fxi then
-      local _, fxname = reaper.TrackFX_GetFXName(tr, fxi, '')
-      ig.TextColored(ctx, param_name_color(track_color(tr), dark), ('%s  >  %s  >  %s'):format(raw_name(tr), clean_fx_name(fxname), l.pname))
-    else
-      ig.TextColored(ctx, 0xFF6060FF, ('%s: not there any more (the FX or the rack was removed or changed).'):format(l.pname))
-    end
-    local r = l.regions[1]
-    ig.Indent(ctx, 24)
-    local changed = false
-    ig.AlignTextToFramePadding(ctx)
-    ig.Text(ctx, 'From')
-    ig.SameLine(ctx)
-    ig.SetNextItemWidth(ctx, 70)
-    local r0, v0 = ig.DragDouble(ctx, sfx .. 'v0', r.v0 * 100, 0.3, 0, 100, '%.1f %%')
-    if r0 then r.v0, changed = clamp(v0 / 100, 0, 1), true end
-    if ig.IsItemDeactivatedAfterEdit(ctx) then perf_save('Change a macro') end
-    if tr and fxi then ig.SameLine(ctx); ig.TextDisabled(ctx, lane_text(l, 'tx0', tr, fxi, r.v0)) end
-    ig.SameLine(ctx)
-    ig.Text(ctx, 'to')
-    ig.SameLine(ctx)
-    ig.SetNextItemWidth(ctx, 70)
-    local r1, v1 = ig.DragDouble(ctx, sfx .. 'v1', r.v1 * 100, 0.3, 0, 100, '%.1f %%')
-    if r1 then r.v1, changed = clamp(v1 / 100, 0, 1), true end
-    if ig.IsItemDeactivatedAfterEdit(ctx) then perf_save('Change a macro') end
-    if tr and fxi then ig.SameLine(ctx); ig.TextDisabled(ctx, lane_text(l, 'tx1', tr, fxi, r.v1)) end
-    local ri, inv = ig.Checkbox(ctx, 'Invert' .. sfx .. 'inv', l.inv)
-    if ri then l.inv, changed = inv, true; perf_save('Change a macro') end
-    if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Run the lane the other way along the control\'s travel.') end
-    ig.SameLine(ctx)
-    if ig.SmallButton(ctx, 'Remove' .. sfx .. 'rm') then remove = i end
-    if changed then perf_macro_apply(m, true) end
-    ig.Unindent(ctx, 24)
-    ig.Separator(ctx)
+-- a ruler across the top or the bottom: ticks and percentages of the control's travel, for what is in view
+local function draw_ruler(dl, gx, y, gw, ink, top)
+  local zx, off = PMAC.zx, PMAC.off
+  local span = 1 / zx
+  local step = 0.01
+  for _, st in ipairs({ 0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5 }) do
+    step = st
+    if st * zx * gw >= 56 then break end
   end
-  if remove then table.remove(m.lanes, remove); perf_save('Change a macro') end
-  if #m.lanes == 0 then ig.TextDisabled(ctx, 'No parameter yet: tick some below, then "Add to the macro".') end
+  local first = math.ceil(off / step - 1e-9)
+  local k = first
+  while k * step <= off + span + 1e-9 do
+    local p = k * step
+    local x = math.floor(gx + (p - off) * zx * gw) + 0.5
+    local major = true
+    ig.DrawList_AddLine(dl, x, top and (y + RULER_H - 6) or y, x, top and (y + RULER_H) or (y + 6), (ink & 0xFFFFFF00) | 0xA0, 1)
+    local t = ('%d%%'):format(math.floor(p * 100 + 0.5))
+    ig.DrawList_AddText(dl, x + 3, y + (top and 1 or 5), (ink & 0xFFFFFF00) | 0xB0, t)
+    local mx = math.floor(gx + (p + step / 2 - off) * zx * gw) + 0.5       -- a small tick halfway
+    if mx > gx and mx < gx + gw and p + step / 2 <= off + span then
+      ig.DrawList_AddLine(dl, mx, top and (y + RULER_H - 3) or y, mx, top and (y + RULER_H) or (y + 3), (ink & 0xFFFFFF00) | 0x70, 1)
+    end
+    k = k + 1
+  end
+end
+
+-- the limits a region keeps to: it does not go into another region of its lane
+local function region_limits(l, r)
+  local lo, hi = 0, 1
+  for _, o in ipairs(l.regions) do
+    if o ~= r then
+      if o.b <= r.a + 1e-9 then lo = math.max(lo, o.b) end
+      if o.a >= r.b - 1e-9 then hi = math.min(hi, o.a) end
+    end
+  end
+  return lo, hi
+end
+
+local function lane_base_color(tr, l)
+  if not (tr and fx_guid_map(tr)[l.fx]) then return 0x808080FF end
+  return param_row_color(fx_color(tr, l.fx, track_color(tr)), { pname = l.pname })
+end
+
+-- one lane: its info box (left, fixed) and its graph (the timeline, scrolled and zoomed)
+local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
+  local dl = ig.GetWindowDrawList(ctx)
+  local tr = perf_track(l.tr)
+  local fxi = tr and fx_guid_map(tr)[l.fx]
+  local base = lane_base_color(tr, l)
+  local rc = rack_colors(base, false)
+  local dark = not S.daylight
+  local hh = lh - 4
+  local zx, off = PMAC.zx, PMAC.off
+  local function px(p) return gx + (p - off) * zx * gw end
+  local function vy(v) return ly + 2 + (1 - v) * hh end
+  local selected = PMAC.lane == i
+
+  ---- the info box
+  ig.DrawList_AddRectFilled(dl, lx, ly, lx + INFO_W, ly + hh + 4, rc.bg, 4)
+  ig.DrawList_AddRect(dl, lx, ly, lx + INFO_W, ly + hh + 4, selected and rc.ink or rc.border, 4, 0, selected and 2 or 1)
+  local fh = math.floor(ig.GetFrameHeight(ctx))
+  ig.SetCursorScreenPos(ctx, lx + 4, ly + 4)
+  local rv, on = ig.Checkbox(ctx, '##mon' .. i, l.on)
+  if rv then l.on = on; l.last = nil; perf_save('Change a macro') end
+  if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Active. Off: the macro leaves this parameter alone.') end
+  local tx0, ty0 = lx + 4, ly + 4 + fh + 3
+  ig.SetCursorScreenPos(ctx, tx0, ty0)
+  ig.InvisibleButton(ctx, '##mrm' .. i, fh, fh)
+  local thov = ig.IsItemHovered(ctx)
+  if ig.IsItemClicked(ctx, 0) then
+    local idx = i
+    request_confirm(('Remove "%s" from the macro "%s"?'):format(l.pname, m.name), function()
+      table.remove(m.lanes, idx); PMAC.sel = nil; perf_save('Change a macro')
+    end, 'Remove')
+  end
+  ig.DrawList_AddRect(dl, tx0, ty0, tx0 + fh, ty0 + fh, (rc.ink & 0xFFFFFF00) | (thov and 0xC0 or 0x60), 3, 0, thov and 1.5 or 1)
+  draw_trash_icon(dl, tx0, ty0, fh, (rc.ink & 0xFFFFFF00) | (thov and 0xFF or 0xA0))
+  if thov then ig.SetTooltip(ctx, 'Remove this lane from the macro') end
+
+  local nx = lx + 4 + fh + 8
+  local nw = lx + INFO_W - nx - 4
+  local th = ig.GetTextLineHeight(ctx)
+  local ty = ly + 4
+  if tr and fxi then
+    local _, fxname = reaper.TrackFX_GetFXName(tr, fxi, '')
+    ig.DrawList_AddText(dl, nx, ty, rc.ink, fit_text(rack_label(tr), nw))
+    ty = ty + th + 1
+    ig.DrawList_AddText(dl, nx, ty, (rc.ink & 0xFFFFFF00) | 0xC8, fit_text(clean_fx_name(fxname), nw))
+    ty = ty + th + 3
+    local pushed = push_bold(sect_font, SECT_FONT_SIZE)
+    ig.DrawList_AddText(dl, nx, ty, rc.ink, fit_text(l.pname, nw))
+    if pushed then ig.PopFont(ctx) end
+    -- the value the parameter has at the macro's position, as it writes it
+    local v = perf_macro_lane_value(l, m.pos or 0)
+    local c = l.vt
+    local key = v and ('%.5f'):format(v) or 'now'
+    if not c or c.key ~= key or FRAME - (c.f or -99) > 20 then
+      local txt
+      if v then txt = param_text_at(tr, fxi, l.idx, v)
+      else local _, t2 = reaper.TrackFX_GetFormattedParamValue(tr, fxi, l.idx); txt = t2 or '' end
+      c = { key = key, t = txt, f = FRAME }
+      l.vt = c
+    end
+    ig.DrawList_AddText(dl, nx, ly + hh + 4 - th - 4, (rc.ink & 0xFFFFFF00) | 0xE0, fit_text(c.t, nw))
+  else
+    ig.DrawList_AddText(dl, nx, ty, 0xFF6060FF, fit_text(l.pname .. ': not there any more', nw))
+  end
+  -- (submitted after the check box and the trash: they keep their clicks)
+  ig.SetCursorScreenPos(ctx, lx, ly)
+  ig.InvisibleButton(ctx, '##minfo' .. i, INFO_W, hh + 4)
+  if ig.IsItemClicked(ctx, 0) then PMAC.lane, PMAC.sel = i, nil end
+
+  ---- the graph
+  local bg = rc.sec_bg
+  ig.DrawList_AddRectFilled(dl, gx, ly, gx + gw, ly + hh + 4, bg, 4)
+  ig.DrawList_PushClipRect(dl, gx, ly, gx + gw, ly + hh + 4, true)
+  local gridc = (ink & 0xFFFFFF00) | 0x1C
+  for q = 0, 4 do local y = math.floor(ly + 2 + q * 0.25 * hh) + 0.5; ig.DrawList_AddLine(dl, gx, y, gx + gw, y, gridc, 1) end
+  do                                                        -- the vertical grid: the ruler's steps
+    local span = 1 / zx
+    local step = 0.01
+    for _, st in ipairs({ 0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5 }) do step = st; if st * zx * gw >= 56 then break end end
+    local k = math.ceil(off / step - 1e-9)
+    while k * step <= off + span + 1e-9 do
+      local x = math.floor(px(k * step)) + 0.5
+      ig.DrawList_AddLine(dl, x, ly, x, ly + hh + 4, gridc, 1)
+      k = k + 1
+    end
+  end
+  local lc = param_name_color(base, dark)
+  -- the regions' span, a little lighter
+  for ri, r in ipairs(l.regions) do
+    local sel = PMAC.sel and PMAC.sel.k == 'region' and PMAC.sel.i == ri and selected
+    ig.DrawList_AddRectFilled(dl, px(r.a), ly + 1, px(r.b), ly + hh + 3, (lc & 0xFFFFFF00) | (sel and 0x34 or 0x14), 0)
+  end
+  -- the lane's value along the travel (what the parameter does), sampled in the pixels in view
+  do
+    local prev
+    local x = gx
+    while x <= gx + gw + 2 do
+      local p = off + (x - gx) / (zx * gw)
+      local v = perf_macro_lane_value(l, clamp(p, 0, 1))
+      local y = v and vy(v) or nil
+      if prev and y then ig.DrawList_AddLine(dl, x - 2, prev, x, y, lc, 2) end
+      prev = y
+      x = x + 2
+    end
+  end
+  -- the regions' handles
+  for ri, r in ipairs(l.regions) do
+    local sel = PMAC.sel and PMAC.sel.k == 'region' and PMAC.sel.i == ri and selected
+    for _, h in ipairs({ { r.a, r.v0 }, { r.b, r.v1 } }) do
+      ig.DrawList_AddCircleFilled(dl, px(h[1]), vy(h[2]), sel and 6 or 5, lc)
+      ig.DrawList_AddCircle(dl, px(h[1]), vy(h[2]), sel and 6 or 5, bg, 0, 1.5)
+    end
+  end
+  -- the events: a pole, a dot at its value, a flag with its name at the top (the handle to drag it along)
+  local flags = {}
+  for ei, e in ipairs(l.events or {}) do
+    local x = px(e.x)
+    local sel = PMAC.sel and PMAC.sel.k == 'event' and PMAC.sel.i == ei and selected
+    local ec = sel and 0xFFE070FF or 0xFFB830FF
+    ig.DrawList_AddLine(dl, x, ly + 1, x, ly + hh + 3, (ec & 0xFFFFFF00) | 0xA0, sel and 2 or 1)
+    ig.DrawList_AddCircleFilled(dl, x, vy(e.v), 4, ec)
+    local tw = ig.CalcTextSize(ctx, e.name)
+    ig.DrawList_AddRectFilled(dl, x, ly + 1, x + tw + 8, ly + 1 + FLAG_H, ec, 2)
+    ig.DrawList_AddText(dl, x + 4, ly + 1 + (FLAG_H - th) / 2, 0x101010FF, e.name)
+    flags[ei] = { x, ly + 1, x + tw + 8, ly + 1 + FLAG_H }
+  end
+  -- where the macro is now
+  local ppx = px(m.pos or 0)
+  if ppx >= gx and ppx <= gx + gw then ig.DrawList_AddLine(dl, ppx, ly, ppx, ly + hh + 4, 0xFF5050FF, 1.5) end
+  ig.DrawList_PopClipRect(dl)
+  ig.DrawList_AddRect(dl, gx, ly, gx + gw, ly + hh + 4, selected and rc.ink or rc.border, 4, 0, selected and 2 or 1)
+  if not l.on then                                           -- inactive: greyed out, the info box as well
+    local wb = (ig.GetStyleColor(ctx, ig.Col_WindowBg()) & 0xFFFFFF00) | 0xB4
+    ig.DrawList_AddRectFilled(dl, lx, ly, gx + gw, ly + hh + 4, wb, 4)
+  end
+
+  ---- the mouse on the graph: handles first (a region's ends, an event's flag and dot), then the region, then the lane
+  ig.SetCursorScreenPos(ctx, gx, ly)
+  ig.InvisibleButton(ctx, '##mg' .. i, gw, hh + 4)
+  local mx, my = ig.GetMousePos(ctx)
+  local function pos_at(xx) return clamp(off + (xx - gx) / (zx * gw), 0, 1) end
+  local function val_at(yy) return clamp(1 - (yy - (ly + 2)) / hh, 0, 1) end
+  if ig.IsItemActivated(ctx) then
+    PMAC.lane = i
+    local hit
+    for ei, e in ipairs(l.events or {}) do
+      local f = flags[ei]
+      if mx >= f[1] and mx <= f[3] and my >= f[2] and my <= f[4] then hit = { k = 'event', i = ei, mode = 'x' }; break end
+      if (mx - px(e.x)) ^ 2 + (my - vy(e.v)) ^ 2 <= 64 then hit = { k = 'event', i = ei, mode = 'v' }; break end
+    end
+    if not hit then
+      for ri, r in ipairs(l.regions) do
+        if (mx - px(r.a)) ^ 2 + (my - vy(r.v0)) ^ 2 <= 80 then hit = { k = 'region', i = ri, mode = 'a' }; break end
+        if (mx - px(r.b)) ^ 2 + (my - vy(r.v1)) ^ 2 <= 80 then hit = { k = 'region', i = ri, mode = 'b' }; break end
+      end
+    end
+    if not hit then
+      local p = pos_at(mx)
+      for ri, r in ipairs(l.regions) do if p >= r.a and p <= r.b then hit = { k = 'region', i = ri }; break end end
+    end
+    PMAC.sel = hit and { k = hit.k, i = hit.i } or nil
+    PMAC.drag = (hit and hit.mode) and { lane = i, k = hit.k, i = hit.i, mode = hit.mode } or nil
+  end
+  local d = PMAC.drag
+  if d and d.lane == i and ig.IsItemActive(ctx) then
+    local p, v = pos_at(mx), val_at(my)
+    if d.k == 'event' then
+      local e = l.events[d.i]
+      if e then if d.mode == 'x' then e.x = p else e.v = v end end
+    else
+      local r = l.regions[d.i]
+      if r then
+        local lo, hi = region_limits(l, r)
+        if d.mode == 'a' then r.a, r.v0 = clamp(p, lo, r.b - 0.002), v
+        else r.b, r.v1 = clamp(p, r.a + 0.002, hi), v end
+      end
+    end
+    perf_macro_apply(m, true)
+  end
+  if d and d.lane == i and ig.IsItemDeactivated(ctx) then PMAC.drag = nil; perf_save('Change a macro') end
+  -- right-click on an event's flag: its name
+  if ig.IsItemClicked(ctx, 1) then
+    for ei, f in ipairs(flags) do
+      if mx >= f[1] and mx <= f[3] and my >= f[2] and my <= f[4] then
+        local e = l.events[ei]
+        later[#later + 1] = function()
+          local ok, name = reaper.GetUserInputs('Event name', 1, 'Name:,extrawidth=80', e.name)
+          if ok and name:match('%S') then e.name = name:match('^%s*(.-)%s*$'); perf_save('Change a macro') end
+        end
+      end
+    end
+  end
+  if ig.IsItemHovered(ctx) then
+    for ei, f in ipairs(flags) do
+      if mx >= f[1] and mx <= f[3] and my >= f[2] and my <= f[4] then ig.SetTooltip(ctx, 'Drag to move the event. Right-click: rename it.') end
+    end
+  end
+end
+
+-- the scroll bar across the lanes: the thumb is the part of the travel in view
+local function draw_hscroll(gx, y, gw, ink)
+  local dl = ig.GetWindowDrawList(ctx)
+  local zx = PMAC.zx
+  ig.DrawList_AddRectFilled(dl, gx, y, gx + gw, y + SB_H, (ink & 0xFFFFFF00) | 0x14, 4)
+  local tw = gw / zx
+  local tx = gx + PMAC.off * gw
+  ig.SetCursorScreenPos(ctx, gx, y)
+  ig.InvisibleButton(ctx, '##mhs', gw, SB_H)
+  if zx > 1.0001 and ig.IsItemActive(ctx) then
+    local mx = ig.GetMousePos(ctx)
+    PMAC.off = clamp((mx - gx - tw / 2) / gw, 0, 1 - 1 / zx)
+  end
+  tx = gx + PMAC.off * gw
+  ig.DrawList_AddRectFilled(dl, tx, y + 1, tx + tw, y + SB_H - 1, (ink & 0xFFFFFF00) | ((ig.IsItemHovered(ctx) or ig.IsItemActive(ctx)) and 0x80 or 0x55), 4)
+end
+
+local function selected_lane(m) return m.lanes[PMAC.lane] end
+
+-- the toolbar under the lanes: events, regions, delete, reverse (left); the two zooms (right)
+local function draw_toolbar(m, aw)
+  local l = selected_lane(m)
+  local pos = m.pos or 0
+  local fh = math.floor(ig.GetFrameHeight(ctx))
+  local function off_if(cond) if not cond and ig.BeginDisabled then ig.BeginDisabled(ctx, true) end end
+  local function end_off(cond) if not cond and ig.EndDisabled then ig.EndDisabled(ctx) end end
+
+  -- an event at the macro's position, with the value the lane has there
+  off_if(l ~= nil)
+  if ig.Button(ctx, 'Add event') and l then
+    local v = perf_macro_lane_value(l, pos)
+    if v == nil then
+      local tr = perf_track(l.tr); local fxi = tr and fx_guid_map(tr)[l.fx]
+      v = fxi and reaper.TrackFX_GetParamNormalized(tr, fxi, l.idx) or 0
+    end
+    l.events = l.events or {}
+    local n = #l.events + 1
+    l.events[n] = { x = pos, v = v, name = 'E' .. n }
+    PMAC.sel = { k = 'event', i = n }
+    perf_macro_apply(m, true)
+    perf_save('Change a macro')
+  end
+  end_off(l ~= nil)
+  if ig.IsItemHovered(ctx, ig.HoveredFlags_AllowWhenDisabled()) then
+    ig.SetTooltip(ctx, 'Add an event in the selected lane, at the macro\'s position: the value changes at once when the control passes it.')
+  end
+  ig.SameLine(ctx)
+
+  -- a region from the macro's position to the end of the travel, or to the next region or event
+  local rend, rok = 1, l ~= nil
+  if l then
+    for _, r in ipairs(l.regions) do
+      if pos > r.a - 1e-9 and pos < r.b - 1e-9 then rok = false end
+      if r.a > pos + 1e-9 then rend = math.min(rend, r.a) end
+    end
+    for _, e in ipairs(l.events or {}) do if e.x > pos + 1e-9 then rend = math.min(rend, e.x) end end
+    if rend - pos < 0.005 then rok = false end
+  end
+  off_if(rok)
+  if ig.Button(ctx, 'Add region') and l then
+    local v = perf_macro_lane_value(l, pos) or 0.5
+    l.regions[#l.regions + 1] = { a = pos, b = rend, v0 = v, v1 = v < 0.5 and 1 or 0 }
+    PMAC.sel = { k = 'region', i = #l.regions }
+    perf_save('Change a macro')
+  end
+  end_off(rok)
+  if ig.IsItemHovered(ctx, ig.HoveredFlags_AllowWhenDisabled()) then
+    ig.SetTooltip(ctx, rok and 'Add a region in the selected lane: from the macro\'s position to the end of the travel, or to the next region or event.'
+                           or 'Put the macro\'s position (the red line) where the region starts: not inside another region, and not at the end.')
+  end
+  ig.SameLine(ctx)
+
+  -- the trash: the event or the region selected
+  local can_del = l ~= nil and PMAC.sel ~= nil and ((PMAC.sel.k == 'event' and l.events and l.events[PMAC.sel.i]) or (PMAC.sel.k == 'region' and l.regions[PMAC.sel.i])) and true or false
+  local x, y = ig.GetCursorScreenPos(ctx)
+  ig.InvisibleButton(ctx, '##mdel', fh, fh)
+  local hov = ig.IsItemHovered(ctx, ig.HoveredFlags_AllowWhenDisabled())
+  if ig.IsItemClicked(ctx, 0) and can_del then
+    table.remove(PMAC.sel.k == 'event' and l.events or l.regions, PMAC.sel.i)
+    PMAC.sel = nil
+    perf_macro_apply(m, true)
+    perf_save('Change a macro')
+  end
+  local ink = ig.GetStyleColor(ctx, ig.Col_Text())
+  local dl = ig.GetWindowDrawList(ctx)
+  ig.DrawList_AddRect(dl, x, y, x + fh, y + fh, (ink & 0xFFFFFF00) | (not can_del and 0x30 or (hov and 0xA0 or 0x50)), 4, 0, 1)
+  draw_trash_icon(dl, x, y, fh, (ink & 0xFFFFFF00) | (not can_del and 0x30 or (hov and 0xFF or 0xB0)))
+  if hov then ig.SetTooltip(ctx, can_del and 'Delete the selected event or region' or 'Select an event or a region to delete it') end
+  ig.SameLine(ctx)
+
+  -- reverse: the region goes the other way (its start and its end values swap)
+  local can_rev = l ~= nil and PMAC.sel ~= nil and PMAC.sel.k == 'region' and l.regions[PMAC.sel.i] ~= nil
+  off_if(can_rev)
+  if ig.Button(ctx, 'Reverse') and can_rev then
+    local r = l.regions[PMAC.sel.i]
+    r.v0, r.v1 = r.v1, r.v0
+    perf_macro_apply(m, true)
+    perf_save('Change a macro')
+  end
+  end_off(can_rev)
+  if ig.IsItemHovered(ctx, ig.HoveredFlags_AllowWhenDisabled()) then ig.SetTooltip(ctx, 'Reverse the selected region: it goes the other way.') end
+
+  -- the zooms, at the right
+  local zw = 110
+  local lw = ig.CalcTextSize(ctx, 'Horizontal') + ig.CalcTextSize(ctx, 'Vertical') + 2 * zw + 40
+  ig.SameLine(ctx)
+  ig.SetCursorPosX(ctx, math.max(ig.GetCursorPosX(ctx) + 12, aw - lw))
+  ig.AlignTextToFramePadding(ctx)
+  ig.Text(ctx, 'Horizontal')
+  ig.SameLine(ctx)
+  ig.SetNextItemWidth(ctx, zw)
+  local flag = ig.SliderFlags_Logarithmic and ig.SliderFlags_Logarithmic() or 0
+  local rz, nz = ig.SliderDouble(ctx, '##mzx', PMAC.zx, 1, 40, '%.1fx', flag)
+  if rz then
+    local centre = PMAC.off + 0.5 / PMAC.zx
+    PMAC.zx = nz
+    PMAC.off = clamp(centre - 0.5 / nz, 0, math.max(0, 1 - 1 / nz))
+  end
+  if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Zoom across the control\'s travel') end
+  ig.SameLine(ctx)
+  ig.Text(ctx, 'Vertical')
+  ig.SameLine(ctx)
+  ig.SetNextItemWidth(ctx, zw)
+  local ry, ny = ig.SliderDouble(ctx, '##mzy', PMAC.zy, 1, 4, '%.1fx')
+  if ry then PMAC.zy = ny end
+  if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Make the lanes taller') end
 end
 
 function draw_perf_macro()
@@ -307,7 +648,7 @@ function draw_perf_macro()
   end
   if PERF_MACRO_DIRTY and not ig.IsMouseDown(ctx, 0) and reaper.time_precise() - PERF_MACRO_DIRTY > 0.5 then perf_macros_save() end
   if not PMAC.win then return end
-  local vis, open = begin_window('perf_macro', 'Macro', 560, 640, true)
+  local vis, open = begin_window('perf_macro', 'Macro', 900, 640, true)
   if vis then
     local m = perf_macro_find(PMAC.id)
     if not m then
@@ -316,25 +657,71 @@ function draw_perf_macro()
       ig.AlignTextToFramePadding(ctx)
       ig.Text(ctx, 'Name')
       ig.SameLine(ctx)
-      ig.SetNextItemWidth(ctx, 220)
+      ig.SetNextItemWidth(ctx, 200)
       local rv, nm = ig.InputText(ctx, '##mname', m.name)
       if rv then m.name = nm end
       if ig.IsItemDeactivatedAfterEdit(ctx) then perf_save('Change a macro') end
-      ig.AlignTextToFramePadding(ctx)
+      ig.SameLine(ctx)
       ig.Text(ctx, 'Position')
       ig.SameLine(ctx)
-      ig.SetNextItemWidth(ctx, 220)
-      local rp, pv = ig.SliderDouble(ctx, '##mpos', (m.pos or 0) * 100, 0, 100, '%.0f %%')
+      ig.SetNextItemWidth(ctx, 200)
+      local rp, pv = ig.SliderDouble(ctx, '##mpos', (m.pos or 0) * 100, 0, 100, '%.1f %%')
       if rp then m.pos = clamp(pv / 100, 0, 1); perf_macro_apply(m); PERF_MACRO_DIRTY = reaper.time_precise() end
+      ig.SameLine(ctx)
+      if ig.Button(ctx, PMAC.tree and 'Hide the parameters' or 'Add parameters...') then PMAC.tree = not PMAC.tree end
+      if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Show the racks: tick parameters to give the macro a lane each.') end
       ig.Separator(ctx)
+
+      if PMAC.lane > #m.lanes then PMAC.lane, PMAC.sel = math.max(1, #m.lanes), nil end
+      PMAC.zx = clamp(PMAC.zx, 1, 40)
+      PMAC.off = clamp(PMAC.off, 0, math.max(0, 1 - 1 / PMAC.zx))
+      local ink = ig.GetStyleColor(ctx, ig.Col_Text())
       local aw, ah = ig.GetContentRegionAvail(ctx)
-      if ig.BeginChild(ctx, '##mlanes', aw, math.max(120, ah * 0.42)) then
-        draw_lanes(m)
+      local fh = ig.GetFrameHeightWithSpacing(ctx)
+      local lx, y0 = ig.GetCursorScreenPos(ctx)
+      local sbw = 16                                             -- (the lanes' own scroll bar)
+      local gx, gw = lx + INFO_W + 8, aw - INFO_W - 8 - sbw
+      local dl = ig.GetWindowDrawList(ctx)
+      local below = fh + SB_H + RULER_H + 16                      -- the bottom ruler, the scroll bar, the toolbar
+      local avail = ah - RULER_H - 4 - below
+      local lanes_h = PMAC.tree and math.max(120, avail * 0.5) or math.max(120, avail)
+
+      draw_ruler(dl, gx, y0, gw, ink, true)                      -- the top ruler: click or drag to put the macro's position
+      ig.SetCursorScreenPos(ctx, gx, y0)
+      ig.InvisibleButton(ctx, '##mrt', gw, RULER_H)
+      if ig.IsItemActive(ctx) then
+        local mx = ig.GetMousePos(ctx)
+        m.pos = clamp(PMAC.off + (mx - gx) / (PMAC.zx * gw), 0, 1)
+        perf_macro_apply(m)
+        PERF_MACRO_DIRTY = reaper.time_precise()
+      end
+      local ppx = gx + ((m.pos or 0) - PMAC.off) * PMAC.zx * gw
+      if ppx >= gx and ppx <= gx + gw then
+        ig.DrawList_AddTriangleFilled(dl, ppx - 5, y0 + 2, ppx + 5, y0 + 2, ppx, y0 + RULER_H - 2, 0xFF5050FF)
+      end
+      ig.SetCursorScreenPos(ctx, lx, y0 + RULER_H + 4)
+      if ig.BeginChild(ctx, '##mlanes', aw, lanes_h) then
+        if #m.lanes == 0 then ig.TextDisabled(ctx, 'No parameter yet: "Add parameters..." shows the racks, tick some there.') end
+        local cx, cy = ig.GetCursorScreenPos(ctx)
+        local lh = math.floor(LANE_H * PMAC.zy)
+        for i, l in ipairs(m.lanes) do
+          draw_lane(m, i, l, cx, cy + (i - 1) * (lh + 4), lh, gx, gw, ink)
+        end
+        ig.SetCursorScreenPos(ctx, cx, cy + #m.lanes * (lh + 4))
+        ig.Dummy(ctx, 1, 1)
         ig.EndChild(ctx)
       end
-      ig.Separator(ctx)
-      ig.TextDisabled(ctx, 'Add or remove parameters, in any rack.')
-      draw_tree(PMAC.P, param_pick_data(PMAC.P), PMAC_TREE)
+      local by = y0 + RULER_H + 4 + lanes_h + 4
+      draw_ruler(dl, gx, by, gw, ink, false)                      -- the bottom ruler
+      ig.SetCursorScreenPos(ctx, lx, by + RULER_H + 2)
+      draw_hscroll(gx, by + RULER_H + 2, gw, ink)
+      ig.SetCursorScreenPos(ctx, lx, by + RULER_H + SB_H + 8)
+      draw_toolbar(m, aw)
+      if PMAC.tree then
+        ig.Separator(ctx)
+        ig.TextDisabled(ctx, 'Add or remove parameters, in any rack.')
+        draw_tree(PMAC.P, param_pick_data(PMAC.P), PMAC_TREE)
+      end
     end
     ig.End(ctx)
   end
