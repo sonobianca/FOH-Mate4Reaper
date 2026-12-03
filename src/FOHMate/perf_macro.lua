@@ -232,6 +232,7 @@ end
 
 function perf_macro_open(m)
   PMAC.id, PMAC.win, PMAC.P.cache = m.id, true, nil
+  PMAC.range, PMAC.msel = nil, nil
   PMAC.P.sel, PMAC.P.anchor = {}, nil
   raise_window('perf_macro')
 end
@@ -873,6 +874,114 @@ local function macro_rename_event(e)
   end
 end
 
+-- the regions picked with Cmd-click (several at once: a set keyed by the region itself), the area picked by dragging in the lanes
+-- (PMAC.range = { a, b, l1, l2 }: from a to b along the travel, in lanes l1 to l2)
+local function msel_list(m)
+  local out = {}
+  for k, l in ipairs(m.lanes) do
+    for _, r in ipairs(l.regions) do if PMAC.msel and PMAC.msel[r] then out[#out + 1] = { l = l, r = r, k = k } end end
+  end
+  return out
+end
+
+local function range_regions(m)                                 -- the regions the area touches, with the lane
+  local rg, out = PMAC.range, {}
+  if not rg then return out end
+  for k = rg.l1, rg.l2 do
+    local l = m.lanes[k]
+    if l then for _, r in ipairs(l.regions) do if r.a < rg.b - 1e-9 and r.b > rg.a + 1e-9 then out[#out + 1] = { l = l, r = r, k = k } end end end
+  end
+  return out
+end
+
+local function range_split(m)                                   -- cut the regions at the area's two edges
+  local rg = PMAC.range
+  if not rg then return end
+  for k = rg.l1, rg.l2 do
+    local l = m.lanes[k]
+    if l then
+      local out = {}
+      for _, r in ipairs(l.regions) do
+        local cuts = { r.a }
+        for _, x in ipairs({ rg.a, rg.b }) do if x > r.a + 0.002 and x < r.b - 0.002 then cuts[#cuts + 1] = x end end
+        cuts[#cuts + 1] = r.b
+        if #cuts == 2 then out[#out + 1] = r
+        else for q = 1, #cuts - 1 do out[#out + 1] = region_piece(r, cuts[q], cuts[q + 1]) end end
+      end
+      l.regions = out
+    end
+  end
+  PMAC.sel, PMAC.edit, PMAC.msel = nil, nil, nil
+  perf_macro_apply(m, true)
+  perf_save('Change a macro')
+end
+
+local function range_copy(m)                                    -- the part of the first region in the area (of its first lane) goes to the clipboard
+  local rg = PMAC.range
+  local l = rg and m.lanes[rg.l1]
+  if not l then return end
+  local best
+  for _, r in ipairs(l.regions) do
+    if r.a < rg.b - 1e-9 and r.b > rg.a + 1e-9 and (not best or r.a < best.a) then best = r end
+  end
+  if not best then return end
+  local s, e = math.max(best.a, rg.a), math.min(best.b, rg.b)
+  if e - s < 0.002 then return end
+  local piece = region_piece(best, s, e)
+  PMAC_CLIP = { k = 'region', it = { a = piece.a, b = piece.b, v0 = piece.v0, v1 = piece.v1, cv = piece.cv } }
+end
+
+local function range_delete(m)                                  -- take the area out: regions cut around it, events in it removed
+  local rg = PMAC.range
+  if not rg then return end
+  for k = rg.l1, rg.l2 do
+    local l = m.lanes[k]
+    if l then
+      local out = {}
+      for _, r in ipairs(l.regions) do
+        if r.b <= rg.a + 1e-9 or r.a >= rg.b - 1e-9 then out[#out + 1] = r
+        else
+          if r.a < rg.a - 0.002 then out[#out + 1] = region_piece(r, r.a, rg.a) end
+          if r.b > rg.b + 0.002 then out[#out + 1] = region_piece(r, rg.b, r.b) end
+        end
+      end
+      table.sort(out, function(x, y) return x.a < y.a end)
+      l.regions = out
+      local evs = {}
+      for _, e in ipairs(l.events or {}) do if e.x < rg.a or e.x > rg.b then evs[#evs + 1] = e end end
+      l.events = evs
+    end
+  end
+  PMAC.range, PMAC.sel, PMAC.edit, PMAC.msel = nil, nil, nil, nil
+  perf_macro_apply(m, true)
+  perf_save('Change a macro')
+end
+
+-- Backspace, Delete, the trash and the menus: whatever is selected goes (the area, the Cmd-clicked regions, or the region or event);
+-- more than one region: asked first
+local function delete_selection(m)
+  local l = m.lanes[PMAC.lane]
+  local ms = msel_list(m)
+  if PMAC.range then
+    local n = #range_regions(m)
+    if n > 1 then
+      request_confirm(('Delete the selected area? It cuts %d regions.'):format(n), function() range_delete(m) end, 'Delete')
+    else range_delete(m) end
+  elseif #ms > 1 then
+    request_confirm(('Delete the %d selected regions?'):format(#ms), function()
+      for _, x in ipairs(ms) do
+        for q, r in ipairs(x.l.regions) do if r == x.r then table.remove(x.l.regions, q); break end end
+      end
+      PMAC.sel, PMAC.edit, PMAC.msel = nil, nil, nil
+      perf_macro_apply(m, true)
+      perf_save('Change a macro')
+    end, 'Delete')
+  elseif l and PMAC.sel then
+    PMAC.msel = nil
+    macro_delete(m, l, PMAC.sel)
+  end
+end
+
 -- the region that starts where r ends (touching), or nil: there the two grips become three (the left region's end, both, the right region's start)
 local function region_touching(l, r)
   for oi, o in ipairs(l.regions) do if o ~= r and math.abs(o.a - r.b) < 1e-4 then return o, oi end end
@@ -1037,7 +1146,7 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   -- the regions: a box as high as the lane, its curve inside, a grip in the middle of each side, a handle at the start value and the end value
   local top, bot = ly + PADY, ly + PADY + gv
   for ri, r in ipairs(l.regions) do
-    local sel = selected and PMAC.sel and PMAC.sel.k == 'region' and PMAC.sel.i == ri
+    local sel = (selected and PMAC.sel and PMAC.sel.k == 'region' and PMAC.sel.i == ri) or (PMAC.msel and PMAC.msel[r] and true or false)
     local bx1, bx2 = px(r.a), px(r.b)
     ig.DrawList_AddRectFilled(dl, bx1, top, bx2, bot, (lc & 0xFFFFFF00) | (sel and 0x30 or 0x18), 3)
     ig.DrawList_AddRect(dl, bx1, top, bx2, bot, (lc & 0xFFFFFF00) | (sel and 0xFF or 0x90), 3, 0, sel and 2 or 1)
@@ -1111,6 +1220,15 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     local hc = (lc & 0xFFFFFF00) | (empty and 0xFF or 0xA0)
     ig.DrawList_AddTriangleFilled(dl, fx1 + 1, hy - 6, fx1 + 1, hy + 6, gx - 2, hy, hc)
     ig.DrawList_AddTriangle(dl, fx1 + 1, hy - 6, fx1 + 1, hy + 6, gx - 2, hy, bg, 0.0 + 1)
+  end
+  do                                                         -- the area picked by dragging
+    local rg = PMAC.range
+    if rg and i >= rg.l1 and i <= rg.l2 then
+      local x1, x2 = px(rg.a), px(rg.b)
+      ig.DrawList_AddRectFilled(dl, x1, ly, x2, ly + hh + 4, 0xFFFFFF30)
+      ig.DrawList_AddLine(dl, x1 + 0.5, ly, x1 + 0.5, ly + hh + 4, 0xFFFFFFC0, 1)
+      ig.DrawList_AddLine(dl, x2 - 0.5, ly, x2 - 0.5, ly + hh + 4, 0xFFFFFFC0, 1)
+    end
   end
   -- where the macro is now
   local ppx = px(m.pos or 0)
@@ -1190,8 +1308,27 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     end
   end
   if ig.IsItemActivated(ctx) then
+    local prev_lane, prev_sel = PMAC.lane, PMAC.sel
     PMAC.lane = i
     local hit = find_hit(true)
+    if hit and hit.mode == 'move' and has_mod('shift') then hit = nil end    -- Shift on a region: pick an area instead of moving it
+    if hit and hit.k == 'region' and has_mod('ctrl') then                     -- Cmd: add the region to the picked ones, or take it out
+      local ms = PMAC.msel or {}
+      if next(ms) == nil and prev_sel and prev_sel.k == 'region' then
+        local pr = m.lanes[prev_lane] and m.lanes[prev_lane].regions[prev_sel.i]
+        if pr then ms[pr] = true end
+      end
+      local r = l.regions[hit.i]
+      if ms[r] then ms[r] = nil else ms[r] = true end
+      PMAC.msel, PMAC.range, PMAC.edit, PMAC.drag = ms, nil, nil, nil
+      PMAC.sel = { k = 'region', i = hit.i }
+      hit = false
+    end
+    if hit ~= false and not (hit and hit.k == 'play') then PMAC.msel = nil end
+    if hit ~= false and not (hit and hit.k == 'play') then PMAC.range = nil end
+    if hit == false then
+      -- (done above)
+    else
     if hit and hit.k == 'region' and editing ~= hit.i then PMAC.edit = nil end
     if not hit then PMAC.edit = nil end
     if hit and hit.k == 'play' then hit = { k = 'play', i = 0, mode = 'play' } end
@@ -1201,8 +1338,11 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     if hit and hit.mode then
       local r = hit.k == 'region' and l.regions[hit.i]
       PMAC.drag = { lane = i, k = hit.k, i = hit.i, o = hit.o, orig = r and region_snap(r), orig2 = (hit.o and l.regions[hit.o]) and region_snap(l.regions[hit.o]) or nil, mode = hit.mode, q = hit.q, p0 = pos_at(mx), a0 = r and r.a, b0 = r and r.b }
+    elseif not hit then                                        -- nothing under the pointer: dragging picks an area
+      PMAC.drag = { lane = i, k = 'range', mode = 'range', p0 = pos_at(mx), i0 = i, mx0 = mx }
     else
       PMAC.drag = nil
+    end
     end
   end
   -- a double click on a region: its curve is edited (another region selected, or the lane: it stops)
@@ -1212,7 +1352,13 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   local d = PMAC.drag
   if d and d.lane == i and ig.IsItemActive(ctx) then
     local p, v = pos_at(mx), val_at(my)
-    if d.k == 'play' then m.pos = p; PERF_MACRO_DIRTY = reaper.time_precise()
+    if d.k == 'range' then
+      if PMAC.range or math.abs(mx - d.mx0) >= 3 then
+        local cur = clamp(i + math.floor((my - ly) / (lh + 4)), 1, #m.lanes)
+        PMAC.range = { a = math.min(d.p0, p), b = math.max(d.p0, p), l1 = math.min(d.i0, cur), l2 = math.max(d.i0, cur) }
+        PMAC.sel, PMAC.edit = nil, nil
+      end
+    elseif d.k == 'play' then m.pos = p; PERF_MACRO_DIRTY = reaper.time_precise()
     elseif d.k == 'def' then l.def = v; l.last = nil
     elseif d.k == 'event' then
       local e = l.events[d.i]
@@ -1263,10 +1409,15 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     end
     perf_macro_apply(m, true)
   end
-  if d and d.lane == i and ig.IsItemDeactivated(ctx) then PMAC.drag = nil; perf_save('Change a macro') end
+  if d and d.lane == i and ig.IsItemDeactivated(ctx) then PMAC.drag = nil; if d.k ~= 'range' then perf_save('Change a macro') end end
   -- right-click: an event's flag (its name), a curve point being edited (remove it), a region being edited (the curve menu)
   if ig.IsItemClicked(ctx, 1) then
     local done = false
+    local rg = PMAC.range
+    if rg and i >= rg.l1 and i <= rg.l2 and mx >= px(rg.a) and mx <= px(rg.b) then
+      done = true
+      ig.OpenPopup(ctx, '##mrange' .. i)
+    end
     for ei, f in ipairs(flags) do
       if mx >= f[1] and mx <= f[3] and my >= f[2] and my <= f[4] then
         done = true
@@ -1294,6 +1445,14 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
       ig.OpenPopup(ctx, '##mctx' .. i)
     end
   end
+  if ig.BeginPopup(ctx, '##mrange' .. i) then
+    local has = #range_regions(m) > 0
+    if ig.MenuItem(ctx, 'Split region at selection', nil, false, has) then range_split(m) end
+    if ig.MenuItem(ctx, 'Copy region from selection', nil, false, has) then range_copy(m) end
+    ig.Separator(ctx)
+    if ig.MenuItem(ctx, 'Delete selection') then delete_selection(m) end
+    ig.EndPopup(ctx)
+  end
   if ig.BeginPopup(ctx, '##mctx' .. i) then
     local sel = PMAC.lane == i and PMAC.sel or nil
     local it = macro_item(l, sel)
@@ -1319,7 +1478,7 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
         end
         ig.Separator(ctx)
       end
-      if ig.MenuItem(ctx, 'Delete') then macro_delete(m, l, sel) end
+      if ig.MenuItem(ctx, 'Delete') then delete_selection(m) end
     end
     ig.EndPopup(ctx)
   end
@@ -1346,6 +1505,7 @@ local function draw_hscroll(gx, y, gw, ink)
   local dl = ig.GetWindowDrawList(ctx)
   local zx = PMAC.zx
   ig.DrawList_AddRectFilled(dl, gx, y, gx + gw, y + SB_H, (ink & 0xFFFFFF00) | 0x14, 4)
+  if zx <= 1.0001 then return end                               -- all of the travel is in view: nothing to scroll
   local tw = gw / zx
   ig.SetCursorScreenPos(ctx, gx, y)
   ig.InvisibleButton(ctx, '##mhs', gw, SB_H)
@@ -1393,6 +1553,7 @@ local function float_begin(m, i, l, lane_top, lh, gx, gw)
     x1 = clamp(px(pos), gx, gx + gw); x2 = x1                 -- nothing selected: at the macro's position
   end
   local fh = math.floor(ig.GetFrameHeight(ctx))
+  local nms = #msel_list(m)
   local editing = sel and PMAC.edit and PMAC.edit.lane == i and PMAC.edit.i == sel.i
   local rend, rok = region_room(l, pos)
   rend = math.min(rend, pos + 0.1)                              -- a new region is 10 % long at most
@@ -1403,7 +1564,9 @@ local function float_begin(m, i, l, lane_top, lh, gx, gw)
     { 'copy', 'Copy the ' .. (sel and sel.k or 'region or event') .. ' (select one first)', false, sel ~= nil, sep = true },
     { 'cut', 'Cut the ' .. (sel and sel.k or 'region or event') .. ' (select one first)', false, sel ~= nil },
     { 'paste', PMAC_CLIP and ('Paste the copied ' .. PMAC_CLIP.k .. ' in this lane, at the macro\'s position.') or 'Copy or cut a region or an event first.', false, PMAC_CLIP ~= nil } }
-  if sel and sel.k == 'region' then
+  if nms > 1 then
+    btns = { { 'trash', ('Delete the %d selected regions'):format(nms), false, true } }
+  elseif sel and sel.k == 'region' then
     local cvp = item.cv and curve_parse(item.cv)
     local q = editing and PMAC.edit.pt
     local haspt = editing and cvp and cvp.kind == 'pts'
@@ -1489,7 +1652,7 @@ local function float_begin(m, i, l, lane_top, lh, gx, gw)
     perf_save('Change a macro')
   elseif clicked == 'copy' then macro_copy(m, l, sel, false)
   elseif clicked == 'cut' then macro_copy(m, l, sel, true)
-  elseif clicked == 'trash' then macro_delete(m, l, sel); PMAC.fl = nil
+  elseif clicked == 'trash' then delete_selection(m); PMAC.fl = nil
   elseif clicked == 'pencil' then PMAC.edit = (not editing) and { lane = i, i = sel.i } or nil
   elseif clicked == 'ptdel' then
     local q = PMAC.edit.pt
@@ -1662,6 +1825,34 @@ function draw_perf_macro()
       draw_hscroll(gx, by + RULER_H + 2, gw, ink)
       ig.SetCursorScreenPos(ctx, lx, by + RULER_H + SB_H + 8)
       draw_toolbar(m, aw)
+      -- the mouse wheel scrolls along the travel when zoomed in (the sideways wheel, or Shift with the ordinary one), over the lanes and rulers
+      if PMAC.zx > 1.0001 then
+        local mx, my = ig.GetMousePos(ctx)
+        local wv, wh = ig.GetMouseWheel(ctx)
+        local dw = wh ~= 0 and wh or ((has_mod('shift') or has_mod('alt')) and wv or 0)
+        if dw ~= 0 and mx >= lx and mx <= lx + aw and my >= y0 and my <= by + RULER_H + SB_H + 4
+           and ig.IsWindowHovered(ctx, ig.HoveredFlags_ChildWindows()) then
+          local span = 1 / PMAC.zx
+          PMAC.off = clamp(PMAC.off - dw * span * 0.15, 0, math.max(0, 1 - span))
+        end
+      end
+      -- the keyboard: Cmd+C, Cmd+X, Cmd+V, Backspace and Delete (not while typing in a box or dragging)
+      if ig.IsWindowFocused(ctx, ig.FocusedFlags_RootAndChildWindows()) and not ig.IsAnyItemActive(ctx) and not confirm then
+        local l = m.lanes[PMAC.lane]
+        if has_mod('ctrl') then
+          if ig.IsKeyPressed(ctx, ig.Key_C(), false) then
+            if PMAC.range and not PMAC.sel then range_copy(m) elseif l then macro_copy(m, l, PMAC.sel, false) end
+          elseif ig.IsKeyPressed(ctx, ig.Key_X(), false) then
+            if l then macro_copy(m, l, PMAC.sel, true) end
+          elseif ig.IsKeyPressed(ctx, ig.Key_V(), false) then
+            if l then macro_paste(m, l) end
+          end
+        elseif ig.IsKeyPressed(ctx, ig.Key_Delete()) or ig.IsKeyPressed(ctx, ig.Key_Backspace()) then
+          delete_selection(m)
+        elseif ig.IsKeyPressed(ctx, ig.Key_Escape()) then
+          PMAC.range, PMAC.msel = nil, nil
+        end
+      end
       if PMAC.tree then
         ig.Separator(ctx)
         ig.TextDisabled(ctx, 'Add or remove parameters, in any rack.')
