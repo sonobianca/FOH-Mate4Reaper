@@ -705,6 +705,20 @@ local function region_piece(R, s, e)
   return region_from_points(list, s, e)
 end
 
+-- a region with its start moved to na and its end to nb, the curve staying where it is (cropped where the region gets shorter; where it
+-- gets longer, the end value goes on flat). R is left alone: a new region table is returned
+local function region_crop(R, na, nb)
+  local s, e = math.max(na, R.a), math.min(nb, R.b)
+  if e - s < 0.002 then return region_piece(R, na, nb) end
+  if na >= R.a - 1e-9 and nb <= R.b + 1e-9 then return region_piece(R, na, nb) end
+  local list = region_abs_points(region_piece(R, s, e))
+  if na < s - 1e-9 then table.insert(list, 1, { x = na, y = list[1].y, m = 'a' }) end
+  if nb > e + 1e-9 then list[#list + 1] = { x = nb, y = list[#list].y, m = 'a' } end
+  return region_from_points(list, na, nb)
+end
+local function region_set(R, N) R.a, R.b, R.v0, R.v1, R.cv = N.a, N.b, N.v0, N.v1, N.cv end
+local function region_snap(R) return { a = R.a, b = R.b, v0 = R.v0, v1 = R.v1, cv = R.cv } end
+
 -- N goes in; the regions it overlaps are split around it (mode 'split': the pieces left over keep their points) or become one region
 -- with N (mode 'combine': where the two overlap, the curves are averaged; every point of each keeps its type, and the points where
 -- one curve takes over from the other get a mixed type (angle in, smooth out...) so the shape next to them is kept)
@@ -1181,7 +1195,7 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     if PMAC.edit then PMAC.edit.pt = (hit and hit.mode == 'pt') and hit.q or nil end
     if hit and hit.mode then
       local r = hit.k == 'region' and l.regions[hit.i]
-      PMAC.drag = { lane = i, k = hit.k, i = hit.i, o = hit.o, mode = hit.mode, q = hit.q, p0 = pos_at(mx), a0 = r and r.a, b0 = r and r.b }
+      PMAC.drag = { lane = i, k = hit.k, i = hit.i, o = hit.o, orig = r and region_snap(r), orig2 = (hit.o and l.regions[hit.o]) and region_snap(l.regions[hit.o]) or nil, mode = hit.mode, q = hit.q, p0 = pos_at(mx), a0 = r and r.a, b0 = r and r.b }
     else
       PMAC.drag = nil
     end
@@ -1202,11 +1216,27 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
       local r = l.regions[d.i]
       if r then
         local lo, hi = region_limits(l, r)
-        if d.mode == 'a' then r.a = clamp(p, lo, r.b - 0.002)
+        local og = d.orig
+        if og and (d.mode == 'a' or d.mode == 'b') then        -- (from the region as it was when the drag began; Alt: crop the curve, else stretch it)
+          region_set(r, og)
+          if d.mode == 'a' then
+            local na = clamp(p, lo, og.b - 0.002)
+            if has_mod('alt') then region_set(r, region_crop(og, na, og.b)) else r.a = na end
+          else
+            local nb = clamp(p, og.a + 0.002, hi)
+            if has_mod('alt') then region_set(r, region_crop(og, og.a, nb)) else r.b = nb end
+          end
+        elseif d.mode == 'a' then r.a = clamp(p, lo, r.b - 0.002)
         elseif d.mode == 'b' then r.b = clamp(p, r.a + 0.002, hi)
         elseif d.mode == 'both' then                           -- the end of this region and the start of the next, together
           local o = l.regions[d.o]
-          if o then local np = clamp(p, r.a + 0.002, o.b - 0.002); r.b = np; o.a = np end
+          local og, og2 = d.orig, d.orig2
+          if o and og and og2 then                             -- the one that gets shorter is cropped, the other one stretched
+            local np = clamp(p, og.a + 0.002, og2.b - 0.002)
+            region_set(r, og); region_set(o, og2)
+            if np < og.b then region_set(r, region_crop(og, og.a, np)); o.a = np
+            else r.b = np; region_set(o, region_crop(og2, np, og2.b)) end
+          end
         elseif d.mode == 'vs' then set_end_value(r, 1, v)
         elseif d.mode == 've' then set_end_value(r, 2, v)
         elseif d.mode == 'move' then                           -- (across only: the box is as high as the lane)
