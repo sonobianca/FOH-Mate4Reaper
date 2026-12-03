@@ -1,1 +1,2 @@
 - [x] 374 (0.15.193) Macro editor as a timeline: lane boxes, rulers, grid, events, zooms, scroll bar passed (C243, C245, C246); regions redone as boxes (375).
+- [x] 375 (0.15.194) Regions as boxes etc: lane box drop-down passed (C248); the rest redone in 0.15.195 (376).

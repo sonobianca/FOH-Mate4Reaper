@@ -7,9 +7,10 @@
 -- Copyright (C) 2026 Bianca and the FOH-Mate contributors
 -- SPDX-License-Identifier: MIT
 
-PERF_MACROS = {}         -- { id, name, pos, lanes = { { tr, fx, idx, pname, on, hold, regions = { { a, b, lo, hi, cv, rev } }, events = { { x, v, name } } } } }
--- a region is a box on the travel: from a to b across, the values lo to hi up (0..1 of the parameter's range); inside, its curve
--- (cv: a curve text of curves.lua, nil = straight) gives the value, upward, or downward when rev
+PERF_MACROS = {}         -- { id, name, pos, lanes = { { tr, fx, idx, pname, on, hold, regions = { { a, b, v0, v1, cv } }, events = { { x, v, name } } } } }
+-- a region is a box on the travel, as high as the lane: from a to b across. Its curve (cv: a curve text of curves.lua, nil =
+-- straight) gives the value (0..1 of the parameter's range): for a straight or eased curve from v0 at the start to v1 at the end,
+-- for custom points as the points say (their first and last are the start and the end values).
 PMAC = { id = nil, win = false, P = { filter = '', sel = {}, order = {}, open = {}, win = false } }
 
 function perf_macro_find(id)
@@ -27,7 +28,7 @@ local function macros_encode()
     local lanes = {}
     for _, l in ipairs(m.lanes) do
       local regs = {}
-      for _, r in ipairs(l.regions) do regs[#regs + 1] = ('%.6f:%.6f:%.6f:%.6f:%d:%s'):format(r.a, r.b, r.lo, r.hi, r.rev and 1 or 0, mesc(r.cv or '')) end
+      for _, r in ipairs(l.regions) do regs[#regs + 1] = ('%.6f:%.6f:%.6f:%.6f:2:%s'):format(r.a, r.b, r.v0, r.v1, mesc(r.cv or '')) end
       local evs = {}
       for _, e in ipairs(l.events or {}) do evs[#evs + 1] = ('%.6f:%.6f:%s'):format(e.x, e.v, mesc(e.name)) end
       lanes[#lanes + 1] = table.concat({ l.tr, l.fx, tostring(l.idx), mesc(l.pname), l.on and '1' or '0', '0',
@@ -54,18 +55,25 @@ local function macros_decode(str)
             local a, b, v0, v1, rev, cv = tok:match('^([%d%.%-]+):([%d%.%-]+):([%d%.%-]+):([%d%.%-]+):?(%d?):?(.*)$')
             if a then
               v0, v1 = tonumber(v0), tonumber(v1)
-              if rev == '' then                                  -- (saved as a start and an end value: 0.15.185 - 0.15.193)
-                l.regions[#l.regions + 1] = { a = tonumber(a), b = tonumber(b), lo = math.min(v0, v1), hi = math.max(v0, v1), rev = v0 > v1 }
-              else
-                cv = perf_unesc(cv)
-                l.regions[#l.regions + 1] = { a = tonumber(a), b = tonumber(b), lo = v0, hi = v1, rev = rev == '1', cv = cv ~= '' and cv or nil }
-              end
+              cv = perf_unesc(cv)
+              local R = { a = tonumber(a), b = tonumber(b), v0 = v0, v1 = v1, cv = cv ~= '' and cv or nil }
+              if rev == '0' or rev == '1' then                   -- (0.15.194: a box with its lowest and highest values, and a direction)
+                local lo, hi, up = v0, v1, rev == '0'
+                R.v0, R.v1 = up and lo or hi, up and hi or lo
+                local c = R.cv and curve_parse(R.cv)
+                if c and c.kind == 'pts' then
+                  local pts = {}
+                  for q, pp in ipairs(c.pts) do pts[q] = { x = pp.x, y = lo + (up and pp.y or 1 - pp.y) * (hi - lo) } end
+                  R.cv = curve_spec({ kind = 'pts', smooth = c.smooth, pts = pts })
+                end
+              end                                               -- ('' : start and end values; '2': start and end values with a curve)
+              l.regions[#l.regions + 1] = R
             end
           end
           for x, v, nm in (f[9] or ''):gmatch('([%d%.%-]+):([%d%.%-]+):([^/:]*)') do
             l.events[#l.events + 1] = { x = tonumber(x), v = tonumber(v), name = perf_unesc(nm) }
           end
-          if #l.regions == 0 and #l.events == 0 then l.regions[1] = { a = 0, b = 1, lo = 0, hi = 1, rev = false } end
+          if #l.regions == 0 and #l.events == 0 then l.regions[1] = { a = 0, b = 1, v0 = 0, v1 = 1 } end
           m.lanes[#m.lanes + 1] = l
         end
       end
@@ -104,15 +112,12 @@ end
 -- Inside a region: along the region. Elsewhere: the value of the last thing to the left (the end of a region, or an
 -- event: it changes the value at its place and the value holds after it); before everything, the first thing's value.
 -- A lane set to 'leave alone' gives nothing outside its regions, except after an event.
--- the value a region gives at x (0..1 along it): its curve, between its lowest and its highest value
+-- the value a region gives at x (0..1 along it)
 function perf_macro_region_value(r, x)
-  local y = x
-  if r.cv then
-    local cv = curve_parse(r.cv)
-    if cv then y = curve_eval(cv, x) end
-  end
-  if r.rev then y = 1 - y end
-  return clamp(r.lo + y * (r.hi - r.lo), 0, 1)
+  local cv = r.cv and curve_parse(r.cv)
+  if cv and cv.kind == 'pts' then return clamp(curve_eval(cv, x), 0, 1) end
+  local sh = cv and curve_eval(cv, x) or x
+  return clamp(r.v0 + (r.v1 - r.v0) * sh, 0, 1)
 end
 
 function perf_macro_lane_value(l, pos)
@@ -267,7 +272,7 @@ PMAC_TREE = {
       for i, l in ipairs(m.lanes) do if l.fx == t.guid and l.idx == t.idx then at = i; break end end
       if adding and not at then
         m.lanes[#m.lanes + 1] = { tr = guid, fx = t.guid, idx = t.idx, pname = t.name, on = true, hold = 'edge',
-                                  regions = { { a = 0, b = 1, lo = 0, hi = 1, rev = false } }, events = {} }
+                                  regions = { { a = 0, b = 1, v0 = 0, v1 = 1 } }, events = {} }
       elseif not adding and at then
         table.remove(m.lanes, at)
       end
@@ -334,30 +339,40 @@ local function lane_base_color(tr, l)
   return param_row_color(fx_color(tr, l.fx, track_color(tr)), { pname = l.pname })
 end
 
--- a trash can in brushed metal, on whole pixels: the lid and handle in light grey, the can in three greys (lit left, body, shaded
--- right) with dark grooves. a: its opacity (0..255).
+-- a paper basket in brushed metal, on whole pixels: it narrows toward the bottom, a rim at the top, grooves down its side, a
+-- sheet of paper sticking out. Lit from the left. a: its opacity (0..255).
 local function draw_trash_metal(dl, x, y, s, a)
   local X0, Y0, S = math.floor(x + 0.5), math.floor(y + 0.5), math.floor(s + 0.5)
-  local w = math.max(8, math.floor(S * 0.4) // 2 * 2)
   local cx = X0 + S // 2
-  local top = Y0 + math.floor(S * 0.22)
-  local bot = Y0 + S - math.floor(S * 0.2)
-  local hw = w // 2
-  local light, mid, dark, groove = (0xF4F4F4 << 8) | a, (0xB6B6B6 << 8) | a, (0x6A6A6A << 8) | a, (0x3A3A3A << 8) | a
-  local edge = (0x202020 << 8) | a
+  local light, mid, dark, groove = (0xF2F2F2 << 8) | a, (0xB4B4B4 << 8) | a, (0x686868 << 8) | a, (0x383838 << 8) | a
+  local paper, edge = (0xFFFFFF << 8) | a, (0x202020 << 8) | a
+  local top = Y0 + math.floor(S * 0.3)                       -- the rim
+  local bot = Y0 + S - math.floor(S * 0.14)
+  local hwt = math.max(5, math.floor(S * 0.34))              -- half width at the top, at the bottom
+  local hwb = math.max(3, hwt - math.max(2, math.floor(S * 0.1)))
   local function rect(x1, y1, x2, y2, col) ig.DrawList_AddRectFilled(dl, x1, y1, x2, y2, col) end
-  rect(cx - 2, top, cx + 2, top + 2, mid)                          -- the handle
-  rect(cx - 2, top, cx + 2, top + 1, light)
-  rect(cx - hw - 2, top + 2, cx + hw + 2, top + 5, mid)            -- the lid: a lit top, a shaded underside
-  rect(cx - hw - 2, top + 2, cx + hw + 2, top + 3, light)
-  rect(cx - hw - 2, top + 4, cx + hw + 2, top + 5, dark)
-  local c0 = top + 6
-  rect(cx - hw, c0, cx + hw, bot, mid)                             -- the can
-  rect(cx - hw, c0, cx - hw + 2, bot, light)
-  rect(cx + hw - 2, c0, cx + hw, bot, dark)
-  rect(cx - hw, bot - 1, cx + hw, bot, dark)
-  for _, gxx in ipairs({ cx - 3, cx, cx + 2 }) do rect(gxx - (gxx == cx and 0 or 0), c0 + 3, gxx + 1, bot - 3, groove) end
-  ig.DrawList_AddRect(dl, cx - hw - 0.5, c0 - 0.5, cx + hw + 0.5, bot + 0.5, edge, 0, 0, 1)
+  -- the paper, behind the rim
+  rect(cx - hwt + 2, Y0 + math.floor(S * 0.1), cx - 1, top, paper)
+  rect(cx + 1, Y0 + math.floor(S * 0.18), cx + hwt - 3, top, (0xDADADA << 8) | a)
+  -- the body, a row at a time
+  local rows = bot - (top + 3)
+  for r = 0, rows - 1 do
+    local hw = hwt - math.floor((hwt - hwb) * r / math.max(1, rows - 1) + 0.5)
+    local yy = top + 3 + r
+    rect(cx - hw, yy, cx + hw, yy + 1, mid)
+    rect(cx - hw, yy, cx - hw + 2, yy + 1, light)            -- lit side
+    rect(cx + hw - 2, yy, cx + hw, yy + 1, dark)             -- shaded side
+    for _, g in ipairs({ -0.45, 0, 0.45 }) do                -- the grooves
+      local gxx = cx + math.floor(g * hw)
+      if r > 1 and r < rows - 2 then rect(gxx, yy, gxx + 1, yy + 1, groove) end
+    end
+  end
+  rect(cx - hwb, bot - 1, cx + hwb, bot, dark)               -- the bottom edge
+  -- the rim: a lit bar with a shaded underside
+  rect(cx - hwt - 1, top, cx + hwt + 1, top + 3, mid)
+  rect(cx - hwt - 1, top, cx + hwt + 1, top + 1, light)
+  rect(cx - hwt - 1, top + 2, cx + hwt + 1, top + 3, dark)
+  ig.DrawList_AddRect(dl, cx - hwt - 1.5, top - 0.5, cx + hwt + 1.5, top + 3.5, edge, 0, 0, 1)
 end
 
 -- a square toolbar button in the look of the XY pad's (perf_xy_icon_button): shape 'event', 'region' or 'trash'. Returns true when clicked.
@@ -373,21 +388,24 @@ local function macro_icon_button(id, shape, enabled, tip)
   local col = (ink & 0xFFFFFF00) | a
   ig.DrawList_AddRectFilled(dl, x, y, x + sz, y + sz, (ink & 0xFFFFFF00) | ((hov and enabled) and 0x30 or 0x18), 4)
   ig.DrawList_AddRect(dl, x, y, x + sz, y + sz, (ink & 0xFFFFFF00) | ((hov and enabled) and 0xC0 or 0x70), 4, 0, 1)
-  local function plus(cx, cy, r)                                        -- the little green +
-    local g = (0x40D060 << 8) | a
-    ig.DrawList_AddRectFilled(dl, cx - r, cy - 1, cx + r + 1, cy + 1, g)
-    ig.DrawList_AddRectFilled(dl, cx - 1, cy - r, cx + 1, cy + r + 1, g)
+  local function plus()                                                  -- a small green disc with a white + in it, at the bottom right
+    local cx, cy, r = math.floor(x + sz * 0.72) + 0.5, math.floor(y + sz * 0.72) + 0.5, math.max(4, sz * 0.22)
+    ig.DrawList_AddCircleFilled(dl, cx, cy, r, (0x2FB050 << 8) | a, 0)
+    ig.DrawList_AddCircle(dl, cx, cy, r, (0x0E5A24 << 8) | a, 0, 1)
+    local w = (0xFFFFFF << 8) | a
+    ig.DrawList_AddRectFilled(dl, cx - r * 0.55, cy - 0.5, cx + r * 0.55, cy + 0.5, w)
+    ig.DrawList_AddRectFilled(dl, cx - 0.5, cy - r * 0.55, cx + 0.5, cy + r * 0.55, w)
   end
   if shape == 'trash' then
     draw_trash_metal(dl, x, y, sz, a)
   elseif shape == 'event' then                                           -- a yellow triangle flag on a pole
-    local px = math.floor(x + sz * 0.3) + 0.5
-    ig.DrawList_AddLine(dl, px, y + sz * 0.16, px, y + sz * 0.84, col, 1.5)
-    ig.DrawList_AddTriangleFilled(dl, px, y + sz * 0.16, px + sz * 0.4, y + sz * 0.3, px, y + sz * 0.44, (0xFFC830 << 8) | a)
-    ig.DrawList_AddTriangle(dl, px, y + sz * 0.16, px + sz * 0.4, y + sz * 0.3, px, y + sz * 0.44, (0x604000 << 8) | a, 1)
-    plus(x + sz * 0.74, y + sz * 0.72, 3)
+    local px = math.floor(x + sz * 0.28) + 0.5
+    ig.DrawList_AddLine(dl, px, y + sz * 0.14, px, y + sz * 0.86, col, 1.5)
+    ig.DrawList_AddTriangleFilled(dl, px, y + sz * 0.14, px + sz * 0.42, y + sz * 0.29, px, y + sz * 0.44, (0xFFC830 << 8) | a)
+    ig.DrawList_AddTriangle(dl, px, y + sz * 0.14, px + sz * 0.42, y + sz * 0.29, px, y + sz * 0.44, (0x604000 << 8) | a, 1)
+    plus()
   else                                                                   -- a box with a curve in it
-    local l, t, r, b = x + sz * 0.14, y + sz * 0.2, x + sz * 0.8, y + sz * 0.74
+    local l, t, r, b = x + sz * 0.14, y + sz * 0.18, x + sz * 0.76, y + sz * 0.7
     ig.DrawList_AddRect(dl, l, t, r, b, col, 1, 0, 1.5)
     local pts = {}
     for i = 0, 10 do
@@ -396,33 +414,53 @@ local function macro_icon_button(id, shape, enabled, tip)
       pts[#pts + 1] = { l + 2 + u * (r - l - 4), b - 2 - v * (b - t - 4) }
     end
     for i = 1, #pts - 1 do ig.DrawList_AddLine(dl, pts[i][1], pts[i][2], pts[i + 1][1], pts[i + 1][2], col, 1.5) end
-    plus(x + sz * 0.76, y + sz * 0.76, 3)
+    plus()
   end
   if hov and tip then ig.SetTooltip(ctx, tip) end
   return clicked
 end
 
--- the lane the other way: every region's values mirror (the curve goes the other way up) and so do the events'
-local function invert_lane(l)
-  for _, r in ipairs(l.regions) do r.lo, r.hi, r.rev = 1 - r.hi, 1 - r.lo, not r.rev end
-  for _, e in ipairs(l.events or {}) do e.v = 1 - e.v end
+-- a region the other way along the travel: its curve is read backwards (the start and end values swap, an ease in becomes an
+-- ease out, custom points are mirrored)
+local function reverse_region(r)
+  local cv = r.cv and curve_parse(r.cv)
+  if cv and cv.kind == 'pts' then
+    local pts = {}
+    for q = #cv.pts, 1, -1 do pts[#pts + 1] = { x = 1 - cv.pts[q].x, y = cv.pts[q].y } end
+    r.cv = curve_spec({ kind = 'pts', smooth = cv.smooth, pts = pts })
+  else
+    r.v0, r.v1 = r.v1, r.v0
+    if cv then r.cv = curve_spec({ kind = cv.kind == 'in' and 'out' or 'in', k = cv.k }) end
+  end
+end
+
+-- the whole lane the other way along the travel: its regions and events change places, and the curves are read backwards
+local function reverse_lane(l)
+  for _, r in ipairs(l.regions) do
+    reverse_region(r)
+    r.a, r.b = 1 - r.b, 1 - r.a
+  end
+  for _, e in ipairs(l.events or {}) do e.x = 1 - e.x end
 end
 
 -- the curve kinds of a region, in the menu of the region being edited
 local function curve_menu(r)
   local cv = r.cv and curve_parse(r.cv)
   local function set(spec) r.cv = spec; perf_save('Change a macro') end
+  local function plain()                                     -- leaving custom points: their first and last values stay the start and the end
+    if cv and cv.kind == 'pts' then r.v0, r.v1 = cv.pts[1].y, cv.pts[#cv.pts].y end
+  end
   local kinds = { { nil, 'Linear' }, { 'in', 'Ease in' }, { 'out', 'Ease out' }, { 'pts', 'Custom points' } }
   for _, o in ipairs(kinds) do
     if ig.MenuItem(ctx, o[2], nil, (cv and cv.kind or nil) == o[1]) then
-      if not o[1] then set(nil)
+      if not o[1] then plain(); set(nil)
       elseif o[1] == 'pts' then
         if not (cv and cv.kind == 'pts') then
           local pts = {}
-          for i = 0, 4 do pts[#pts + 1] = { x = i / 4, y = cv and curve_eval(cv, i / 4) or i / 4 } end
+          for i = 0, 4 do pts[#pts + 1] = { x = i / 4, y = perf_macro_region_value(r, i / 4) } end
           set(curve_spec({ kind = 'pts', smooth = true, pts = pts }))
         end
-      else set(curve_spec({ kind = o[1], k = cv and cv.k or 2.5 })) end
+      else plain(); set(curve_spec({ kind = o[1], k = cv and cv.k or 2.5 })) end
     end
   end
   if cv and cv.kind ~= 'pts' then
@@ -438,11 +476,29 @@ local function curve_menu(r)
   ig.TextDisabled(ctx, 'Saved curves')
   for li, list in ipairs({ CURVE_EXAMPLES, curve_lib() }) do
     for i, c in ipairs(list) do
-      if ig.MenuItem(ctx, c[1] .. '##msv' .. li .. ':' .. i, nil, r.cv == c[2]) then set(c[2]) end
+      if ig.MenuItem(ctx, c[1] .. '##msv' .. li .. ':' .. i, nil, r.cv == c[2]) then plain(); set(c[2]) end
     end
   end
   ig.Separator(ctx)
   if cv and ig.MenuItem(ctx, 'Save this curve...') then curve_prompt_save(r.cv) end
+end
+
+-- the points of a region's curve with a point changed or removed, as a new curve text (custom points only)
+local function with_points(r, change)
+  local cv = r.cv and curve_parse(r.cv)
+  if not (cv and cv.kind == 'pts') then return false end
+  local pts = {}
+  for q, pp in ipairs(cv.pts) do pts[q] = { x = pp.x, y = pp.y } end
+  change(pts)
+  r.cv = curve_spec({ kind = 'pts', smooth = cv.smooth, pts = pts })
+  return true
+end
+
+-- the start value (which = 1) or the end value (2) of a region, set
+local function set_end_value(r, which, v)
+  if not with_points(r, function(pts) pts[which == 1 and 1 or #pts].y = v end) then
+    if which == 1 then r.v0 = v else r.v1 = v end
+  end
 end
 
 -- one lane: its info box (left, fixed) and its graph (the timeline, scrolled and zoomed)
@@ -480,10 +536,10 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   ig.DrawList_AddRect(dl, tx0, ty0, tx0 + fh, ty0 + fh, (rc.ink & 0xFFFFFF00) | (thov and 0xC0 or 0x60), 3, 0, thov and 1.5 or 1)
   draw_trash_metal(dl, tx0, ty0, fh, 0xFF)
   if thov then ig.SetTooltip(ctx, 'Remove this lane from the macro') end
-  -- invert: the lane goes the other way (the arrow the XY pad uses)
+  -- reverse: the lane the other way along the travel (the arrow the XY pad uses)
   ig.SetCursorScreenPos(ctx, tx0, ty0 + fh + 3)
-  if return_button('##minv' .. i, false, fh, 'Invert the lane: its regions and events go the other way up') then
-    invert_lane(l); l.last = nil; perf_macro_apply(m, true); perf_save('Change a macro')
+  if return_button('##minv' .. i, false, fh, 'Reverse the lane: its regions, events and curves go the other way along the travel') then
+    reverse_lane(l); l.last = nil; perf_macro_apply(m, true); perf_save('Change a macro')
   end
 
   local nx = lx + 4 + fh + 8
@@ -547,15 +603,13 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   end
   local lc = param_name_color(base, dark)
   local editing = PMAC.edit and PMAC.edit.lane == i and PMAC.edit.i
-  -- the regions: a box (the span across, the lowest to the highest value up) with its curve inside and a grip on each side
-  local function box_of(r) return px(r.a), vy(r.hi), px(r.b), vy(r.lo) end
+  -- the regions: a box as high as the lane, its curve inside, a grip in the middle of each side, a handle at the start value and the end value
+  local top, bot = ly + 2, ly + 2 + hh
   for ri, r in ipairs(l.regions) do
     local sel = selected and PMAC.sel and PMAC.sel.k == 'region' and PMAC.sel.i == ri
-    local bx1, by1, bx2, by2 = box_of(r)
-    ig.DrawList_AddRectFilled(dl, bx1, by1, bx2, by2, (lc & 0xFFFFFF00) | (sel and 0x30 or 0x18), 3)
-    ig.DrawList_AddRect(dl, bx1, by1, bx2, by2, (lc & 0xFFFFFF00) | (sel and 0xFF or 0x90), 3, 0, sel and 2 or 1)
-    -- its curve: inside the box
-    local px0 = nil
+    local bx1, bx2 = px(r.a), px(r.b)
+    ig.DrawList_AddRectFilled(dl, bx1, top, bx2, bot, (lc & 0xFFFFFF00) | (sel and 0x30 or 0x18), 3)
+    ig.DrawList_AddRect(dl, bx1, top, bx2, bot, (lc & 0xFFFFFF00) | (sel and 0xFF or 0x90), 3, 0, sel and 2 or 1)
     local n = math.max(8, math.min(96, math.floor((bx2 - bx1) / 3)))
     local prev
     for q = 0, n do
@@ -564,23 +618,22 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
       if prev then ig.DrawList_AddLine(dl, prev[1], prev[2], cx, cy, lc, 2) end
       prev = { cx, cy }
     end
-    -- the grips: the sides (start and end), the top and the bottom (the values)
     local gcol = (lc & 0xFFFFFF00) | (sel and 0xFF or 0xC0)
-    local mxm, mym = (bx1 + bx2) / 2, (by1 + by2) / 2
-    local gh = math.min(18, (by2 - by1) * 0.6)
+    local mym = (top + bot) / 2
+    local gh = math.min(18, hh * 0.3)
     ig.DrawList_AddRectFilled(dl, bx1 - 2, mym - gh / 2, bx1 + 2, mym + gh / 2, gcol, 2)
     ig.DrawList_AddRectFilled(dl, bx2 - 2, mym - gh / 2, bx2 + 2, mym + gh / 2, gcol, 2)
-    local gwid = math.min(18, (bx2 - bx1) * 0.6)
-    ig.DrawList_AddRectFilled(dl, mxm - gwid / 2, by1 - 2, mxm + gwid / 2, by1 + 2, gcol, 2)
-    ig.DrawList_AddRectFilled(dl, mxm - gwid / 2, by2 - 2, mxm + gwid / 2, by2 + 2, gcol, 2)
-    -- editing its curve: the points
-    if editing == ri then
+    for _, h in ipairs({ { bx1, perf_macro_region_value(r, 0) }, { bx2, perf_macro_region_value(r, 1) } }) do
+      ig.DrawList_AddCircleFilled(dl, h[1], vy(h[2]), sel and 6 or 5, lc)
+      ig.DrawList_AddCircle(dl, h[1], vy(h[2]), sel and 6 or 5, bg, 0, 1.5)
+    end
+    if editing == ri then                                    -- editing its curve: the points between the start and the end
       local cv = r.cv and curve_parse(r.cv)
       if cv and cv.kind == 'pts' then
-        for _, p in ipairs(cv.pts) do
-          local yy = r.rev and 1 - p.y or p.y
-          ig.DrawList_AddCircleFilled(dl, bx1 + p.x * (bx2 - bx1), vy(r.lo + yy * (r.hi - r.lo)), 4.5, 0xFFFFFFFF)
-          ig.DrawList_AddCircle(dl, bx1 + p.x * (bx2 - bx1), vy(r.lo + yy * (r.hi - r.lo)), 4.5, 0x202020FF, 0, 1.5)
+        for q = 2, #cv.pts - 1 do
+          local p = cv.pts[q]
+          ig.DrawList_AddCircleFilled(dl, bx1 + p.x * (bx2 - bx1), vy(p.y), 4.5, 0xFFFFFFFF)
+          ig.DrawList_AddCircle(dl, bx1 + p.x * (bx2 - bx1), vy(p.y), 4.5, 0x202020FF, 0, 1.5)
         end
       end
     end
@@ -623,19 +676,19 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     ig.DrawList_AddRectFilled(dl, lx, ly, gx + gw, ly + hh + 4, wb, 4)
   end
 
-  ---- the mouse on the graph: events (flag, dot), then a region's sides, top and bottom, its curve's points, then its box, then the lane
+  ---- the mouse on the graph: events (flag, dot), then a region's start and end values, its sides, its curve's points, its box, the lane
   ig.SetCursorScreenPos(ctx, gx, ly)
   ig.InvisibleButton(ctx, '##mg' .. i, gw, hh + 4)
   local mx, my = ig.GetMousePos(ctx)
   local function pos_at(xx) return clamp(off + (xx - gx) / (zx * gw), 0, 1) end
-  local function val_at(yy) return clamp(1 - (yy - (ly + 2)) / hh, 0, 1) end
-  local function point_at(r)                                  -- the point of the curve being edited under the pointer
+  local function val_at(yy) return clamp(1 - (yy - top) / hh, 0, 1) end
+  local function point_at(r)                                  -- a point of the curve being edited, between its ends, under the pointer
     local cv = r.cv and curve_parse(r.cv)
     if not (cv and cv.kind == 'pts') then return nil end
-    local bx1, _, bx2 = box_of(r)
-    for q, p in ipairs(cv.pts) do
-      local yy = r.rev and 1 - p.y or p.y
-      if (mx - (bx1 + p.x * (bx2 - bx1))) ^ 2 + (my - vy(r.lo + yy * (r.hi - r.lo))) ^ 2 < 64 then return q end
+    local bx1, bx2 = px(r.a), px(r.b)
+    for q = 2, #cv.pts - 1 do
+      local p = cv.pts[q]
+      if (mx - (bx1 + p.x * (bx2 - bx1))) ^ 2 + (my - vy(p.y)) ^ 2 < 64 then return q end
     end
   end
   if ig.IsItemActivated(ctx) then
@@ -648,41 +701,27 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     end
     if not hit then
       for ri, r in ipairs(l.regions) do
-        local bx1, by1, bx2, by2 = box_of(r)
-        if editing == ri then
-          local q = point_at(r)
-          if q then hit = { k = 'region', i = ri, mode = 'pt', q = q }; break end
-        end
-        local inx, iny = mx >= bx1 - 5 and mx <= bx2 + 5, my >= by1 - 5 and my <= by2 + 5
-        if inx and iny then
-          if math.abs(mx - bx1) <= 5 and my >= by1 - 5 and my <= by2 + 5 then hit = { k = 'region', i = ri, mode = 'a' }
-          elseif math.abs(mx - bx2) <= 5 then hit = { k = 'region', i = ri, mode = 'b' }
-          elseif math.abs(my - by1) <= 5 and mx >= bx1 and mx <= bx2 then hit = { k = 'region', i = ri, mode = 'hi' }
-          elseif math.abs(my - by2) <= 5 and mx >= bx1 and mx <= bx2 then hit = { k = 'region', i = ri, mode = 'lo' }
-          elseif mx >= bx1 and mx <= bx2 and my >= by1 and my <= by2 then
-            hit = { k = 'region', i = ri, mode = 'move' }
-            if editing == ri then                              -- editing its points: a click in the box adds one there
-              local cv = r.cv and curve_parse(r.cv)
-              if cv and cv.kind == 'pts' then
-                local xv = (mx - bx1) / math.max(1, bx2 - bx1)
-                local yd = clamp((val_at(my) - r.lo) / math.max(1e-6, r.hi - r.lo), 0, 1)
-                local yb = r.rev and 1 - yd or yd
-                local pts = {}
-                for q, p in ipairs(cv.pts) do pts[q] = { x = p.x, y = p.y } end
-                local at
-                for q = 2, #pts do if xv < pts[q].x then at = q; break end end
-                if at and xv - pts[at - 1].x > 0.01 and pts[at].x - xv > 0.01 then
-                  table.insert(pts, at, { x = xv, y = yb })
-                  r.cv = curve_spec({ kind = 'pts', smooth = cv.smooth, pts = pts })
-                  hit = { k = 'region', i = ri, mode = 'pt', q = at }
-                else
-                  hit.mode = nil
-                end
-              end
-            end
+        local bx1, bx2 = px(r.a), px(r.b)
+        if (mx - bx1) ^ 2 + (my - vy(perf_macro_region_value(r, 0))) ^ 2 <= 80 then hit = { k = 'region', i = ri, mode = 'vs' }
+        elseif (mx - bx2) ^ 2 + (my - vy(perf_macro_region_value(r, 1))) ^ 2 <= 80 then hit = { k = 'region', i = ri, mode = 've' }
+        elseif editing == ri and point_at(r) then hit = { k = 'region', i = ri, mode = 'pt', q = point_at(r) }
+        elseif math.abs(mx - bx1) <= 5 and my >= top - 5 and my <= bot + 5 then hit = { k = 'region', i = ri, mode = 'a' }
+        elseif math.abs(mx - bx2) <= 5 and my >= top - 5 and my <= bot + 5 then hit = { k = 'region', i = ri, mode = 'b' }
+        elseif mx >= bx1 and mx <= bx2 and my >= top and my <= bot then
+          hit = { k = 'region', i = ri, mode = 'move' }
+          if editing == ri then                                -- editing its points: a click in the box adds one there
+            local xv = (mx - bx1) / math.max(1, bx2 - bx1)
+            local at
+            with_points(r, function(pts)
+              for q = 2, #pts do if xv < pts[q].x then at = q; break end end
+              if at and xv - pts[at - 1].x > 0.01 and pts[at].x - xv > 0.01 then
+                table.insert(pts, at, { x = xv, y = val_at(my) })
+              else at = nil end
+            end)
+            if at then hit.mode, hit.q = 'pt', at end
           end
-          if hit then break end
         end
+        if hit then break end
       end
     end
     if hit and hit.k == 'region' and editing ~= hit.i then PMAC.edit = nil end
@@ -690,8 +729,7 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     PMAC.sel = hit and { k = hit.k, i = hit.i } or nil
     if hit and hit.mode then
       local r = hit.k == 'region' and l.regions[hit.i]
-      PMAC.drag = { lane = i, k = hit.k, i = hit.i, mode = hit.mode, q = hit.q, p0 = pos_at(mx), v0 = val_at(my),
-                    a0 = r and r.a, b0 = r and r.b, lo0 = r and r.lo, hi0 = r and r.hi }
+      PMAC.drag = { lane = i, k = hit.k, i = hit.i, mode = hit.mode, q = hit.q, p0 = pos_at(mx), a0 = r and r.a, b0 = r and r.b }
     else
       PMAC.drag = nil
     end
@@ -712,28 +750,22 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
         local lo, hi = region_limits(l, r)
         if d.mode == 'a' then r.a = clamp(p, lo, r.b - 0.002)
         elseif d.mode == 'b' then r.b = clamp(p, r.a + 0.002, hi)
-        elseif d.mode == 'hi' then r.hi = clamp(v, r.lo + 0.01, 1)
-        elseif d.mode == 'lo' then r.lo = clamp(v, 0, r.hi - 0.01)
-        elseif d.mode == 'move' then
+        elseif d.mode == 'vs' then set_end_value(r, 1, v)
+        elseif d.mode == 've' then set_end_value(r, 2, v)
+        elseif d.mode == 'move' then                           -- (across only: the box is as high as the lane)
           local w = d.b0 - d.a0
           local na = clamp(d.a0 + (p - d.p0), lo, math.max(lo, hi - w))
           r.a, r.b = na, na + w
-          local dv = clamp(v - d.v0, -d.lo0, 1 - d.hi0)
-          r.lo, r.hi = d.lo0 + dv, d.hi0 + dv
         elseif d.mode == 'pt' then
-          local cv = r.cv and curve_parse(r.cv)
-          if cv and cv.kind == 'pts' and cv.pts[d.q] then
-            local pts = {}
-            for q, pp in ipairs(cv.pts) do pts[q] = { x = pp.x, y = pp.y } end
+          with_points(r, function(pts)
             local pt = pts[d.q]
-            local yd = clamp((v - r.lo) / math.max(1e-6, r.hi - r.lo), 0, 1)
+            if not pt then return end
             if d.q > 1 and d.q < #pts then
-              local xv = clamp(((mx - px(r.a)) / math.max(1, px(r.b) - px(r.a))), 0, 1)
+              local xv = clamp((mx - px(r.a)) / math.max(1, px(r.b) - px(r.a)), 0, 1)
               pt.x = clamp(xv, pts[d.q - 1].x + 0.01, pts[d.q + 1].x - 0.01)
             end
-            pt.y = r.rev and 1 - yd or yd
-            r.cv = curve_spec({ kind = 'pts', smooth = cv.smooth, pts = pts })
-          end
+            pt.y = v
+          end)
         end
       end
     end
@@ -756,29 +788,24 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     if not done and editing then
       local r = l.regions[editing]
       local q = r and point_at(r)
-      local cv = r and r.cv and curve_parse(r.cv)
-      if q and cv and q > 1 and q < #cv.pts then
-        local pts = {}
-        for qq, pp in ipairs(cv.pts) do pts[qq] = { x = pp.x, y = pp.y } end
-        table.remove(pts, q)
-        r.cv = curve_spec({ kind = 'pts', smooth = cv.smooth, pts = pts })
+      if q then
+        with_points(r, function(pts) table.remove(pts, q) end)
         perf_macro_apply(m, true); perf_save('Change a macro')
-      elseif r then
-        local bx1, by1, bx2, by2 = box_of(r)
-        if mx >= bx1 and mx <= bx2 and my >= by1 and my <= by2 then ig.OpenPopup(ctx, '##mcvm' .. i) end
+      elseif r and mx >= px(r.a) and mx <= px(r.b) then
+        ig.OpenPopup(ctx, '##mcvm' .. i)
       end
     end
   end
   if ig.BeginPopup(ctx, '##mcvm' .. i) then
     local r = editing and l.regions[editing]
-    if r then curve_menu(r) end
+    if r then curve_menu(r); perf_macro_apply(m, true) end
     ig.EndPopup(ctx)
   end
   if ig.IsItemHovered(ctx) then
     for ei, f in ipairs(flags) do
       if mx >= f[1] and mx <= f[3] and my >= f[2] and my <= f[4] then ig.SetTooltip(ctx, 'Drag to move the event. Right-click: rename it.') end
     end
-    if editing then ig.SetTooltip(ctx, 'Editing the curve: click in the box to add a point (Custom points), drag a point, right-click a point to remove it, right-click in the box for the curve menu.') end
+    if editing then ig.SetTooltip(ctx, 'Editing the curve: click in the box to add a point (Custom points), drag a point, right-click a point to remove it, right-click in the box for the curve menu. The big dots are the start and the end values.') end
   end
 end
 
@@ -804,8 +831,7 @@ local function selected_lane(m) return m.lanes[PMAC.lane] end
 local function draw_toolbar(m, aw)
   local l = selected_lane(m)
   local pos = m.pos or 0
-  local function off_if(cond) if not cond and ig.BeginDisabled then ig.BeginDisabled(ctx, true) end end
-  local function end_off(cond) if not cond and ig.EndDisabled then ig.EndDisabled(ctx) end end
+  local fh = math.floor(ig.GetFrameHeight(ctx))
 
   -- an event at the macro's position, with the value the lane has there
   if macro_icon_button('mevt', 'event', l ~= nil, 'Add an event in the selected lane, at the macro\'s position: the value changes at once when the control passes it.') and l then
@@ -835,7 +861,7 @@ local function draw_toolbar(m, aw)
   end
   if macro_icon_button('mreg', 'region', rok, rok and 'Add a region in the selected lane: from the macro\'s position to the end of the travel, or to the next region or event.'
                          or 'Put the macro\'s position (the red line) where the region starts: not inside another region, and not at the end.') and l then
-    l.regions[#l.regions + 1] = { a = pos, b = rend, lo = 0, hi = 1, rev = false }
+    l.regions[#l.regions + 1] = { a = pos, b = rend, v0 = 0, v1 = 1 }
     PMAC.sel, PMAC.edit = { k = 'region', i = #l.regions }, nil
     perf_macro_apply(m, true)
     perf_save('Change a macro')
@@ -852,17 +878,13 @@ local function draw_toolbar(m, aw)
   end
   ig.SameLine(ctx)
 
-  -- reverse: the region's curve goes the other way up
+  -- reverse: the selected region's curve is read the other way (the arrow the XY pad uses)
   local can_rev = l ~= nil and PMAC.sel ~= nil and PMAC.sel.k == 'region' and l.regions[PMAC.sel.i] ~= nil
-  off_if(can_rev)
-  if ig.Button(ctx, 'Reverse') and can_rev then
-    local r = l.regions[PMAC.sel.i]
-    r.rev = not r.rev
+  if return_button('##mrev', false, fh, can_rev and 'Reverse the selected region: its curve goes the other way along the travel.' or 'Select a region to reverse its curve.', not can_rev) and can_rev then
+    reverse_region(l.regions[PMAC.sel.i])
     perf_macro_apply(m, true)
     perf_save('Change a macro')
   end
-  end_off(can_rev)
-  if ig.IsItemHovered(ctx, ig.HoveredFlags_AllowWhenDisabled()) then ig.SetTooltip(ctx, 'Reverse the selected region: its curve goes the other way up.') end
 
   -- the zooms, at the right
   local zw = 110
