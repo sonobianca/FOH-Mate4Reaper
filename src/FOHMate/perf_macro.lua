@@ -7,7 +7,7 @@
 -- Copyright (C) 2026 Bianca and the FOH-Mate contributors
 -- SPDX-License-Identifier: MIT
 
-PERF_MACROS = {}         -- { id, name, pos, lanes = { { tr, fx, idx, pname, on, hold, regions = { { a, b, v0, v1, cv } }, events = { { x, v, name } } } } }
+PERF_MACROS = {}         -- { id, name, pos, lanes = { { tr, fx, idx, pname, on, hold, def, regions = { { a, b, v0, v1, cv } }, events = { { x, v, name } } } } }
 -- a region is a box on the travel, as high as the lane: from a to b across. Its curve (cv: a curve text of curves.lua, nil =
 -- straight) gives the value (0..1 of the parameter's range): for a straight or eased curve from v0 at the start to v1 at the end,
 -- for custom points as the points say (their first and last are the start and the end values).
@@ -32,7 +32,7 @@ local function macros_encode()
       local evs = {}
       for _, e in ipairs(l.events or {}) do evs[#evs + 1] = ('%.6f:%.6f:%s'):format(e.x, e.v, mesc(e.name)) end
       lanes[#lanes + 1] = table.concat({ l.tr, l.fx, tostring(l.idx), mesc(l.pname), l.on and '1' or '0', '0',
-                                         l.hold == 'none' and 'n' or 'e', table.concat(regs, '/'), table.concat(evs, '/') }, ';')
+                                         l.hold == 'none' and 'n' or 'e', table.concat(regs, '/'), table.concat(evs, '/'), l.def and ('%.6f'):format(l.def) or '' }, ';')
     end
     lines[#lines + 1] = ('%s,%s,%.6f,%s'):format(m.id, mesc(m.name), m.pos or 0, table.concat(lanes, '|'))
   end
@@ -50,7 +50,7 @@ local function macros_decode(str)
         for part in (ls .. ';'):gmatch('([^;]*);') do f[#f + 1] = part end
         if f[1] and f[1] ~= '' and tonumber(f[3]) then
           local l = { tr = f[1], fx = f[2], idx = tonumber(f[3]), pname = perf_unesc(f[4]), on = f[5] ~= '0',
-                      hold = f[7] == 'n' and 'none' or 'edge', regions = {}, events = {} }
+                      hold = f[7] == 'n' and 'none' or 'edge', regions = {}, events = {}, def = tonumber(f[10]) }
           for tok in (f[8] or ''):gmatch('[^/]+') do
             local a, b, v0, v1, rev, cv = tok:match('^([%d%.%-]+):([%d%.%-]+):([%d%.%-]+):([%d%.%-]+):?(%d?):?(.*)$')
             if a then
@@ -142,6 +142,7 @@ function perf_macro_region_value(r, x)
 end
 
 function perf_macro_lane_value(l, pos)
+  if #l.regions == 0 and #(l.events or {}) == 0 then return l.def end   -- an empty lane: its default value
   for _, r in ipairs(l.regions) do
     if pos >= r.a and pos <= r.b then
       local span = r.b - r.a
@@ -300,8 +301,10 @@ PMAC_TREE = {
       local at
       for i, l in ipairs(m.lanes) do if l.fx == t.guid and l.idx == t.idx then at = i; break end end
       if adding and not at then
+        local fxi = fx_guid_map(tr)[t.guid]
+        local now = fxi and reaper.TrackFX_GetParamNormalized(tr, fxi, t.idx) or 0
         m.lanes[#m.lanes + 1] = { tr = guid, fx = t.guid, idx = t.idx, pname = t.name, on = true, hold = 'edge',
-                                  regions = { perf_macro_new_region(0, 1, 0, 1) }, events = {} }
+                                  regions = {}, events = {}, def = now }
       elseif not adding and at then
         table.remove(m.lanes, at)
       end
@@ -463,6 +466,13 @@ function draw_icon(dl, x, y, sz, shape, enabled, hov, border, on)
     ig.DrawList_AddCircleFilled(dl, X(0.5), Y(0.12), 1.5, C(0x586068))
   elseif shape == 'pencil' then                                          -- the design mode's pencil button
     draw_pencil(dl, x, y, sz, on, enabled, hov, ink, not border)
+  elseif shape == 'extend' then                                          -- two arrows back to back, pointing away from each other
+    local cy = Y(0.5)
+    ig.DrawList_AddLine(dl, X(0.5), cy + 0.5, X(0.2), cy + 0.5, col, 1.5)
+    ig.DrawList_AddLine(dl, X(0.5), cy + 0.5, X(0.8), cy + 0.5, col, 1.5)
+    ig.DrawList_AddTriangleFilled(dl, X(0.06), cy + 0.5, X(0.28), Y(0.28), X(0.28), Y(0.72), col)
+    ig.DrawList_AddTriangleFilled(dl, X(0.94), cy + 0.5, X(0.72), Y(0.28), X(0.72), Y(0.72), col)
+    ig.DrawList_AddLine(dl, X(0.5) + 0.5, Y(0.3), X(0.5) + 0.5, Y(0.7), col, 1.5)
   elseif shape == 'curve' then                                           -- a curve over two axes, the area under it grey
     local ax, ay, bx, by = X(0.14), Y(0.1), X(0.92), Y(0.86)               -- (the axes meet at the bottom left)
     local pts = {}
@@ -824,8 +834,10 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   ig.DrawList_AddRectFilled(dl, lx, ly, lx + INFO_W, ly + hh + 4, rc.bg, 4)
   ig.DrawList_AddRect(dl, lx, ly, lx + INFO_W, ly + hh + 4, selected and rc.ink or rc.border, 4, 0, selected and 2 or 1)
   local fh = math.floor(ig.GetFrameHeight(ctx))
+  local th0 = ig.GetTextLineHeight(ctx)
   -- the shorter the lane, the less its info box shows: first the rack and FX names, then the value, then the drop down, then the buttons
-  local show_rack, show_val, show_hold = lh >= 98, lh >= 65, lh >= 46
+  local show_rack, show_val, show_hold = lh >= 118, lh >= 80, lh >= 46
+  local bh = th0 + 12                                        -- (the Current and Default boxes)
   local show_btn = lh >= 3 * fh + 14
   ig.SetCursorScreenPos(ctx, lx + 4, ly + 4)
   local rv, on = ig.Checkbox(ctx, '##mon' .. i, l.on)
@@ -867,7 +879,10 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     ig.DrawList_AddText(dl, nx, ty, rc.ink, fit_text(l.pname, nw))
     if pushed then ig.PopFont(ctx) end
     if show_val then
-      -- the value the parameter has at the macro's position, as it writes it
+      -- two boxes side by side: what the parameter has at the macro's position (Current), and what an empty lane gives (Default)
+      local function two(n)                                   -- a text with every number kept to two decimals at most
+        return (n:gsub('%-?%d+%.%d+', function(x) return ((('%.2f'):format(tonumber(x)):gsub('0+$', ''):gsub('%.$', ''))) end))
+      end
       local v = perf_macro_lane_value(l, m.pos or 0)
       local c = l.vt
       local key = v and ('%.5f'):format(v) or 'now'
@@ -875,17 +890,51 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
         local txt
         if v then txt = param_text_at(tr, fxi, l.idx, v)
         else local _, t2 = reaper.TrackFX_GetFormattedParamValue(tr, fxi, l.idx); txt = t2 or '' end
-        c = { key = key, t = txt, f = FRAME }
+        c = { key = key, t = two(txt), f = FRAME }
         l.vt = c
       end
-      ig.DrawList_AddText(dl, nx, ly + hh + 4 - th - 4, (rc.ink & 0xFFFFFF00) | 0xE0, fit_text(c.t, nw))
+      local dkey = l.def and ('%.5f'):format(l.def) or 'none'
+      local dc = l.dt
+      if not dc or dc.key ~= dkey or FRAME - (dc.f or -99) > 20 then
+        dc = { key = dkey, t = l.def and two(param_text_at(tr, fxi, l.idx, l.def)) or '-', f = FRAME }
+        l.dt = dc
+      end
+      local by1 = ly + hh + 4 - bh - 4
+      local hw = math.floor((nw - 4) / 2)
+      local empty = #l.regions == 0 and #(l.events or {}) == 0
+      local function box(x, cap, txt, alpha)
+        ig.DrawList_AddRect(dl, x, by1, x + hw, by1 + bh, (rc.ink & 0xFFFFFF00) | 0x80, 3, 0, 1)
+        local pb = push_bold(sect_font, 9)
+        ig.DrawList_AddText(dl, x + 4, by1 + 1, (rc.ink & 0xFFFFFF00) | 0xA0, cap)
+        if pb then ig.PopFont(ctx) end
+        ig.DrawList_AddText(dl, x + 4, by1 + bh - th0 - 2, (rc.ink & 0xFFFFFF00) | alpha, fit_text(txt, hw - 8))
+      end
+      box(nx, 'Current', c.t, 0xE0)
+      box(nx + hw + 4, 'Default', dc.t, empty and 0xE0 or 0x80)
+      -- the default box is a field: drag it sideways to change the value (Shift: finer), double-click: the parameter as it is now
+      ig.SetCursorScreenPos(ctx, nx + hw + 4, by1)
+      ig.InvisibleButton(ctx, '##mdef' .. i, hw, bh)
+      if ig.IsItemActive(ctx) then
+        local dx = ig.GetMouseDelta(ctx)
+        if dx ~= 0 then
+          local fine = has_mod('shift')
+          l.def = clamp((l.def or 0) + dx / (fine and 1000 or 150), 0, 1)
+          l.last = nil; perf_macro_apply(m, true)
+        end
+      end
+      if ig.IsItemDeactivated(ctx) then perf_save('Change a macro') end
+      if ig.IsItemHovered(ctx) and ig.IsMouseDoubleClicked(ctx, 0) then
+        l.def = reaper.TrackFX_GetParamNormalized(tr, fxi, l.idx)
+        l.last = nil; perf_macro_apply(m, true); perf_save('Change a macro')
+      end
+      if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'The default value: what the parameter gets while the lane is empty (no region, no event). Drag sideways to change it (Shift: finer), double-click: the parameter as it is now. The handle at the left of the lane does the same.') end
     end
   else
     ig.DrawList_AddText(dl, nx, ty, 0xFF6060FF, fit_text(l.pname .. ': not there any more', nw))
   end
   -- what the parameter does where no region is: holds the nearest edge, or is left alone
   if show_hold then
-    ig.SetCursorScreenPos(ctx, nx, show_val and (ly + hh + 4 - th - 6 - fh) or (ly + lh - fh - 3))
+    ig.SetCursorScreenPos(ctx, nx, show_val and (ly + hh + 4 - bh - 8 - fh) or (ly + lh - fh - 3))
     ig.SetNextItemWidth(ctx, nw)
     if ig.BeginCombo(ctx, '##mhold' .. i, l.hold == 'none' and 'Outside: leave alone' or 'Outside: hold the edge') then
       if ig.Selectable(ctx, 'Hold the nearest edge', l.hold ~= 'none') then l.hold = 'edge'; l.last = nil; perf_save('Change a macro') end
@@ -983,6 +1032,13 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     ig.DrawList_AddText(dl, x + 4, ly + 1 + (FLAG_H - th) / 2, 0x101010FF, e.name)
     flags[ei] = { x, ly + 1, x + tw + 8, ly + 1 + FLAG_H }
   end
+  if l.def then                                              -- the default value's handle, at the left of the lane
+    local hy = vy(l.def)
+    local empty = #l.regions == 0 and #(l.events or {}) == 0
+    local hc = (lc & 0xFFFFFF00) | (empty and 0xFF or 0xA0)
+    ig.DrawList_AddTriangleFilled(dl, fx1 + 1, hy - 6, fx1 + 1, hy + 6, gx - 2, hy, hc)
+    ig.DrawList_AddTriangle(dl, fx1 + 1, hy - 6, fx1 + 1, hy + 6, gx - 2, hy, bg, 0.0 + 1)
+  end
   -- where the macro is now
   local ppx = px(m.pos or 0)
   if ppx >= gx - 0.5 and ppx <= gx + gw + 0.5 then ig.DrawList_AddLine(dl, ppx, ly, ppx, ly + hh + 4, 0xFF5050FF, 1.5) end
@@ -1011,7 +1067,8 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   if ig.IsItemActivated(ctx) then
     PMAC.lane = i
     local hit
-    for ei, e in ipairs(l.events or {}) do
+    if l.def and mx < gx - 1 and math.abs(my - vy(l.def)) <= 8 then hit = { k = 'def', i = 0, mode = 'def' } end
+    for ei, e in ipairs(hit and {} or (l.events or {})) do
       local f = flags[ei]
       if mx >= f[1] and mx <= f[3] and my >= f[2] and my <= f[4] then hit = { k = 'event', i = ei, mode = 'x' }; break end
       if (mx - px(e.x)) ^ 2 + (my - vy(e.v)) ^ 2 <= 64 then hit = { k = 'event', i = ei, mode = 'v' }; break end
@@ -1043,7 +1100,8 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     end
     if hit and hit.k == 'region' and editing ~= hit.i then PMAC.edit = nil end
     if not hit then PMAC.edit = nil end
-    PMAC.sel = hit and { k = hit.k, i = hit.i } or nil
+    PMAC.sel = (hit and hit.k ~= 'def') and { k = hit.k, i = hit.i } or nil
+    if hit and hit.k == 'def' then PMAC.edit = nil end
     if PMAC.edit then PMAC.edit.pt = (hit and hit.mode == 'pt') and hit.q or nil end
     if hit and hit.mode then
       local r = hit.k == 'region' and l.regions[hit.i]
@@ -1059,7 +1117,8 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   local d = PMAC.drag
   if d and d.lane == i and ig.IsItemActive(ctx) then
     local p, v = pos_at(mx), val_at(my)
-    if d.k == 'event' then
+    if d.k == 'def' then l.def = v; l.last = nil
+    elseif d.k == 'event' then
       local e = l.events[d.i]
       if e then if d.mode == 'x' then e.x = p else e.v = v end end
     else
@@ -1206,6 +1265,7 @@ local function float_begin(m, i, l, lane_top, lh, gx, gw)
   local fh = math.floor(ig.GetFrameHeight(ctx))
   local editing = sel and PMAC.edit and PMAC.edit.lane == i and PMAC.edit.i == sel.i
   local rend, rok = region_room(l, pos)
+  rend = math.min(rend, pos + 0.1)                              -- a new region is 10 % long at most
   local btns = {
     { 'region', rok and 'Add a region in this lane: from the macro\'s position to the end of the travel, or to the next region or event.'
                 or 'Put the macro\'s position (the red line) where the region starts: not inside another region, and not at the end.', false, rok },
@@ -1217,6 +1277,13 @@ local function float_begin(m, i, l, lane_top, lh, gx, gw)
     local cvp = item.cv and curve_parse(item.cv)
     local q = editing and PMAC.edit.pt
     local haspt = editing and cvp and cvp.kind == 'pts'
+    local lo, hi = region_limits(l, item)
+    for _, e in ipairs(l.events or {}) do
+      if e.x <= item.a + 1e-9 then lo = math.max(lo, e.x) end
+      if e.x >= item.b - 1e-9 then hi = math.min(hi, e.x) end
+    end
+    btns[#btns + 1] = { 'extend', 'Extend the region both ways to fill the voids: up to the neighbouring regions or events, or the ends of the travel.', false,
+                        lo < item.a - 1e-6 or hi > item.b + 1e-6, sep = true }
     btns[#btns + 1] = { 'pencil', editing and 'Stop editing the curve' or 'Edit the curve: points, and the curve menu on a right-click', editing, true, sep = true }
     if haspt then
       btns[#btns + 1] = { 'ptdel', 'Delete the selected point (click a point first; the ends stay)', false, q ~= nil and q > 1 and q < #cvp.pts }
@@ -1281,6 +1348,15 @@ local function float_begin(m, i, l, lane_top, lh, gx, gw)
     perf_macro_apply(m, true)
     perf_save('Change a macro')
   elseif clicked == 'paste' then macro_paste(m, l)
+  elseif clicked == 'extend' then
+    local lo, hi = region_limits(l, item)
+    for _, e in ipairs(l.events or {}) do
+      if e.x <= item.a + 1e-9 then lo = math.max(lo, e.x) end
+      if e.x >= item.b - 1e-9 then hi = math.min(hi, e.x) end
+    end
+    item.a, item.b = lo, hi
+    perf_macro_apply(m, true)
+    perf_save('Change a macro')
   elseif clicked == 'copy' then macro_copy(m, l, sel, false)
   elseif clicked == 'cut' then macro_copy(m, l, sel, true)
   elseif clicked == 'trash' then macro_delete(m, l, sel); PMAC.fl = nil
