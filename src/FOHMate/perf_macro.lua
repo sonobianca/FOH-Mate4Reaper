@@ -1121,6 +1121,10 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   local function find_hit(adding)                             -- what is under the pointer (adding: a click in an edited box adds a point)
     local hit
     if l.def and mx < gx - 1 and math.abs(my - vy(l.def)) <= 8 then hit = { k = 'def', i = 0, mode = 'def' } end
+    do                                                        -- the red line (the macro's position): grab it anywhere along the lane
+      local ppx = px(m.pos or 0)
+      if not hit and ppx >= gx - 0.5 and ppx <= gx + gw + 0.5 and math.abs(mx - ppx) <= 3 then hit = { k = 'play', i = 0, mode = 'play' } end
+    end
     for ei, e in ipairs(hit and {} or (l.events or {})) do
       local f = flags[ei]
       if mx >= f[1] and mx <= f[3] and my >= f[2] and my <= f[4] then hit = { k = 'event', i = ei, mode = 'x' }; break end
@@ -1171,7 +1175,8 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     local hit = find_hit(true)
     if hit and hit.k == 'region' and editing ~= hit.i then PMAC.edit = nil end
     if not hit then PMAC.edit = nil end
-    PMAC.sel = (hit and hit.k ~= 'def') and { k = hit.k, i = hit.i } or nil
+    if hit and hit.k == 'play' then hit = { k = 'play', i = 0, mode = 'play' } end
+    PMAC.sel = (hit and hit.k ~= 'def' and hit.k ~= 'play') and { k = hit.k, i = hit.i } or ((hit and hit.k == 'play') and PMAC.sel or nil)
     if hit and hit.k == 'def' then PMAC.edit = nil end
     if PMAC.edit then PMAC.edit.pt = (hit and hit.mode == 'pt') and hit.q or nil end
     if hit and hit.mode then
@@ -1188,7 +1193,8 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   local d = PMAC.drag
   if d and d.lane == i and ig.IsItemActive(ctx) then
     local p, v = pos_at(mx), val_at(my)
-    if d.k == 'def' then l.def = v; l.last = nil
+    if d.k == 'play' then m.pos = p; PERF_MACRO_DIRTY = reaper.time_precise()
+    elseif d.k == 'def' then l.def = v; l.last = nil
     elseif d.k == 'event' then
       local e = l.events[d.i]
       if e then if d.mode == 'x' then e.x = p else e.v = v end end
