@@ -341,20 +341,17 @@ local function lane_base_color(tr, l)
 end
 
 -- a paper basket in brushed metal, on whole pixels: it narrows toward the bottom, a rim at the top, grooves down its side, a
--- sheet of paper sticking out. Lit from the left. a: its opacity (0..255).
+-- lit from the left. a: its opacity (0..255).
 local function draw_trash_metal(dl, x, y, s, a)
   local X0, Y0, S = math.floor(x + 0.5), math.floor(y + 0.5), math.floor(s + 0.5)
   local cx = X0 + S // 2
   local light, mid, dark, groove = (0xF2F2F2 << 8) | a, (0xB4B4B4 << 8) | a, (0x686868 << 8) | a, (0x383838 << 8) | a
-  local paper, edge = (0xFFFFFF << 8) | a, (0x202020 << 8) | a
+  local edge = (0x202020 << 8) | a
   local top = Y0 + math.floor(S * 0.3)                       -- the rim
   local bot = Y0 + S - math.floor(S * 0.14)
   local hwt = math.max(5, math.floor(S * 0.34))              -- half width at the top, at the bottom
   local hwb = math.max(3, hwt - math.max(2, math.floor(S * 0.1)))
   local function rect(x1, y1, x2, y2, col) ig.DrawList_AddRectFilled(dl, x1, y1, x2, y2, col) end
-  -- the paper, behind the rim
-  rect(cx - hwt + 2, Y0 + math.floor(S * 0.1), cx - 1, top, paper)
-  rect(cx + 1, Y0 + math.floor(S * 0.18), cx + hwt - 3, top, (0xDADADA << 8) | a)
   -- the body, a row at a time
   local rows = bot - (top + 3)
   for r = 0, rows - 1 do
@@ -521,66 +518,77 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   ig.DrawList_AddRectFilled(dl, lx, ly, lx + INFO_W, ly + hh + 4, rc.bg, 4)
   ig.DrawList_AddRect(dl, lx, ly, lx + INFO_W, ly + hh + 4, selected and rc.ink or rc.border, 4, 0, selected and 2 or 1)
   local fh = math.floor(ig.GetFrameHeight(ctx))
+  -- the shorter the lane, the less its info box shows: first the rack and FX names, then the value, then the drop down, then the buttons
+  local show_rack, show_val, show_hold = lh >= 98, lh >= 65, lh >= 46
+  local show_btn = lh >= 3 * fh + 14
   ig.SetCursorScreenPos(ctx, lx + 4, ly + 4)
   local rv, on = ig.Checkbox(ctx, '##mon' .. i, l.on)
   if rv then l.on = on; l.last = nil; perf_save('Change a macro') end
   if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Active. Off: the macro leaves this parameter alone.') end
-  local tx0, ty0 = lx + 4, ly + 4 + fh + 3
-  ig.SetCursorScreenPos(ctx, tx0, ty0)
-  ig.InvisibleButton(ctx, '##mrm' .. i, fh, fh)
-  local thov = ig.IsItemHovered(ctx)
-  if ig.IsItemClicked(ctx, 0) then
-    local idx = i
-    request_confirm(('Remove "%s" from the macro "%s"?'):format(l.pname, m.name), function()
-      table.remove(m.lanes, idx); PMAC.sel, PMAC.edit = nil, nil; perf_save('Change a macro')
-    end, 'Remove')
-  end
-  ig.DrawList_AddRect(dl, tx0, ty0, tx0 + fh, ty0 + fh, (rc.ink & 0xFFFFFF00) | (thov and 0xC0 or 0x60), 3, 0, thov and 1.5 or 1)
-  draw_trash_metal(dl, tx0, ty0, fh, 0xFF)
-  if thov then ig.SetTooltip(ctx, 'Remove this lane from the macro') end
-  -- reverse: the lane the other way along the travel (the arrow the XY pad uses)
-  ig.SetCursorScreenPos(ctx, tx0, ty0 + fh + 3)
-  if return_button('##minv' .. i, false, fh, 'Reverse the lane: its regions, events and curves go the other way along the travel') then
-    reverse_lane(l); l.last = nil; perf_macro_apply(m, true); perf_save('Change a macro')
+  local th = ig.GetTextLineHeight(ctx)
+  if show_btn then
+    local tx0, ty0 = lx + 4, ly + 4 + fh + 3
+    ig.SetCursorScreenPos(ctx, tx0, ty0)
+    ig.InvisibleButton(ctx, '##mrm' .. i, fh, fh)
+    local thov = ig.IsItemHovered(ctx)
+    if ig.IsItemClicked(ctx, 0) then
+      local idx = i
+      request_confirm(('Remove "%s" from the macro "%s"?'):format(l.pname, m.name), function()
+        table.remove(m.lanes, idx); PMAC.sel, PMAC.edit = nil, nil; perf_save('Change a macro')
+      end, 'Remove')
+    end
+    ig.DrawList_AddRect(dl, tx0, ty0, tx0 + fh, ty0 + fh, (rc.ink & 0xFFFFFF00) | (thov and 0xC0 or 0x60), 3, 0, thov and 1.5 or 1)
+    draw_trash_metal(dl, tx0, ty0, fh, 0xFF)
+    if thov then ig.SetTooltip(ctx, 'Remove this lane from the macro') end
+    -- reverse: the lane the other way along the travel (the arrow the XY pad uses)
+    ig.SetCursorScreenPos(ctx, tx0, ty0 + fh + 3)
+    if return_button('##minv' .. i, false, fh, 'Reverse the lane: its regions, events and curves go the other way along the travel') then
+      reverse_lane(l); l.last = nil; perf_macro_apply(m, true); perf_save('Change a macro')
+    end
   end
 
   local nx = lx + 4 + fh + 8
   local nw = lx + INFO_W - nx - 4
-  local th = ig.GetTextLineHeight(ctx)
-  local ty = ly + 4
+  local ty = show_rack and (ly + 4) or (ly + 4 + math.floor((fh - th) / 2))
   if tr and fxi then
     local _, fxname = reaper.TrackFX_GetFXName(tr, fxi, '')
-    ig.DrawList_AddText(dl, nx, ty, rc.ink, fit_text(rack_label(tr), nw))
-    ty = ty + th + 1
-    ig.DrawList_AddText(dl, nx, ty, (rc.ink & 0xFFFFFF00) | 0xC8, fit_text(clean_fx_name(fxname), nw))
-    ty = ty + th + 3
+    if show_rack then
+      ig.DrawList_AddText(dl, nx, ty, rc.ink, fit_text(rack_label(tr), nw))
+      ty = ty + th + 1
+      ig.DrawList_AddText(dl, nx, ty, (rc.ink & 0xFFFFFF00) | 0xC8, fit_text(clean_fx_name(fxname), nw))
+      ty = ty + th + 3
+    end
     local pushed = push_bold(sect_font, SECT_FONT_SIZE)
     ig.DrawList_AddText(dl, nx, ty, rc.ink, fit_text(l.pname, nw))
     if pushed then ig.PopFont(ctx) end
-    -- the value the parameter has at the macro's position, as it writes it
-    local v = perf_macro_lane_value(l, m.pos or 0)
-    local c = l.vt
-    local key = v and ('%.5f'):format(v) or 'now'
-    if not c or c.key ~= key or FRAME - (c.f or -99) > 20 then
-      local txt
-      if v then txt = param_text_at(tr, fxi, l.idx, v)
-      else local _, t2 = reaper.TrackFX_GetFormattedParamValue(tr, fxi, l.idx); txt = t2 or '' end
-      c = { key = key, t = txt, f = FRAME }
-      l.vt = c
+    if show_val then
+      -- the value the parameter has at the macro's position, as it writes it
+      local v = perf_macro_lane_value(l, m.pos or 0)
+      local c = l.vt
+      local key = v and ('%.5f'):format(v) or 'now'
+      if not c or c.key ~= key or FRAME - (c.f or -99) > 20 then
+        local txt
+        if v then txt = param_text_at(tr, fxi, l.idx, v)
+        else local _, t2 = reaper.TrackFX_GetFormattedParamValue(tr, fxi, l.idx); txt = t2 or '' end
+        c = { key = key, t = txt, f = FRAME }
+        l.vt = c
+      end
+      ig.DrawList_AddText(dl, nx, ly + hh + 4 - th - 4, (rc.ink & 0xFFFFFF00) | 0xE0, fit_text(c.t, nw))
     end
-    ig.DrawList_AddText(dl, nx, ly + hh + 4 - th - 4, (rc.ink & 0xFFFFFF00) | 0xE0, fit_text(c.t, nw))
   else
     ig.DrawList_AddText(dl, nx, ty, 0xFF6060FF, fit_text(l.pname .. ': not there any more', nw))
   end
   -- what the parameter does where no region is: holds the nearest edge, or is left alone
-  ig.SetCursorScreenPos(ctx, nx, ly + hh + 4 - th - 6 - fh)
-  ig.SetNextItemWidth(ctx, nw)
-  if ig.BeginCombo(ctx, '##mhold' .. i, l.hold == 'none' and 'Outside: leave alone' or 'Outside: hold the edge') then
-    if ig.Selectable(ctx, 'Hold the nearest edge', l.hold ~= 'none') then l.hold = 'edge'; l.last = nil; perf_save('Change a macro') end
-    if ig.Selectable(ctx, 'Leave the parameter alone', l.hold == 'none') then l.hold = 'none'; l.last = nil; perf_save('Change a macro') end
-    ig.EndCombo(ctx)
+  if show_hold then
+    ig.SetCursorScreenPos(ctx, nx, show_val and (ly + hh + 4 - th - 6 - fh) or (ly + lh - fh - 3))
+    ig.SetNextItemWidth(ctx, nw)
+    if ig.BeginCombo(ctx, '##mhold' .. i, l.hold == 'none' and 'Outside: leave alone' or 'Outside: hold the edge') then
+      if ig.Selectable(ctx, 'Hold the nearest edge', l.hold ~= 'none') then l.hold = 'edge'; l.last = nil; perf_save('Change a macro') end
+      if ig.Selectable(ctx, 'Leave the parameter alone', l.hold == 'none') then l.hold = 'none'; l.last = nil; perf_save('Change a macro') end
+      ig.EndCombo(ctx)
+    end
+    if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Where no region covers the control\'s position: the parameter holds the value of the nearest edge, or is left alone.') end
   end
-  if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Where no region covers the control\'s position: the parameter holds the value of the nearest edge, or is left alone.') end
   -- (submitted after the check box, the trash and the combo: they keep their clicks)
   ig.SetCursorScreenPos(ctx, lx, ly)
   ig.InvisibleButton(ctx, '##minfo' .. i, INFO_W, hh + 4)
@@ -831,6 +839,61 @@ end
 local function selected_lane(m) return m.lanes[PMAC.lane] end
 
 -- the toolbar under the lanes: events, regions, delete, reverse (left); the two zooms (right)
+-- the floating toolbar of the selected region (trash, reverse) or event (trash): right above it, or below it near the top of the view
+-- (never over the ruler). Submitted BEFORE the lanes (the first item under the pointer wins the click) and drawn on top of them
+-- (the draw list's second channel). Returns the splitter to merge after the lanes, or nil.
+local function float_begin(m, i, l, lane_top, lh, gx, gw)
+  local sel = PMAC.sel
+  if not (l and sel and PMAC.lane == i) then return nil end
+  local item = (sel.k == 'region' and l.regions[sel.i]) or (sel.k == 'event' and l.events and l.events[sel.i])
+  if not item then return nil end
+  local a, b
+  if sel.k == 'region' then a, b = item.a, item.b else a, b = item.x, item.x end
+  local function px(p) return gx + (p - PMAC.off) * PMAC.zx * gw end
+  local x1, x2 = px(a), px(b)
+  if x2 < gx or x1 > gx + gw then return nil end
+  local fh = math.floor(ig.GetFrameHeight(ctx))
+  local n = sel.k == 'region' and 2 or 1
+  local pad, gap = 4, 3
+  local w, h = n * fh + (n - 1) * gap + 2 * pad, fh + 2 * pad
+  local mid = (math.max(x1, gx) + math.min(x2, gx + gw)) / 2
+  local x = math.floor(clamp(mid - w / 2, gx, gx + gw - w))
+  local wx, wy = ig.GetWindowPos(ctx)
+  local ww, wh = ig.GetWindowSize(ctx)
+  local y = lane_top - h - 4
+  if y < wy then
+    y = lane_top + lh + 4
+    if y + h > wy + wh then y = lane_top + 4 end
+  end
+  y = math.floor(y)
+  local dl = ig.GetWindowDrawList(ctx)
+  local sp = ig.CreateDrawListSplitter(dl)
+  ig.DrawListSplitter_Split(sp, 2)
+  ig.DrawListSplitter_SetCurrentChannel(sp, 1)
+  local ink = ig.GetStyleColor(ctx, ig.Col_Text())
+  ig.DrawList_AddRectFilled(dl, x, y, x + w, y + h, (ig.GetStyleColor(ctx, ig.Col_WindowBg()) & 0xFFFFFF00) | 0xF0, 6)
+  ig.DrawList_AddRect(dl, x, y, x + w, y + h, (ink & 0xFFFFFF00) | 0x70, 6, 0, 1)
+  ig.SetCursorScreenPos(ctx, x + pad, y + pad)
+  local del = macro_icon_button('mdel', 'trash', true, 'Delete the selected ' .. (sel.k == 'region' and 'region' or 'event'))
+  local rev = false
+  if sel.k == 'region' then
+    ig.SetCursorScreenPos(ctx, x + pad + fh + gap, y + pad)
+    rev = return_button('##mrev', false, fh, 'Reverse the selected region: its curve goes the other way along the travel.')
+  end
+  ig.DrawListSplitter_SetCurrentChannel(sp, 0)
+  if del then
+    table.remove(sel.k == 'event' and l.events or l.regions, sel.i)
+    PMAC.sel, PMAC.edit = nil, nil
+    perf_macro_apply(m, true)
+    perf_save('Change a macro')
+  elseif rev then
+    reverse_region(item)
+    perf_macro_apply(m, true)
+    perf_save('Change a macro')
+  end
+  return sp
+end
+
 local function draw_toolbar(m, aw)
   local l = selected_lane(m)
   local pos = m.pos or 0
@@ -869,25 +932,6 @@ local function draw_toolbar(m, aw)
     perf_macro_apply(m, true)
     perf_save('Change a macro')
   end
-  ig.SameLine(ctx)
-
-  -- the trash: the event or the region selected
-  local can_del = l ~= nil and PMAC.sel ~= nil and ((PMAC.sel.k == 'event' and l.events and l.events[PMAC.sel.i]) or (PMAC.sel.k == 'region' and l.regions[PMAC.sel.i])) and true or false
-  if macro_icon_button('mdel', 'trash', can_del, can_del and 'Delete the selected event or region' or 'Select an event or a region to delete it') and can_del then
-    table.remove(PMAC.sel.k == 'event' and l.events or l.regions, PMAC.sel.i)
-    PMAC.sel, PMAC.edit = nil, nil
-    perf_macro_apply(m, true)
-    perf_save('Change a macro')
-  end
-  ig.SameLine(ctx)
-
-  -- reverse: the selected region's curve is read the other way (the arrow the XY pad uses)
-  local can_rev = l ~= nil and PMAC.sel ~= nil and PMAC.sel.k == 'region' and l.regions[PMAC.sel.i] ~= nil
-  if return_button('##mrev', false, fh, can_rev and 'Reverse the selected region: its curve goes the other way along the travel.' or 'Select a region to reverse its curve.', not can_rev) and can_rev then
-    reverse_region(l.regions[PMAC.sel.i])
-    perf_macro_apply(m, true)
-    perf_save('Change a macro')
-  end
 
   -- the zooms, at the right
   local zw = 110
@@ -910,9 +954,9 @@ local function draw_toolbar(m, aw)
   ig.Text(ctx, 'Vertical')
   ig.SameLine(ctx)
   ig.SetNextItemWidth(ctx, zw)
-  local ry, ny = ig.SliderDouble(ctx, '##mzy', PMAC.zy, 1, 4, '%.1fx')
+  local ry, ny = ig.SliderDouble(ctx, '##mzy', PMAC.zy, 0.3, 4, '%.1fx')
   if ry then PMAC.zy = ny end
-  if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Make the lanes taller') end
+  if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Make the lanes taller or shorter (the info box shows less when they get short)') end
 end
 
 function draw_perf_macro()
@@ -979,9 +1023,14 @@ function draw_perf_macro()
         if #m.lanes == 0 then ig.TextDisabled(ctx, 'No parameter yet: "Add parameters..." shows the racks, tick some there.') end
         local cx, cy = ig.GetCursorScreenPos(ctx)
         local lh = math.floor(LANE_H * PMAC.zy)
+        local sp
+        for i, l in ipairs(m.lanes) do
+          if PMAC.lane == i then sp = float_begin(m, i, l, cy + (i - 1) * (lh + 4), lh, gx, gw) end
+        end
         for i, l in ipairs(m.lanes) do
           draw_lane(m, i, l, cx, cy + (i - 1) * (lh + 4), lh, gx, gw, ink)
         end
+        if sp then ig.DrawListSplitter_Merge(sp) end
         ig.SetCursorScreenPos(ctx, cx, cy + #m.lanes * (lh + 4))
         ig.Dummy(ctx, 1, 1)
         ig.EndChild(ctx)
