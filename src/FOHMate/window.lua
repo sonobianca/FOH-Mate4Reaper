@@ -269,7 +269,7 @@ function draw_status_bar(dl, x, y, w, h, M, nracks, nfx, nparams)
         ig.TextDisabled(ctx, wtxt)
       end
     end
-    if mouse_in(gx, y, gx + ww, y + h) then
+    if mouse_in(gx, y, gx + ww, y + h) and ig.IsWindowHovered(ctx, ig.HoveredFlags_ChildWindows()) then
       ig.SetTooltip(ctx, ('Latency limit: %d samples (Options > Settings...)\nSilence or switch alerts off in the Options menu.'):format(LAT_LIMIT))
     end
     gx = gx + ww

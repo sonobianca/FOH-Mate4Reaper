@@ -567,15 +567,15 @@ local function curve_menu(r)
     if ig.MenuItem(ctx, 'All points: smooth') then all('s') end
     ig.Separator(ctx)
   end
-  local lib = curve_lib()
-  if #lib > 0 then
-    ig.TextDisabled(ctx, 'Saved curves')
-    for i, c in ipairs(lib) do
-      if ig.MenuItem(ctx, c[1] .. '##msv' .. i, nil, r.cv == c[2]) then set(c[2]) end
-    end
-    ig.Separator(ctx)
+  local function shape(f, code)                               -- 5 points of a quick shape
+    local pts = {}
+    for q = 0, 4 do pts[#pts + 1] = { x = q / 4, y = f(q / 4), m = code } end
+    set(curve_spec({ kind = 'pts', smooth = code == 's', pts = pts }))
   end
-  if cv and ig.MenuItem(ctx, 'Save this curve...') then curve_prompt_save(r.cv) end
+  if ig.MenuItem(ctx, 'Linear') then set(curve_spec({ kind = 'pts', pts = { { x = 0, y = 0, m = 'a' }, { x = 1, y = 1, m = 'a' } } })) end
+  if ig.MenuItem(ctx, 'Ease in') then shape(function(x) return x ^ 2.5 end, 's') end
+  if ig.MenuItem(ctx, 'Ease out') then shape(function(x) return 1 - (1 - x) ^ 2.5 end, 's') end
+  if ig.MenuItem(ctx, 'S curve') then shape(function(x) return x < 0.5 and 0.5 * (2 * x) ^ 2.5 or 1 - 0.5 * (2 * (1 - x)) ^ 2.5 end, 's') end
 end
 
 -- the points of a region's curve with a point changed or removed, as a new curve text (custom points only)
@@ -609,11 +609,8 @@ local function point_menu(m, r, q)
   end
   if ig.MenuItem(ctx, 'Angle', nil, cur == 'a') then set('a') end
   if ig.MenuItem(ctx, 'Smooth', nil, cur == 's') then set('s') end
-  if ig.BeginMenu(ctx, 'Asymmetrical') then
-    if ig.MenuItem(ctx, 'Smooth in, angle out', nil, cur == 'sa') then set('sa') end
-    if ig.MenuItem(ctx, 'Angle in, smooth out', nil, cur == 'as') then set('as') end
-    ig.EndMenu(ctx)
-  end
+  if ig.MenuItem(ctx, 'Smooth in, angle out', nil, cur == 'sa') then set('sa') end
+  if ig.MenuItem(ctx, 'Angle in, smooth out', nil, cur == 'as') then set('as') end
   ig.Separator(ctx)
   if ig.MenuItem(ctx, 'Delete', nil, false, q > 1 and q < #cv.pts) then
     with_points(r, function(pts) table.remove(pts, q) end)
@@ -1178,34 +1175,58 @@ local function selected_lane(m) return m.lanes[PMAC.lane] end
 -- the floating toolbar of the selected region (trash, reverse) or event (trash): right above it, or below it near the top of the view
 -- (never over the ruler). Submitted BEFORE the lanes (the first item under the pointer wins the click) and drawn on top of them
 -- (float_paint, after the lanes).
+-- the room for a new region at the macro's position: where it would end, and whether it fits
+local function region_room(l, pos)
+  local rend, rok = 1, true
+  for _, r in ipairs(l.regions) do
+    if pos > r.a - 1e-9 and pos < r.b - 1e-9 then rok = false end
+    if r.a > pos + 1e-9 then rend = math.min(rend, r.a) end
+  end
+  for _, e in ipairs(l.events or {}) do if e.x > pos + 1e-9 then rend = math.min(rend, e.x) end end
+  if rend - pos < 0.005 then rok = false end
+  return rend, rok
+end
+
 local function float_begin(m, i, l, lane_top, lh, gx, gw)
   local sel = PMAC.sel
-  if not (l and sel and PMAC.lane == i) then return end
-  local item = (sel.k == 'region' and l.regions[sel.i]) or (sel.k == 'event' and l.events and l.events[sel.i])
-  if not item then return end
-  local a, b
-  if sel.k == 'region' then a, b = item.a, item.b else a, b = item.x, item.x end
+  if not (l and PMAC.lane == i) then return end
+  local pos = m.pos or 0
+  local item = sel and ((sel.k == 'region' and l.regions[sel.i]) or (sel.k == 'event' and l.events and l.events[sel.i]))
+  if not item then sel = nil end
   local function px(p) return gx + (p - PMAC.off) * PMAC.zx * gw end
-  local x1, x2 = px(a), px(b)
-  if x2 < gx or x1 > gx + gw then return end
+  local x1, x2
+  if sel then
+    local a, b
+    if sel.k == 'region' then a, b = item.a, item.b else a, b = item.x, item.x end
+    x1, x2 = px(a), px(b)
+    if x2 < gx or x1 > gx + gw then return end
+  else
+    x1 = clamp(px(pos), gx, gx + gw); x2 = x1                 -- nothing selected: at the macro's position
+  end
   local fh = math.floor(ig.GetFrameHeight(ctx))
-  local editing = PMAC.edit and PMAC.edit.lane == i and PMAC.edit.i == sel.i
-  local btns
-  if sel.k == 'region' then
+  local editing = sel and PMAC.edit and PMAC.edit.lane == i and PMAC.edit.i == sel.i
+  local rend, rok = region_room(l, pos)
+  local btns = {
+    { 'region', rok and 'Add a region in this lane: from the macro\'s position to the end of the travel, or to the next region or event.'
+                or 'Put the macro\'s position (the red line) where the region starts: not inside another region, and not at the end.', false, rok },
+    { 'event', 'Add an event in this lane, at the macro\'s position: the value changes at once when the control passes it.', false, true },
+    { 'copy', 'Copy the ' .. (sel and sel.k or 'region or event') .. ' (select one first)', false, sel ~= nil, sep = true },
+    { 'cut', 'Cut the ' .. (sel and sel.k or 'region or event') .. ' (select one first)', false, sel ~= nil },
+    { 'paste', PMAC_CLIP and ('Paste the copied ' .. PMAC_CLIP.k .. ' in this lane, at the macro\'s position.') or 'Copy or cut a region or an event first.', false, PMAC_CLIP ~= nil } }
+  if sel and sel.k == 'region' then
     local cvp = item.cv and curve_parse(item.cv)
     local q = editing and PMAC.edit.pt
     local haspt = editing and cvp and cvp.kind == 'pts'
-    btns = { { 'copy', 'Copy the region' }, { 'cut', 'Cut the region' },
-             { 'pencil', editing and 'Stop editing the curve' or 'Edit the curve: points, and the curve menu on a right-click', editing, true, sep = true },
-             { 'curve', 'The curve: linear, ease, custom points, saved curves', false, true } }
+    btns[#btns + 1] = { 'pencil', editing and 'Stop editing the curve' or 'Edit the curve: points, and the curve menu on a right-click', editing, true, sep = true }
     if haspt then
-      btns[#btns + 1] = { 'ptdel', 'Delete the selected point (click a point first; the ends stay)', false, q ~= nil and q > 1 and q < #cvp.pts, sep = true }
+      btns[#btns + 1] = { 'ptdel', 'Delete the selected point (click a point first; the ends stay)', false, q ~= nil and q > 1 and q < #cvp.pts }
       btns[#btns + 1] = { 'ptmode', 'The selected point: angle, smooth or asymmetrical, and delete (click a point first; right-click a point does the same)', false, q ~= nil }
     end
-    btns[#btns + 1] = { 'rev', 'Reverse the region: its curve goes the other way along the travel.', false, true, sep = true }
-    btns[#btns + 1] = { 'trash', 'Delete the region', false, true }
-  else
-    btns = { { 'copy', 'Copy the event' }, { 'cut', 'Cut the event' }, { 'trash', 'Delete the event', false, true, sep = true } }
+    btns[#btns + 1] = { 'curve', 'The curve: linear, ease in, ease out, S curve, all points angle or smooth', false, true }
+    btns[#btns + 1] = { 'rev', 'Reverse the region: its curve goes the other way along the travel.', false, true }
+    btns[#btns + 1] = { 'trash', 'Delete the region', false, true, sep = true }
+  elseif sel then
+    btns[#btns + 1] = { 'trash', 'Delete the event', false, true, sep = true }
   end
   local pad, gap, sepw = 4, 3, 6
   local w = 2 * pad - gap
@@ -1235,14 +1256,32 @@ local function float_begin(m, i, l, lane_top, lh, gx, gw)
   if clicked == 'curve' then ig.OpenPopup(ctx, '##fcurve') end
   if clicked == 'ptmode' then ig.OpenPopup(ctx, '##fptm') end
   if ig.BeginPopup(ctx, '##fcurve') then
-    if sel.k == 'region' and l.regions[sel.i] then curve_menu(l.regions[sel.i]); perf_macro_apply(m, true) end
+    if sel and sel.k == 'region' and l.regions[sel.i] then curve_menu(l.regions[sel.i]); perf_macro_apply(m, true) end
     ig.EndPopup(ctx)
   end
   if ig.BeginPopup(ctx, '##fptm') then
-    if sel.k == 'region' and l.regions[sel.i] and PMAC.edit and PMAC.edit.pt then point_menu(m, l.regions[sel.i], PMAC.edit.pt) end
+    if sel and sel.k == 'region' and l.regions[sel.i] and PMAC.edit and PMAC.edit.pt then point_menu(m, l.regions[sel.i], PMAC.edit.pt) end
     ig.EndPopup(ctx)
   end
-  if clicked == 'copy' then macro_copy(m, l, sel, false)
+  if clicked == 'region' then
+    l.regions[#l.regions + 1] = perf_macro_new_region(pos, rend, 0, 1)
+    PMAC.sel, PMAC.edit = { k = 'region', i = #l.regions }, nil
+    perf_macro_apply(m, true)
+    perf_save('Change a macro')
+  elseif clicked == 'event' then
+    local v = perf_macro_lane_value(l, pos)
+    if v == nil then
+      local tr = perf_track(l.tr); local fxi = tr and fx_guid_map(tr)[l.fx]
+      v = fxi and reaper.TrackFX_GetParamNormalized(tr, fxi, l.idx) or 0
+    end
+    l.events = l.events or {}
+    local n = #l.events + 1
+    l.events[n] = { x = pos, v = v, name = 'E' .. n }
+    PMAC.sel, PMAC.edit = { k = 'event', i = n }, nil
+    perf_macro_apply(m, true)
+    perf_save('Change a macro')
+  elseif clicked == 'paste' then macro_paste(m, l)
+  elseif clicked == 'copy' then macro_copy(m, l, sel, false)
   elseif clicked == 'cut' then macro_copy(m, l, sel, true)
   elseif clicked == 'trash' then macro_delete(m, l, sel); PMAC.fl = nil
   elseif clicked == 'pencil' then PMAC.edit = (not editing) and { lane = i, i = sel.i } or nil
@@ -1277,49 +1316,11 @@ local function float_paint()
 end
 
 local function draw_toolbar(m, aw)
-  local l = selected_lane(m)
-  local pos = m.pos or 0
-  local fh = math.floor(ig.GetFrameHeight(ctx))
-
-  -- an event at the macro's position, with the value the lane has there
-  if macro_icon_button('mevt', 'event', l ~= nil, 'Add an event in the selected lane, at the macro\'s position: the value changes at once when the control passes it.') and l then
-    local v = perf_macro_lane_value(l, pos)
-    if v == nil then
-      local tr = perf_track(l.tr); local fxi = tr and fx_guid_map(tr)[l.fx]
-      v = fxi and reaper.TrackFX_GetParamNormalized(tr, fxi, l.idx) or 0
-    end
-    l.events = l.events or {}
-    local n = #l.events + 1
-    l.events[n] = { x = pos, v = v, name = 'E' .. n }
-    PMAC.sel, PMAC.edit = { k = 'event', i = n }, nil
-    perf_macro_apply(m, true)
-    perf_save('Change a macro')
-  end
+  -- the parameters button, at the left
+  local bl = PMAC.tree and 'Hide the parameters' or 'Add parameters...'
+  if ig.Button(ctx, bl) then PMAC.tree = not PMAC.tree end
+  if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Show the racks: tick parameters to give the macro a lane each.') end
   ig.SameLine(ctx)
-
-  -- a region from the macro's position to the end of the travel, or to the next region or event
-  local rend, rok = 1, l ~= nil
-  if l then
-    for _, r in ipairs(l.regions) do
-      if pos > r.a - 1e-9 and pos < r.b - 1e-9 then rok = false end
-      if r.a > pos + 1e-9 then rend = math.min(rend, r.a) end
-    end
-    for _, e in ipairs(l.events or {}) do if e.x > pos + 1e-9 then rend = math.min(rend, e.x) end end
-    if rend - pos < 0.005 then rok = false end
-  end
-  if macro_icon_button('mreg', 'region', rok, rok and 'Add a region in the selected lane: from the macro\'s position to the end of the travel, or to the next region or event.'
-                         or 'Put the macro\'s position (the red line) where the region starts: not inside another region, and not at the end.') and l then
-    l.regions[#l.regions + 1] = perf_macro_new_region(pos, rend, 0, 1)
-    PMAC.sel, PMAC.edit = { k = 'region', i = #l.regions }, nil
-    perf_macro_apply(m, true)
-    perf_save('Change a macro')
-  end
-  ig.SameLine(ctx)
-
-  -- paste what was copied or cut (in any lane or macro) at the macro's position
-  if macro_icon_button('mpaste', 'paste', PMAC_CLIP ~= nil and l ~= nil, PMAC_CLIP and 'Paste the copied ' .. PMAC_CLIP.k .. ' in the selected lane, at the macro\'s position.' or 'Copy or cut a region or an event first.') and PMAC_CLIP and l then
-    macro_paste(m, l)
-  end
 
   -- the zooms, at the right
   local zw = 110
@@ -1393,11 +1394,6 @@ function draw_perf_macro()
         end
         ig.EndPopup(ctx)
       end
-      ig.SameLine(ctx)
-      local bl = PMAC.tree and 'Hide the parameters' or 'Add parameters...'
-      ig.SetCursorPosX(ctx, math.max(ig.GetCursorPosX(ctx), ig.GetWindowWidth(ctx) - ig.CalcTextSize(ctx, bl) - 2 * ig.GetStyleVar(ctx, ig.StyleVar_FramePadding()) - ig.GetStyleVar(ctx, ig.StyleVar_WindowPadding()) - 4))
-      if ig.Button(ctx, bl) then PMAC.tree = not PMAC.tree end
-      if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Show the racks: tick parameters to give the macro a lane each.') end
       ig.Separator(ctx)
 
       if PMAC.lane > #m.lanes then PMAC.lane, PMAC.sel, PMAC.edit = math.max(1, #m.lanes), nil, nil end
