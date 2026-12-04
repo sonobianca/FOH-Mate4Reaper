@@ -13,6 +13,10 @@ PERF_MACROS = {}         -- { id, name, pos, lanes = { { tr, fx, idx, pname, on,
 -- for custom points as the points say (their first and last are the start and the end values).
 PMAC = { id = nil, win = false, P = { filter = '', sel = {}, order = {}, open = {}, win = false } }
 
+-- a macro's color (0xRRGGBB; light blue until one is chosen), as ImGui's 0xRRGGBBAA
+function perf_macro_rgb(m) return (m and m.color) or 0x6FB4FF end
+function perf_macro_rgba(m) return (perf_macro_rgb(m) << 8) | 0xFF end
+
 function perf_macro_find(id)
   if not id then return nil end
   for _, m in ipairs(PERF_MACROS) do if m.id == id then return m end end
@@ -35,7 +39,7 @@ local function macros_encode()
                                          (l.hold == 'none' and 'n') or (l.hold == 'default' and 'd') or 'e', table.concat(regs, '/'), table.concat(evs, '/'), l.def and ('%.6f'):format(l.def) or '',
                                          ('%.6f'):format(l.lo or 0), ('%.6f'):format(l.hi or 1) }, ';')
     end
-    lines[#lines + 1] = ('%s,%s,%.6f,%s'):format(m.id, mesc(m.name), m.pos or 0, table.concat(lanes, '|'))
+    lines[#lines + 1] = ('%s,%s,%.6f,%s,%s'):format(m.id, mesc(m.name), m.pos or 0, m.color and tostring(m.color) or '', table.concat(lanes, '|'))
   end
   return table.concat(lines, '\n')
 end
@@ -43,9 +47,10 @@ end
 local function macros_decode(str)
   local out = {}
   for line in (str or ''):gmatch('[^\n]+') do
-    local id, name, pos, lanes = line:match('^([^,]+),([^,]*),([^,]*),(.*)$')
+    local id, name, pos, col, lanes = line:match('^([^,]+),([^,]*),([^,]*),([^,]*),(.*)$')
+    if not id then id, name, pos, lanes = line:match('^([^,]+),([^,]*),([^,]*),(.*)$') end      -- (before colors)
     if id then
-      local m = { id = id, name = perf_unesc(name), pos = clamp(tonumber(pos) or 0, 0, 1), lanes = {} }
+      local m = { id = id, name = perf_unesc(name), pos = clamp(tonumber(pos) or 0, 0, 1), lanes = {}, color = tonumber(col) }
       for ls in (lanes or ''):gmatch('[^|]+') do
         local f = {}
         for part in (ls .. ';'):gmatch('([^;]*);') do f[#f + 1] = part end
@@ -196,7 +201,7 @@ end
 function perf_macro_ctl(c)
   local m = perf_macro_find(c.params.macro)
   if not m then return nil end
-  return { norm = m.pos or 0, text = ('%d %%'):format(math.floor((m.pos or 0) * 100 + 0.5)), name = 'Macro: ' .. m.name,
+  return { norm = m.pos or 0, text = ('%d %%'):format(math.floor((m.pos or 0) * 100 + 0.5)), name = 'Macro: ' .. m.name, base = perf_macro_rgba(m),
            apply = function(n)
              m.pos = clamp(n, 0, 1)
              perf_macro_apply(m)
@@ -281,7 +286,7 @@ function perf_macro_tree_rows(X)
   X.rowmid[0] = nil
   for _, m in ipairs(PERF_MACROS) do
     local key = 'MC:' .. m.id
-    X.draw_row({ id = key, sel = key, depth = 0, h = X.h_par, check = true, nobox = true, name = m.name, col = X.TXT,
+    X.draw_row({ id = key, sel = key, depth = 0, h = X.h_par, check = true, nobox = true, name = m.name, col = perf_macro_rgba(m),
                  count = ('(%d parameter%s)'):format(#m.lanes, #m.lanes == 1 and '' or 's'),
                  pencil = function() perf_macro_open(m) end, plus_tip = 'Edit the macro',
                  menu = function()
@@ -1966,6 +1971,10 @@ local function mframe_end()
   PMAC.fh = PMAC.fh or {}
   PMAC.fh[f.key] = y2 - f.y
   ig.DrawList_AddRect(ig.GetWindowDrawList(ctx), f.x + 0.5, f.y, f.x + f.w - 0.5, y2, 0x808080A0, 5, 0, 1)
+  if f.key == 'top' then
+    local m = perf_macro_find(PMAC.id)
+    if m then ig.DrawList_AddRectFilled(ig.GetWindowDrawList(ctx), f.x + 1, f.y + 3, f.x + 6, y2 - 3, perf_macro_rgba(m), 2) end
+  end
   ig.Dummy(ctx, 0, 2)
 end
 
@@ -2024,12 +2033,21 @@ function draw_perf_macro()
         if dhov then ig.SetTooltip(ctx, 'Delete this macro (asks first). The parameters stay where they are.') end
         if ig.IsItemClicked(ctx, 0) then perf_macro_delete(m) end
       end
+      ig.SameLine(ctx, 0, 8)                                      -- the macro's color: it is used wherever the macro shows up in the app
+      do
+        local rvk, ncol = ig.ColorEdit3(ctx, '##mcolor', perf_macro_rgb(m), ig.ColorEditFlags_NoInputs())
+        if rvk then m.color = ncol & 0xFFFFFF; perf_save('Change a macro') end
+        if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'The macro\'s color: its controls, its axes and its rows in the link window use it.') end
+      end
       if bigf then ig.PopFont(ctx) end
       if ig.BeginPopup(ctx, 'perf_macro_list') then
         if ig.Selectable(ctx, 'New macro...') then perf_macro_new(true) end
         ig.Separator(ctx)
         for _, x in ipairs(PERF_MACROS) do
-          if ig.Selectable(ctx, x.name .. '##ml' .. x.id, x.id == m.id) and x.id ~= m.id then perf_macro_open(x); PMAC.lane, PMAC.sel, PMAC.edit = 1, nil, nil end
+          ig.PushStyleColor(ctx, ig.Col_Text(), perf_macro_rgba(x))
+          local picked_m = ig.Selectable(ctx, x.name .. '##ml' .. x.id, x.id == m.id)
+          ig.PopStyleColor(ctx)
+          if picked_m and x.id ~= m.id then perf_macro_open(x); PMAC.lane, PMAC.sel, PMAC.edit = 1, nil, nil end
         end
         ig.EndPopup(ctx)
       end

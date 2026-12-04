@@ -240,6 +240,8 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local grey = (ink & 0xFFFFFF00)
   local function colors(A, other)
     local base = pm.color and ((pm.color << 8) | 0xFF)
+    if not base and A.macro then base = perf_macro_rgba(A.m) end
+    if not base and other and other.macro then base = perf_macro_rgba(other.m) end
     if not base and A.live and A.tr then base = param_row_color(fx_color(A.tr, A.pm.fx, track_color(A.tr)), A.r) end
     if not base and other and other.live and other.tr then base = param_row_color(fx_color(other.tr, other.pm.fx, track_color(other.tr)), other.r) end
     base = base or 0x808080FF
@@ -439,6 +441,7 @@ function perf_xy_fall(pm) return clamp((pm.rt and pm.rt.fall) or pm.fall or 1, 0
 -- the color of an axis' rack (nil: nothing linked and no color of its own)
 function perf_xy_base(c, A)
   if c.params.color then return (c.params.color << 8) | 0xFF end
+  if A.macro then return perf_macro_rgba(A.m) end
   if A.live and A.tr then return param_row_color(fx_color(A.tr, A.pm.fx, track_color(A.tr)), A.r) end
 end
 

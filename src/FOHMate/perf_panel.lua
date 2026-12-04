@@ -1190,7 +1190,7 @@ function perf_encoder(c, dl, x, y, w, h, ink, design, sel_col, selected)
   if not cm then cm = {}; PERF_MM[c.id] = cm end
   local pr                                             -- linked to a property of an XY pad (FOH-Mate > Controls), not to a parameter
   if pm.psrc or pm.macro then tr, fxi, r, mm = nil, nil, nil, nil; pr = pm.macro and perf_macro_ctl(c) or perf_prop(c); live = pr ~= nil end
-  local base = pm.color and (((pm.color << 8) | 0xFF)) or (pr and 0x6FB4FFFF) or (live and param_row_color(fx_color(tr, pm.fx, track_color(tr)), r)) or 0x808080FF
+  local base = pm.color and (((pm.color << 8) | 0xFF)) or (pr and (pr.base or 0x6FB4FFFF)) or (live and param_row_color(fx_color(tr, pm.fx, track_color(tr)), r)) or 0x808080FF
   -- pointed at: the control lightens its outline like every control does (draw_encoder, draw_slider...), and its FX
   -- glows in its rack above, in the color of the control, as the quick access rows' FX do
   if live and not pr and not design and ig.IsWindowHovered(ctx) and mouse_in(x, y, x + w, y + h) then

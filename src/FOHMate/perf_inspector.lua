@@ -425,7 +425,9 @@ function draw_perf_cinsp()
           ig.TextDisabled(ctx, c.type == 'valuebox' and 'A display: it only shows the value.' or 'Turning it in Show mode is for now only: the panel keeps the values set in design mode (hold Alt in design mode to change those).')
         elseif pm.macro then
           local mac = perf_macro_find(pm.macro)
+          if mac then ig.PushStyleColor(ctx, ig.Col_Text(), perf_macro_rgba(mac)) end
           ig.TextWrapped(ctx, mac and ('FOH-Mate  >  Macro  >  %s  (%d parameter%s)'):format(mac.name, #mac.lanes, #mac.lanes == 1 and '' or 's') or 'The macro is gone.')
+          if mac then ig.PopStyleColor(ctx) end
           if mac and ig.SmallButton(ctx, 'Edit the macro...##mac') then perf_macro_open(mac) end
         elseif pm.msrc then
           ig.TextWrapped(ctx, perf_meter_link_text(pm) or 'The meter is gone (or it reads a point that is not on a rack).')
