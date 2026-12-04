@@ -240,9 +240,9 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local grey = (ink & 0xFFFFFF00)
   local function colors(A, other)
     local base = pm.color and ((pm.color << 8) | 0xFF)
-    if not base and A.macro then base = perf_macro_rgba(A.m) end
-    if not base and other and other.macro then base = perf_macro_rgba(other.m) end
+    if not base and A.macro then base = perf_macro_rgba(A.m) end                                                        -- (its own color first)
     if not base and A.live and A.tr then base = param_row_color(fx_color(A.tr, A.pm.fx, track_color(A.tr)), A.r) end
+    if not base and other and other.macro then base = perf_macro_rgba(other.m) end
     if not base and other and other.live and other.tr then base = param_row_color(fx_color(other.tr, other.pm.fx, track_color(other.tr)), other.r) end
     base = base or 0x808080FF
     local rc = rack_colors(base, false)
@@ -809,7 +809,7 @@ function perf_xy_params_box(c)
     local p = ax.params
     if p.tr and not perf_link_text(p) then return (p.pname or '?') .. ' (gone)', 0xFF6060FF end
     if p.tr then return (p.caption and p.caption ~= '' and p.caption) or p.pname or '?', (ink & 0xFFFFFF00) | 0xB0 end
-    if p.macro then local mc = perf_macro_find(p.macro); return 'Macro: ' .. (mc and mc.name or '?'), (ink & 0xFFFFFF00) | 0xB0 end
+    if p.macro then local mc = perf_macro_find(p.macro); return 'Macro: ' .. (mc and mc.name or '?'), mc and perf_macro_rgba(mc) or ((ink & 0xFFFFFF00) | 0xB0) end
     return 'none yet', (ink & 0xFFFFFF00) | 0x60
   end
   local axes, names, racks = {}, {}, {}
@@ -907,7 +907,7 @@ function perf_xy_axis_options(c, a)
     ig.TextColored(ctx, 0xFF6060FF, ('%s: not there any more (the FX or the rack was removed or changed).'):format(pm.pname or ''))
   elseif pm.macro then
     local mc = perf_macro_find(pm.macro)
-    ig.TextDisabled(ctx, 'Linked to the macro "' .. (mc and mc.name or '?') .. '": the axis turns its position.')
+    ig.TextColored(ctx, mc and perf_macro_rgba(mc) or 0x808080FF, 'Linked to the macro "' .. (mc and mc.name or '?') .. '": the axis turns its position.')
   elseif not pm.tr then
     ig.TextDisabled(ctx, 'No parameter linked yet (use its button above).')
   end
