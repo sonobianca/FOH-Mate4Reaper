@@ -846,13 +846,25 @@ function perf_xy_params_box(c)
   ig.DrawList_PushClipRect(dl, sx + 2, y0 + 2, sx + sq - 2, y0 + sq - 2, true)
   local tw_max = (ptype == 'basic') and (sq - 12) or (sq / 2 - 8)
   for a, l in pairs(lay) do
-    local t = fit_text(names[a][1], tw_max)
+    local t = fit_text(names[a][1], tw_max - (axes[a].params.macro and (lh + 8) or 0))      -- (room for the pencil of a macro)
     local tx = l[5] == 'l' and l[3] or (l[5] == 'r' and l[3] - ig.CalcTextSize(ctx, t) or l[3] - ig.CalcTextSize(ctx, t) / 2)
     ig.DrawList_AddText(dl, tx, l[4], names[a][2], t)
+    names[a].tx, names[a].tw = tx, ig.CalcTextSize(ctx, t)
   end
   ig.DrawList_PopClipRect(dl)
   for a, l in pairs(lay) do
     local p = axes[a].params
+    local mcr = p.macro and perf_macro_find(p.macro)
+    if mcr and names[a].tx then                               -- an axis on a macro: a pencil beside its name opens the macro editor
+      local ph = math.floor(lh + 2)
+      local bx = (l[5] == 'l') and (names[a].tx + names[a].tw + 5) or (names[a].tx - ph - 5)
+      ig.SetCursorScreenPos(ctx, bx, l[4] - 1)
+      ig.InvisibleButton(ctx, '##xyedm' .. a, ph, ph)
+      local phov = ig.IsItemHovered(ctx)
+      draw_pencil(dl, bx, l[4] - 1, ph, false, true, phov, ink, false)
+      if phov then ig.SetTooltip(ctx, 'Edit the macro "' .. mcr.name .. '" in the macro editor') end
+      if ig.IsItemClicked(ctx, 0) then perf_macro_open(mcr) end
+    end
     local nm = PERF_XY_NAMES[ptype][a]
     local function link()
       if chain_button('##xylink' .. a, p.tr ~= nil or p.macro ~= nil, sz, ('Choose the %s parameter...'):format(nm), racks[a]) then
