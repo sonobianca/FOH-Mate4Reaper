@@ -263,7 +263,7 @@ WIN_RAISE = {}
 RAISE_GAP = 3
 function raise_window(id, later) WIN_RAISE[id] = FRAME + (later and RAISE_GAP + 1 or 0) end
 
-KEEP_POS = { perf_lib = true, perf_cinsp = true, perf_cpick = true }   -- windows that come back where they were (the others open next to the Racks window)
+KEEP_POS = { perf_lib = true, perf_cinsp = true, perf_cpick = true, perf_macro = true, perf_midi_list = true, latlist = true }   -- windows that come back where they were (the others open next to the Racks window)
 
 function begin_window(id, title, def_w, def_h, p_open, flags, dock)
   local st = WINSZ[id]

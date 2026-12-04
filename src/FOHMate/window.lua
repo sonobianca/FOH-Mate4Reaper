@@ -1827,3 +1827,52 @@ function draw_settings()
     if confirm and confirm.host == 'settings' then confirm = nil end   -- closed while asking: Cancel
   end
 end
+
+---------------------------------------------------------------- the state of the interface, kept for the next start
+
+-- Design mode, which windows are open (the toolbox, the control inspector, the macro editor and its macro, the MIDI assignments,
+-- the FX list, Settings) and the macro editor's zoom and scroll are kept (ExtState 'ui_state') and put back when the script
+-- starts again. The view and the mode (Edit / Show), the Parameters and Inspector windows, the sizes and the docks have their own.
+UI_STATE = { last = nil, t = 0, restored = false }
+
+local function ui_state_text()
+  return ('design=%d;lib=%d;cinsp=%d;settings=%d;midi=%d;fxlist=%d;macro=%s;zx=%.3f;zy=%.3f;off=%.4f'):format(
+    S.design and 1 or 0, S.lib_open and 1 or 0, S.cinsp_open and 1 or 0, S.show_settings and 1 or 0, S.midi_list and 1 or 0,
+    LATWIN.open and 1 or 0, (PMAC.win and PMAC.id) or '', PMAC.zx, PMAC.zy, PMAC.off)
+end
+
+function ui_state_restore()
+  if UI_STATE.restored then return end
+  UI_STATE.restored = true
+  local raw = reaper.GetExtState(EXT_SECTION, 'ui_state')
+  if raw == '' then return end
+  local v = {}
+  for k, x in raw:gmatch('([%w_]+)=([^;]*)') do v[k] = x end
+  PMAC.zx, PMAC.zy, PMAC.off = clamp(tonumber(v.zx) or 1, 1, 40), clamp(tonumber(v.zy) or 1, 0.3, 4), clamp(tonumber(v.off) or 0, 0, 1)
+  perf_macros_check()
+  if v.design == '1' and S.view == 'perf' and not is_locked() then
+    perf_load_if_needed()
+    perf_set_design(true)
+    S.lib_open, S.cinsp_open = v.lib == '1', v.cinsp == '1'
+  end
+  if v.settings == '1' then S.show_settings = true end
+  if v.midi == '1' and not is_locked() then S.midi_list = true end
+  if v.fxlist == '1' then LATWIN.open = true end
+  if v.macro and v.macro ~= '' then
+    local m = perf_macro_find(v.macro)
+    if m then perf_macro_open(m) end
+  end
+  UI_STATE.last = ui_state_text()
+end
+
+function ui_state_save()
+  if not UI_STATE.restored then return end
+  local now = reaper.time_precise()
+  if now - UI_STATE.t < 0.5 then return end
+  UI_STATE.t = now
+  local txt = ui_state_text()
+  if txt ~= UI_STATE.last then
+    UI_STATE.last = txt
+    reaper.SetExtState(EXT_SECTION, 'ui_state', txt, true)
+  end
+end
