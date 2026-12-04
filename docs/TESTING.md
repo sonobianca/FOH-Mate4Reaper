@@ -3,10 +3,11 @@
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are not kept here: they go to `docs/archive/TESTING-done-YYYY-MM-DD.md` at the end of each day
 (one file per day, never read at the start of a session).
-New items get the next free number (next: 413).
+New items get the next free number (next: 414).
 
 ## Open
 
+- [ ] 413. (0.15.240) The rack latency tooltips ('Rack latency: ... Counted by the watchdog ...' on a rack's latency box, and 'An FX is over its own limit...') no longer show through another window: with the macro editor (or any FOH-Mate window) over a rack's latency box, pointing at the editor shows none of them. Pointing at the latency box itself still shows it.
 
 ## Delayed (back to it later)
 

@@ -884,7 +884,7 @@ function draw_rack(info, x0, y0, H, M, dt, now, vis_h)
     local tw = ig.CalcTextSize(ctx, txt)
     ig.DrawList_AddText(dl, bx1 + (bx2 - bx1 - tw) / 2, by1 + (M.fh - M.tlh) / 2,
                         over and ALERT_RED or T.gauge_text, txt)
-    if by1 < y0 + vh and mouse_in(bx1, by1, bx2, by2) then      -- not while folded away under the rack
+    if by1 < y0 + vh and mouse_in(bx1, by1, bx2, by2) and ig.IsWindowHovered(ctx, ig.HoveredFlags_ChildWindows()) then      -- not while folded away under the rack, nor under another window
       HINT = 'Hover: the latency of each FX of this rack'
       local lines = { ('Rack latency: %s'):format(samples_text(lat.total)) }
       lines[#lines + 1] = ('Counted by the watchdog: %d smp (rack limit %d, FX limit %d)'):format(lat.counted, LAT_RACK_LIMIT, LAT_LIMIT)
@@ -938,7 +938,7 @@ function draw_rack(info, x0, y0, H, M, dt, now, vis_h)
       local x1, y1, x2, y2 = draw_alert_pill(dl, px, py, ('!!  %s  %.1f ms'):format(what, ms))
       ig.DrawList_AddRect(dl, x1, y1, x2, y2, WHITE, (y2 - y1) / 2, 0, 1)   -- thin outline, readable on any color
     end
-    if mouse_in(px - 40, py - 8, px + 40, py + 8) then
+    if mouse_in(px - 40, py - 8, px + 40, py + 8) and ig.IsWindowHovered(ctx, ig.HoveredFlags_ChildWindows()) then      -- (not under another window: the macro editor, a popup)
       local names = {}
       for _, it in ipairs(list) do
         local g = reaper.TrackFX_GetFXGUID(tr, it.fx)
