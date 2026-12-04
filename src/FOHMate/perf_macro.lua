@@ -992,6 +992,27 @@ local function delete_selection(m)
   end
 end
 
+-- moving a limit pushes everything in the lane back inside it: the points of the curves, the events' values, the default. It starts again
+-- from what the lane held when the drag began, so dragging the limit back gives the values back.
+local function lane_limit_snap(l)
+  local snap = { regions = {}, events = {}, def = l.def }
+  for _, r in ipairs(l.regions) do snap.regions[#snap.regions + 1] = { r = r, cv = r.cv, v0 = r.v0, v1 = r.v1 } end
+  for _, e in ipairs(l.events or {}) do snap.events[#snap.events + 1] = { e = e, v = e.v } end
+  return snap
+end
+
+local function lane_apply_limits(l, snap)
+  local lo, hi = l.lo or 0, l.hi or 1
+  for _, x in ipairs(snap.regions) do
+    x.r.cv, x.r.v0, x.r.v1 = x.cv, x.v0, x.v1
+    with_points(x.r, function(pts) for _, p in ipairs(pts) do p.y = clamp(p.y, lo, hi) end end)
+    local cv = x.r.cv and curve_parse(x.r.cv)
+    if cv and cv.kind == 'pts' then x.r.v0, x.r.v1 = cv.pts[1].y, cv.pts[#cv.pts].y end
+  end
+  for _, x in ipairs(snap.events) do x.e.v = clamp(x.v, lo, hi) end
+  if snap.def then l.def = clamp(snap.def, lo, hi) end
+end
+
 -- the region that starts where r ends (touching), or nil: there the two grips become three (the left region's end, both, the right region's start)
 local function region_touching(l, r)
   for oi, o in ipairs(l.regions) do if o ~= r and math.abs(o.a - r.b) < 1e-4 then return o, oi end end
@@ -1681,7 +1702,7 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     local _, lmy = ig.GetMousePos(ctx)
     if ig.IsItemActivated(ctx) then
       PMAC.lane = i
-      PMAC.limit = { lane = i, which = math.abs(lmy - vy(hi_)) <= math.abs(lmy - vy(lo_)) and 'hi' or 'lo' }
+      PMAC.limit = { lane = i, which = math.abs(lmy - vy(hi_)) <= math.abs(lmy - vy(lo_)) and 'hi' or 'lo', snap = lane_limit_snap(l) }
     end
     if ig.IsItemHovered(ctx) or ig.IsItemActive(ctx) then
       set_drag_cursor('v')
@@ -1693,6 +1714,7 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     if ld and ld.lane == i and ig.IsItemActive(ctx) then
       local v = val_at(lmy)
       if ld.which == 'hi' then l.hi = clamp(v, (l.lo or 0) + 0.01, 1) else l.lo = clamp(v, 0, (l.hi or 1) - 0.01) end
+      lane_apply_limits(l, ld.snap)
       l.last = nil; perf_macro_apply(m, true)
     end
     if ld and ld.lane == i and ig.IsItemDeactivated(ctx) then PMAC.limit = nil; perf_save('Change a macro') end
