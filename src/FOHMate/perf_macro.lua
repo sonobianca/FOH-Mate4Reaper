@@ -986,19 +986,28 @@ local function range_split(m)                                   -- cut the regio
   perf_save('Change a macro')
 end
 
-local function range_copy(m)                                    -- the part of the first region in the area (of its first lane) goes to the clipboard
+local function range_copy(m)                                    -- the parts of the regions in the area (of its first lane) go to the clipboard, keeping their distances
   local rg = PMAC.range
   local l = rg and m.lanes[rg.l1]
-  if not l then return end
-  local best
+  if not l then return false end
+  local pieces = {}
   for _, r in ipairs(l.regions) do
-    if r.a < rg.b - 1e-9 and r.b > rg.a + 1e-9 and (not best or r.a < best.a) then best = r end
+    if r.a < rg.b - 1e-9 and r.b > rg.a + 1e-9 then
+      local s_, e_ = math.max(r.a, rg.a), math.min(r.b, rg.b)
+      if e_ - s_ >= 0.002 then pieces[#pieces + 1] = region_piece(r, s_, e_) end
+    end
   end
-  if not best then return end
-  local s, e = math.max(best.a, rg.a), math.min(best.b, rg.b)
-  if e - s < 0.002 then return end
-  local piece = region_piece(best, s, e)
-  PMAC_CLIP = { k = 'region', it = { a = piece.a, b = piece.b, v0 = piece.v0, v1 = piece.v1, cv = piece.cv } }
+  if #pieces == 0 then return false end
+  table.sort(pieces, function(x, y) return x.a < y.a end)
+  if #pieces == 1 then
+    local pc = pieces[1]
+    PMAC_CLIP = { k = 'region', it = { a = pc.a, b = pc.b, v0 = pc.v0, v1 = pc.v1, cv = pc.cv } }
+  else
+    local a0, list = pieces[1].a, {}
+    for _, pc in ipairs(pieces) do list[#list + 1] = { a = pc.a - a0, b = pc.b - a0, v0 = pc.v0, v1 = pc.v1, cv = pc.cv } end
+    PMAC_CLIP = { k = 'regions', list = list }
+  end
+  return true
 end
 
 local function range_delete(m)                                  -- take the area out: regions cut around it, events in it removed
@@ -1025,6 +1034,10 @@ local function range_delete(m)                                  -- take the area
   PMAC.range, PMAC.sel, PMAC.edit, PMAC.msel = nil, nil, nil, nil
   perf_macro_apply(m, true)
   perf_save('Change a macro')
+end
+
+local function range_cut(m)                                     -- copy the area's regions, then take the area out (no question)
+  if range_copy(m) then range_delete(m) end
 end
 
 -- Backspace, Delete, the trash and the menus: whatever is selected goes (the area, the Cmd-clicked regions, or the region or event);
@@ -1838,7 +1851,10 @@ end
 
 local function float_begin(m, i, l, lane_top, lh, gx, gw)
   local sel = PMAC.sel
-  if not (l and PMAC.lane == i) then return end
+  local rg = PMAC.range
+  local ranged = rg and rg.l1 == i                              -- an area is picked: the toolbar sits above it
+  if not (l and (PMAC.lane == i or ranged)) then return end
+  if ranged then sel = nil end
   local pos = m.pos or 0
   local item = sel and ((sel.k == 'region' and l.regions[sel.i]) or (sel.k == 'event' and l.events and l.events[sel.i]))
   if not item then sel = nil end
@@ -1852,8 +1868,9 @@ local function float_begin(m, i, l, lane_top, lh, gx, gw)
   else
     x1 = clamp(px(pos), gx, gx + gw); x2 = x1                 -- nothing selected: at the macro's position
   end
+  if ranged then x1, x2 = px(rg.a), px(rg.b); if x2 < gx or x1 > gx + gw then return end end
   local fh = math.floor(ig.GetFrameHeight(ctx))
-  local nms = #msel_list(m)
+  local nms = ranged and 0 or #msel_list(m)
   local editing = sel and PMAC.edit and PMAC.edit.lane == i and PMAC.edit.i == sel.i
   local rend, rok = region_room(l, pos)
   rend = math.min(rend, pos + 0.1)                              -- a new region is 10 % long at most
@@ -1864,7 +1881,12 @@ local function float_begin(m, i, l, lane_top, lh, gx, gw)
     { 'copy', 'Copy the ' .. (sel and sel.k or 'region or event') .. ' (select one first)', false, sel ~= nil, sep = true },
     { 'cut', 'Cut the ' .. (sel and sel.k or 'region or event') .. ' (select one first)', false, sel ~= nil },
     { 'paste', PMAC_CLIP and ('Paste the copied ' .. PMAC_CLIP.k .. ' in this lane, at the macro\'s position.') or 'Copy or cut a region or an event first.', false, PMAC_CLIP ~= nil } }
-  if nms > 1 then
+  if ranged then
+    btns = { { 'copy', 'Copy the regions in the selection (the parts inside it)', false, #range_regions(m) > 0 },
+             { 'cut', 'Cut the regions in the selection (copy them, then take the area out)', false, #range_regions(m) > 0 },
+             { 'paste', PMAC_CLIP and 'Paste what was copied or cut, at the macro\'s position.' or 'Copy or cut a region or an event first.', false, PMAC_CLIP ~= nil },
+             { 'trash', 'Delete the selection: the area is taken out, regions cut around it', false, true, sep = true } }
+  elseif nms > 1 then
     local ms1 = msel_list(m)
     local one = true
     for _, x in ipairs(ms1) do if x.l ~= ms1[1].l then one = false end end
@@ -1956,8 +1978,8 @@ local function float_begin(m, i, l, lane_top, lh, gx, gw)
     item.a, item.b = lo, hi
     perf_macro_apply(m, true)
     perf_save('Change a macro')
-  elseif clicked == 'copy' then macro_copy(m, l, sel, false)
-  elseif clicked == 'cut' then macro_copy(m, l, sel, true)
+  elseif clicked == 'copy' then if ranged then range_copy(m) else macro_copy(m, l, sel, false) end
+  elseif clicked == 'cut' then if ranged then range_cut(m) else macro_copy(m, l, sel, true) end
   elseif clicked == 'trash' then delete_selection(m); PMAC.fl = nil
   elseif clicked == 'pencil' then PMAC.edit = (not editing) and { lane = i, i = sel.i } or nil
   elseif clicked == 'ptdel' then
@@ -2191,7 +2213,7 @@ function draw_perf_macro()
         local lh = math.floor(LANE_H * PMAC.zy)
         PMAC.fl = nil
         for i, l in ipairs(m.lanes) do
-          if PMAC.lane == i then float_begin(m, i, l, cy + (i - 1) * (lh + 4), lh, gx, gw) end
+          if PMAC.lane == i or (PMAC.range and PMAC.range.l1 == i) then float_begin(m, i, l, cy + (i - 1) * (lh + 4), lh, gx, gw) end
         end
         for i, l in ipairs(m.lanes) do
           draw_lane(m, i, l, cx, cy + (i - 1) * (lh + 4), lh, gx, gw, ink)
@@ -2249,7 +2271,7 @@ function draw_perf_macro()
           if ig.IsKeyPressed(ctx, ig.Key_C(), false) then
             if PMAC.range and not PMAC.sel then range_copy(m) elseif l then macro_copy(m, l, PMAC.sel, false) end
           elseif ig.IsKeyPressed(ctx, ig.Key_X(), false) then
-            if l then macro_copy(m, l, PMAC.sel, true) end
+            if PMAC.range and not PMAC.sel then range_cut(m) elseif l then macro_copy(m, l, PMAC.sel, true) end
           elseif ig.IsKeyPressed(ctx, ig.Key_V(), false) then
             if l then macro_paste(m, l) end
           end
