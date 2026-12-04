@@ -388,6 +388,9 @@ local function handle(msg)
       end
       PERF_MIDI.rowcache = nil
       PERF_MIDI.listen = waiting                                         -- (done: the next message does not assign again)
+      if not waiting and PERF_MIDI.one_shot then                         -- learning started by a Listen button: it is over as soon as the message is learned
+        S.midi_learn, PERF_MIDI.one_shot, PERF_MIDI.rows = false, nil, {}
+      end
       if #sel > 0 then perf_save('MIDI assignment') end
       return
     end
@@ -398,6 +401,7 @@ end
 
 -- Reads the new MIDI messages and handles them. Called every frame.
 function perf_midi_poll()
+  if not S.midi_learn then PERF_MIDI.one_shot = nil end
   if not reaper.MIDI_GetRecentInputEvent then return end
   perf_load_if_needed()
   local first = PERF_MIDI.seq == nil
@@ -590,7 +594,7 @@ function perf_midi_options(c)
     function(ch) for k, v in pairs(ch) do pm[k] = (v ~= false) and v or nil end; PERF_MIDI.rt[c.id] = nil; perf_save('MIDI assignment') end,
     function() perf_midi_clear(c); perf_save('Clear a MIDI assignment') end,
     function()
-      S.midi_learn, PERF_MIDI.listen = true, true
+      PERF_MIDI.one_shot = not S.midi_learn; S.midi_learn, PERF_MIDI.listen = true, true
       PERF_SEL, PERF_MULTI = c.id, { [c.id] = true }
       PERF_MIDI.selkey = c.id .. ','
     end, c.type == 'button', 'c' .. c.id)
@@ -607,6 +611,7 @@ function perf_midi_row_options(tr, r)
     end,
     function() params_update(tr, r.guid, r.idx, { mk = false, mn = false, mc = false, mmd = false, mpu = false }); PERF_MIDI.rowcache = nil end,
     function()
+      PERF_MIDI.one_shot = not S.midi_learn
       S.midi_learn = true
       PERF_MIDI.rows = { [PERF_MIDI.rowkey(tr, r)] = { tr = tr, guid = r.guid, idx = r.idx } }
       PERF_MIDI.listen = true
@@ -1066,7 +1071,7 @@ function perf_midi_axis_options(c, a)
       function(ch) for k, v in pairs(ch) do pm[k] = (v ~= false) and v or nil end; PERF_MIDI.rt[u.id] = nil; perf_save('MIDI assignment') end,
       function() perf_midi_clear(u); perf_save('Clear a MIDI assignment') end,
       function()
-        S.midi_learn, PERF_MIDI.listen = true, true
+        PERF_MIDI.one_shot = not S.midi_learn; S.midi_learn, PERF_MIDI.listen = true, true
         PERF_SEL, PERF_MULTI = c.id, { [c.id] = true }
         PERF_MIDI.selkey = c.id .. ','
         PERF_MIDI.xy[c.id] = { i = idx, only = true }                    -- (this axis only)
@@ -1086,7 +1091,7 @@ function perf_midi_pad_options(c)
       function(ch) for k, v in pairs(ch) do pm[k] = (v ~= false) and v or nil end; PERF_MIDI.rt[u.id] = nil; perf_save('MIDI assignment') end,
       function() perf_midi_clear(u); perf_save('Clear a MIDI assignment') end,
       function()
-        S.midi_learn, PERF_MIDI.listen = true, true
+        PERF_MIDI.one_shot = not S.midi_learn; S.midi_learn, PERF_MIDI.listen = true, true
         PERF_SEL, PERF_MULTI = c.id, { [c.id] = true }
         PERF_MIDI.selkey = c.id .. ','
         PERF_MIDI.xy[c.id] = { i = u.axis == 'x' and 1 or 2, only = true, used = {} }       -- (this one only)

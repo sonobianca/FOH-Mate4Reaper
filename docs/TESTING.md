@@ -3,10 +3,12 @@
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are not kept here: they go to `docs/archive/TESTING-done-YYYY-MM-DD.md` at the end of each day
 (one file per day, never read at the start of a session).
-New items get the next free number (next: 411).
+New items get the next free number (next: 413).
 
 ## Open
 
+- [ ] 411. (0.15.238) XY pad axes linked to a macro: a default. C1: in the axis' section of the pad inspector (the axis linked to a macro): a 'Default value' slider, 0 to 100 % (or 'none'), and a 'No default' button. The bookmark button on the pad (use the current value as the default) and the crosshair (center the default on the pad) now work for a macro axis; the crosshair is grey until a default is set. C2: with a default set, 'Go back to the default when released' and a double-click on the pad send the macro to it; with it centered, the pad is warped so the default sits in the middle (as for parameters), the lanes keep following. The track shows the default mark when 'The marks' is ticked. C3: a macro axis has no limits or curve sections (they are in the macro's lanes). C4: the default is saved with the project (all four axes of the pad types). C5: MIDI learn on a macro axis: you said it already works; check nothing changed.
+- [ ] 412. (0.15.238) MIDI learn from a 'Listen for a message' button (control inspector, XY pad inspector, a Quick access row's inspector): as soon as the message is learned, MIDI learn is switched off (the control stays selected in the inspector). If MIDI learn was already on from its own button, it stays on, as before. An XY pad with two axes to learn from one Listen button keeps listening until both are learned.
 
 ## Delayed (back to it later)
 

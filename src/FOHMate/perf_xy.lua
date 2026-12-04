@@ -23,7 +23,10 @@ function perf_xy_axis(c, a)
     if not mm then mm = {}; PERF_MM[ax.id] = mm end
     A.live, A.macro, A.m, A.ekind, A.mm, A.M = true, true, mc, 'knob', mm, { inv = false }
     A.norm = mc.pos or 0
-    A.shown, A.cpos, A.ta, A.tb, A.dpos, A.cen, A.dot, A.outside = A.norm, A.norm, 0, 1, 0.5, false, false, false
+    A.shown, A.cpos, A.ta, A.tb, A.dot, A.outside = A.norm, A.norm, 0, 1, false, false
+    A.def, A.def_pos = pm.mdef, pm.mdef                          -- the default: 0 to 100 % of the macro; it can be centered on the pad too
+    A.cen = pm.cen == true and pm.mdef ~= nil
+    A.dpos = pm.mdef and clamp(pm.mdef, 0.001, 0.999) or 0.5
     A.vtxt = ('%d %%'):format(math.floor(A.norm * 100 + 0.5))
     return A
   end
@@ -890,12 +893,12 @@ function perf_xy_params_box(c)
         perf_save('Change a control')
       end
       local ptr = p.tr and perf_track(p.tr)
-      local linked = ptr and fx_guid_map(ptr)[p.fx] ~= nil
-      local row = linked and perf_row(axes[a])
+      local linked = (ptr and fx_guid_map(ptr)[p.fx] ~= nil) or (p.macro ~= nil and perf_macro_find(p.macro) ~= nil)
+      local row = linked and not p.macro and perf_row(axes[a])
       ig.SetCursorScreenPos(ctx, gx, gy + gap)
       if perf_xy_icon_button('xyd' .. a, 'bookmark', false, linked, ('Use the current value of the %s parameter as its default'):format(nm)) then perf_xy_set_default(c, a) end
       ig.SetCursorScreenPos(ctx, gx + gap, gy + gap)
-      local can = row and row.def ~= nil
+      local can = (row and row.def ~= nil) or (p.macro ~= nil and p.mdef ~= nil)
       if perf_xy_icon_button('xyc' .. a, 'cross', p.cen == true, can and true or false,
                              ('Center the %s default on the pad (stretches each half)'):format(nm) .. (can and '' or '\nSet a default value first.')) then
         p.cen = not (p.cen == true)
@@ -929,6 +932,17 @@ function perf_xy_axis_options(c, a)
     ig.SameLine(ctx)
     ig.AlignTextToFramePadding(ctx)
     ig.TextColored(ctx, mc and perf_macro_rgba(mc) or 0x808080FF, 'Linked to the macro "' .. (mc and mc.name or '?') .. '": the axis turns its position.')
+    frame_begin('Default')                                      -- (a macro has no limits or curve here: they are in its lanes)
+    ig.AlignTextToFramePadding(ctx)
+    ig.Text(ctx, 'Default value')
+    ig.SameLine(ctx)
+    ig.SetNextItemWidth(ctx, field_right())
+    local rvd, dv = ig.SliderDouble(ctx, '##xymdef', (pm.mdef or (mc and mc.pos) or 0) * 100, 0, 100, pm.mdef and '%.1f %%' or 'none (%.1f %%)')
+    if rvd then pm.mdef = clamp(dv / 100, 0, 1) end
+    if ig.IsItemDeactivatedAfterEdit(ctx) then perf_save('Change a control') end
+    if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Where the macro goes when the pad is released (with Go back to the default) or double-clicked, and the value the Center button puts in the middle of the pad.') end
+    if pm.mdef ~= nil and ig.SmallButton(ctx, 'No default##xymdefclr') then pm.mdef = nil; pm.cen = false; perf_save('Change a control') end
+    frame_end()
   elseif not pm.tr then
     ig.TextDisabled(ctx, 'No parameter linked yet (use its button above).')
   end
@@ -1004,6 +1018,13 @@ end
 function perf_xy_set_default(c, a)
   local ax = perf_axis(c, a)
   local pm = ax.params
+  if pm.macro then                                              -- a macro: its position now
+    local mc = perf_macro_find(pm.macro)
+    if not mc then return false end
+    pm.mdef = mc.pos or 0
+    perf_save('Change a control')
+    return true
+  end
   local tr = pm.tr and perf_track(pm.tr)
   local fxi = tr and fx_guid_map(tr)[pm.fx]
   if not fxi then return false end
