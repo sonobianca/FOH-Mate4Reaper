@@ -49,11 +49,16 @@ Performance panel is the new **Performance mode**.
   timeline), each with its own value range, direction and a curve drawn freely with bezier points, as
   in the Inspector's curve editor; a curve can span one region, several or the whole travel. It can
   zigzag between 0 and 100 or stay on one value. Lanes can be reordered.
-- Where no region covers the control's position: an option per macro, leave the parameter alone or
-  hold the value at the nearest edge.
+- Where no region covers the control's position: an option per lane: go to the lane's default value (the
+  default for new lanes), hold the value at the nearest edge, or leave the parameter alone.
+- **Built (0.16):** named macros with a color, the Macro Editor (lanes, regions with point curves, events, defaults,
+  limits, selection and editing tools), encoders, sliders and XY pad axes on a macro (an axis has a default that can
+  be centered). **Not built yet:** buttons on a macro; events that do more than step a value ("actions", Bianca's idea
+  for later); picking events with the regions; copying an area over several lanes.
 
 **MIDI**: FOH-Mate's own learn on the panel's controls, both ways (the controller shows the value).
-7-bit and 14-bit CC first.
+7-bit and 14-bit CC first. *Built (0.16): learn and the assignments window for the controls and the quick access rows,
+XY pads with a message per axis, feedback (untested on hardware). 14-bit CC: not built.*
 
 **Order of the steps** (a guideline): the empty panel in place, design mode and the grid, a knob linked
 to one parameter; sliders and buttons, the look options; the "parameter or macro?" question and the

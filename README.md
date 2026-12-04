@@ -54,9 +54,11 @@ This guide as a PDF: [FOH-Mate-Guide.pdf](https://github.com/sonobianca/FOH-Mate
 - **Favorites and recently used FX** at the top of every FX menu.
 - **Status bar** with CPU and RAM gauges, REAPER's latency, latency alerts, and rack and FX counts,
   and a **help line** above it that says what the mouse can do on whatever it points at.
-- **Performance mode** *(work in progress)*: every rack in one row, each with a **quick access panel**
-  under it: the critical parameters of its FX as encoders, bands, pans, drop-downs and toggles, with
-  limits and value curves.
+- **Three views** (the switch next to the Edit / Show light): **Rack** (full racks), **Quick access** (every rack
+  in one row, each with a **quick access panel** under it: the critical parameters of its FX as encoders, bands,
+  pans, drop-downs and toggles, with limits and value curves) and **Performance** (the racks in one row, and under
+  them a panel you design yourself: knobs, sliders, buttons, XY pads, meters, with **macros** that move several
+  parameters at once and **MIDI** mapping). *Work in progress.*
 
 ---
 
@@ -405,17 +407,17 @@ track channels, so outputs, sends and meters always agree.
 
 <img src="docs/img/daylight.png" width="840" alt="Daylight mode">
 
-### Performance mode (work in progress)
+### Quick access mode
 
-> Performance mode is still being built: what is described here works, more is coming, and details may
+> Quick access mode is still being built (it used to be called Performance mode): what is described here works, more is coming, and details may
 > change between versions.
 
-**Display > Performance mode** puts every rack in one row that scrolls sideways, with a column under each
+The **Quick access** view (the switch at the top, next to the Edit / Show light) puts every rack in one row that scrolls sideways, with a column under each
 rack: its **quick access panel**, the parameters of its FX you need at hand during a show. Each panel
 scrolls on its own; the rows fade at the top or bottom edge while there is more, and a slim bar shows
 where you are.
 
-<img src="docs/img/performance-mode.png" width="840" alt="Performance mode, Edit mode: every rack in one row, its quick access panel under it">
+<img src="docs/img/performance-mode.png" width="840" alt="Quick access mode, Edit mode: every rack in one row, its quick access panel under it">
 
 - **Edit mode:** full racks. Add, remove, reorder (drag a parameter's name box), rename and recolor
   parameters.
@@ -424,9 +426,9 @@ where you are.
 - **Widen a panel:** the band at the top of a panel (two small triangles) widens it over its neighbours;
   the parameters then flow in columns and get bigger. The band again folds it back.
 - **Fold by itself:** open FX sections and widened panels fold back after a while without activity
-  (**Settings > Performance mode**; in Edit mode only when you ask for it there).
+  (**Settings > Quick access mode**; in Edit mode only when you ask for it there).
 
-<img src="docs/img/show-mode.png" width="840" alt="Performance mode, Show mode: each rack is its name with M and B">
+<img src="docs/img/show-mode.png" width="840" alt="Quick access mode, Show mode: each rack is its name with M and B">
 <img src="docs/img/show-mode-fx-open.png" width="800" alt="Show mode: the handle under a rack name opens its FX section">
 <img src="docs/img/performance-mode-widened.png" width="840" alt="A widened quick access panel: the parameters flow in columns, bigger">
 
@@ -447,7 +449,7 @@ where you are.
 
 **Display options.**
 
-- **Emphasis** (**Display > Emphasis**, also in **Settings > Performance mode**), for every panel:
+- **Emphasis** (**Display > Emphasis**, also in **Settings > Quick access mode**), for every panel:
   - **Name** (the default): the name in big letters, the value in a narrow box beside it, written a quarter
     turn.
   - **Value:** the value in big letters, horizontal and centered, with its unit a little smaller after it;
@@ -457,7 +459,7 @@ where you are.
   <img src="docs/img/value-emphasis.png" width="840" alt="Emphasis on the value: each row shows its value in big letters, the name small above it">
 
 - **Control position:** the controls sit on the **right** of every row (the default), on the **left**, or
-  **alternating** from row to row. **Settings > Performance mode > Control position** sets it for every
+  **alternating** from row to row. **Settings > Quick access mode > Control position** sets it for every
   panel; a panel's **...** menu > **Control position** gives it its own (**Default** follows Settings). A
   widened panel keeps it, and a duplicated rack or a template takes it along.
 
@@ -537,12 +539,158 @@ another parameter or on the whole selection. **Nickname parameter...** gives it 
 right of a panel removes the parameters whose FX is gone, or clears the panel; **Display > Hide disabled
 parameters** hides those. Deleting an FX that has parameters in a panel asks first.
 
+### Performance mode: the Performance panel
+
+> Performance mode is still being built: what is described here works, more is coming, and details may
+> change between versions.
+
+The **Performance** view keeps the racks in one row at the top and gives the rest of the window to a **panel that you
+design yourself**: encoders, sliders, buttons, XY pads, meters, labels and frames, placed on a grid. The panel has **pages**
+(tabs along its bottom: click to switch, drag to reorder, double-click to rename; the **+** in design mode adds one and the
+trash can removes the page). It is saved with the project, and the last page shown comes back after a restart.
+
+<img src="docs/img/performance-show-mode.png" width="840" alt="The Performance view in Show mode: the racks in one row, and a panel with a frame, a button, a slider, an encoder, a value box and a meter">
+
+- **Edit mode** is for designing, **Show mode** is for playing (what is locked is locked, the controls work).
+- **Design mode** (Edit mode only): the pencil button in the panel's title bar, or right-click an empty place > **Design mode**.
+  It shows the grid, opens the **Controls library** and the **Control inspector**, and everything you do can be undone.
+  The **gear** next to the pencil shows the **Macro Editor**, the toolbox and the inspector again if you closed them; the
+  magnet makes controls stick to the grid or to each other; the grid button sets the cell size (or hides the grid).
+- A control is **dragged from the library** onto the panel, snaps to the grid, is moved by dragging, resized by its handles
+  and selected by a click (Cmd or Shift + click: several; they move together and the inspector changes what they share).
+  **Double-click** it, or right-click > **Control inspector...**, to set what it does. Right-click also gives Arrange, Cut, Copy
+  and Paste.
+
+<img src="docs/img/performance-panel-design.png" width="840" alt="Design mode: the grid, the controls on it, the page tabs and the gear, magnet, grid and pencil buttons">
+<img src="docs/img/controls-library.png" width="280" alt="The Controls library: Single Control, Slider, Button, XY pad, Label, Frame, Line">
+
+**The controls**
+
+- **Single Control**: an encoder (or pan, drop-down, toggle: automatic, or your choice) for **one parameter** of any rack, or for a
+  **macro**; with a caption, name, value, frame and color.
+- **Slider**: the same in a line, horizontal or vertical.
+- **Button**: switches a parameter between an off value and an on value (toggle, or on while held).
+- **XY pad**: one handle for two parameters (or four, see below). Each axis has its own default and a track that shows its limits and
+  value. Its **behaviour** is basic (the handle follows the pointer), **inertia** (let go while moving and it glides on, bouncing off the
+  edges) or **spring** (it springs back to its default); a pad out of sight keeps moving. When the two axes have different colors, the pad
+  has a color gradient between them.
+- **Meter**: levels (peak, RMS, true peak, crest, correlation, balance, mid / side), loudness (LUFS) with dynamic range, the key signal of
+  a sidechain, and an FX's own meter or its change (before and after one FX).
+- **Value box**: a parameter's value and name, or a meter's reading or an XY pad's property.
+- **Label**, **Frame** (a container that owns the controls dropped on it) and **Line** (shapes at each end, a pattern, a thickness).
+
+For a parameter, a control has its **own limits, curve and default value** (they belong to the control, not to the parameter), as in the
+Inspector of Quick access mode. Choosing the parameter: the **link button** in the inspector opens the **parameter link window**: the
+racks, their FX and parameters, then **Macros**, then **FOH-Mate** (an XY pad's physics and a meter's readings, which a control can
+show or turn). **Unlink** takes the link away.
+
+<img src="docs/img/performance-panel-controls.png" width="840" alt="A page of the panel in design mode: a frame, a button, a slider, an encoder, a value box and a meter">
+
+### Macros
+
+A **macro** is a position, 0 to 100 %, that moves **several parameters at once**: each parameter has its own **lane**, and along the macro's
+travel the lane says what the parameter does. A control (an encoder, a slider, or one axis of an XY pad) turns the macro, and every lane
+follows. A macro has a name and a **color**, and that color goes wherever the macro shows up: its row in the link window, the controls and the
+pad axes linked to it, the Macro Editor's frames.
+
+Make a macro in the link window (**Macros**, the **+**), pick it for a control (**Use this parameter**) and open it with the pencil next to
+its row, the **Edit the macro...** button in the control inspector (or the pencil next to a macro axis of an XY pad), or the gear menu >
+**Show the macro editor**. The Macro Editor remembers its zoom, its scroll and its place, and the macro it shows.
+
+<img src="docs/img/control-inspector-macro.png" width="284" alt="The Control inspector of a slider linked to a macro: the path, Edit the macro...">
+<img src="docs/img/link-window-macros.png" width="324" alt="The parameter link window: the racks, then Macros, each with its parameters, then FOH-Mate">
+
+<img src="docs/img/macro-editor.png" width="1000" alt="The Macro Editor: the title, the counts, the position slider, and four lanes with regions, a limits section at the right of each">
+
+**At the top:** the macro's **title** (a box you type in, the arrow lists the macros, **New macro...** on top; two macros can't have the same name),
+the trash that deletes the macro (after a question; the editor then shows another macro, or stays empty), the **color**, and what is in it: lanes,
+regions, events, and the controls linked to it. Under it, the **Position** slider and the ruler: drag the red line anywhere (or click in an empty
+place of a lane) to move the macro; the parameters follow.
+
+<img src="docs/img/macro-editor-top.png" width="996" alt="The top of the Macro Editor">
+
+**A lane** is a parameter. Its info box has a check box (off: the macro leaves this parameter alone), the rack's number, the parameter's name
+(**drag the name to move the lane** up or down), a trash (remove the lane), a reverse arrow (the whole lane goes the other way along the travel),
+a drop down, and two boxes: **Current** (the value it has now, two decimals at most) and **Default** (see below). Add or remove parameters with
+**Add parameters...** at the bottom left. The lane gets shorter or taller with the vertical zoom, and shows less when it is short.
+
+<img src="docs/img/macro-lane.png" width="980" alt="A lane: its info box with Current and Default, its regions, and the two limit handles at its right">
+
+- **Regions.** A region is a box as high as the lane, along part of the travel; inside it, a **curve** says which value the parameter has at
+  each place. A curve is made of **points**: each one is **angle**, **smooth**, or **mixed** (smooth in and angle out, or the opposite); right-click
+  a point for its type and to delete it. **Double-click a region** (or the pencil in its toolbar) to edit the curve: click in the box to add a point,
+  drag points, drag the big dots for the start and end values. The curve button gives quick shapes (linear, ease in, ease out, S curve, all
+  points angle or smooth). A new region is 10 % long at most; the **extend** button stretches it to fill the gap on both sides.
+- **Events.** A flag on a pole: when the control passes it the value **jumps** to the event's value and holds. Drag the flag to move it, drag its dot
+  to change the value, right-click to rename it.
+- **Outside the regions** (the drop down): the lane **goes to its default value**, holds the value of the **nearest edge**, or leaves the parameter
+  alone. After an event, its value holds. A lane with nothing in it gives its **default value**.
+- **The default value.** Set it in the **Default** box (drag it sideways, Shift: finer; double-click: the parameter as it is now) or with the small
+  triangle at the left of the lane (drag it up or down).
+- **Limits.** At the right end of every lane, a small framed section with **two handles**: drag them to set the lowest and highest value the lane
+  can give. Everything is kept inside: the points of the curves, the events and the default are pushed back, the parts of the lane that can't be
+  reached are **striped**, and the parameter never goes past them.
+
+**The floating toolbar** sits over the selected region or event (or over the red line when nothing is selected, or over a picked area). In order:
+add a region, add an event | copy, cut, paste | extend | edit the curve, the curve menu, reverse | delete.
+
+<img src="docs/img/macro-editor-toolbar.png" width="270" alt="The floating toolbar: add region, add event, copy, cut, paste, delete">
+
+**Moving things**
+
+- Drag a region by the **band at its top** (the handle of three lines): sideways, and up or down into other lanes where there is room.
+  Hold **Alt** (Opt on a Mac) to drag a **copy**. Regions stop against each other.
+- Drag its **start or end grip** to stretch it (the curve follows); with **Alt** the curve stays where it is and is **cropped**. Where two regions
+  touch there are **three grips**: the left region's end, both together (the shared edge; the shorter one is cropped, the other stretched), and the
+  right region's start. The big dots drag the start and end values.
+- **Cmd + click** adds regions to the selection or takes them out; a **double-click** in an empty place picks all the regions of the lane. A drag
+  then moves, stretches or changes the same thing on all of them, and the toolbar offers copy, cut, paste and delete.
+- **Drag in an empty place** (or in the middle of a region) to pick an **area**, over one lane or several. The toolbar over it, or the right-click
+  menu, splits the regions at its edges, copies the regions inside it, cuts them, or deletes the area (regions are cut around it).
+
+<img src="docs/img/macro-editor-area.png" width="1000" alt="An area picked over two lanes, with its toolbar: copy, cut, paste, delete">
+
+**Copy, cut and paste** work between lanes and between macros (also with Cmd+C, Cmd+X, Cmd+V): a paste lands at the macro's position. A paste over
+a region asks: **Split the existing** region to make room, **Replace the curve** under the pasted part (the rest of the old curve stays), or **Combine**
+the two curves where they overlap. **Backspace** or **Delete** removes the selection (after a question when it holds several regions).
+
+**Zoom and scroll:** the two sliders at the bottom, or the wheel with a key: **Cmd + wheel** zooms across the travel, **Opt + wheel** changes the lanes'
+height, **Shift + wheel** (or the sideways wheel) scrolls along it.
+
+### XY pads and macros
+
+Each axis of an XY pad can be on a parameter **or on a macro**: in the pad's inspector, the link button of the axis opens the link window and
+**Macros** lists them. A macro axis has no limits or curve (they are in the macro's lanes) but it has a **default value** (0 to 100 %) that
+the pad can return to when released and that can be **centered** on the pad, as for a parameter; the pencil next to its name opens the Macro Editor.
+
+<img src="docs/img/xy-pad-inspector.png" width="282" alt="The XY pad inspector: the pad, with a macro on one axis and a parameter on the other">
+<img src="docs/img/xy-pad-axes.png" width="282" alt="The axes of the XY pad: the X axis on a parameter with limits and curve, the Y axis on a macro with a default">
+<img src="docs/img/performance-show-mode-xy.png" width="840" alt="A page in Show mode: an XY pad with a macro on one axis and a parameter on the other, a slider and an encoder on the same macro">
+
+### MIDI
+
+FOH-Mate has its own **MIDI learn** for the panel's controls and for the quick access rows. Turn it on with the MIDI button at the top (the DIN
+connector); select a control (or several) and send a CC or a note: it is assigned, and a green **badge** shows which controls have a message. Or use
+the **Listen for a message** button in a control's inspector: it learns one message and switches MIDI learn off by itself. An XY pad takes one message
+for each axis. The activity LEDs in the status bar blink with what comes in.
+
+A message turns the control **through its limits, curve and direction**; 0 to 127 is the whole travel. A control on a macro works as well. **Pick up**
+(in the list below) makes a control wait until the controller reaches its value.
+
+<img src="docs/img/midi-assignments.png" width="968" alt="The MIDI assignments window: every assigned control with its message, number, channel and mode">
+
+The **MIDI assignments** window (the connections button at the top) lists every assignment, with a search box and filters (page, kind of control, CC or notes,
+channel, assigned or not); edit the message, number, channel and mode in the row, or select rows and delete them.
+
+**Feedback to the controller** (LED rings, motorised faders): choose an output at the top of that window and turn it on; every assigned control sends its
+value back as the same CC, and only what changes. It is off by default and not tested on hardware yet.
+
 ### Docking
 
 Use **Display > Dock** to put the window in one of REAPER's dockers, or back to floating. You can also
 drag the window onto a docker. The window remembers its dock.
 
-In Performance mode (Edit mode), the **Parameters** window (the tree of the racks' parameters, to add them to each rack's quick access panel) and the
+In Quick access mode (Edit mode), the **Parameters** window (the tree of the racks' parameters, to add them to each rack's quick access panel) and the
 **Inspector** (the settings of the selected parameter) are windows of their own: **Display > Windows**
 shows or hides each one. Each floats or docks on its own, with its own tab in a docker ("Racks",
 "Parameters", "Inspector"), and comes back where you left it. Dropped on a docker that already holds
@@ -557,7 +705,7 @@ The top bar, right side: **+** (new rack), then four menus.
 
 | Menu | What is in it |
 |---|---|
-| **Display** | Daylight mode, rack colors, Performance mode, Fold automatically, Hide disabled parameters, Rack latency box (off / always / only with latency), Windows (Parameters, Inspector), Dock |
+| **Display** | Daylight mode, rack colors, Fold automatically, Hide disabled parameters, Rack latency box (off / always / only with latency), Windows (Parameters, Inspector), Dock |
 | **FX** | FX types, FX type colors, FX list..., Hide FX over the latency limit, Take FX over the limit offline in Show mode |
 | **Latency** | Latency alerts, Silence / Resume, Latency limits, Scan new / Rescan all FX, Retry failed FX, Ask to scan new FX |
 | **Options** | Disconnect inputs/outputs on copy and template, Disable metering and Level match, Stereo pairs on odd-even channels only, Open the FOH-Mate data folder, Settings... |

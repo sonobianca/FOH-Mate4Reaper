@@ -2,6 +2,38 @@
 
 Changes since the last public release, grouped by minor version (revisions are folded in).
 
+## 0.16
+
+The first release since 0.11.9: it includes everything added in 0.12 to 0.15 (CHANGELOG.md on GitHub lists it), plus this.
+
+**The Performance panel** (Performance view, Edit mode > design mode; see the README, "Performance mode"):
+
+- **Macros.** A macro is a position (0 to 100 %) that moves several parameters at once, each along its own **lane**. Make one in the
+  parameter link window (Macros, +) or from a control's inspector; encoders, sliders and the axes of XY pads can turn a macro. The
+  **Macro Editor** (the gear menu in design mode > Show the macro editor, or the pencil on a macro's row) shows the lanes as a timeline:
+  - Each lane has **regions** (a box as high as the lane, its curve always custom points, each point angle, smooth or mixed), **events**
+    (a step: the value jumps when the control passes it), a **default value** (what the parameter gets where nothing covers the position, or
+    in an empty lane) and two **limit handles** that keep its values inside a range (the unreachable parts are striped).
+  - A floating toolbar over the selection: add a region or an event, copy, cut, paste, extend to fill the gaps, edit the curve (points,
+    their types, quick shapes), reverse, delete. Paste over a region asks: split, replace the curve, or combine.
+  - Drag a region by the band at its top (to other lanes too, Alt / Opt: a copy), by its grips (stretch; Alt / Opt: crop), by its value
+    dots; where regions touch, three grips. Drag in empty space to pick an **area** (over several lanes): split, copy, cut, delete it.
+    Cmd-click or a double-click picks several regions. Backspace / Delete, Cmd+C / X / V work. A click puts the playhead; the red line drags.
+  - Zoom (sliders, Cmd + wheel across, Opt + wheel in height), scroll (Shift + wheel), lanes in any order (drag the name), a color for each
+    macro (it follows the macro everywhere), and the editor remembers its zoom, scroll and place.
+- **XY pad axes can be on a macro** (with its own default, centered if you want); pads with two axes of different colors get a color
+  gradient. **MIDI learn** works on them too.
+- **MIDI mapping** of the panel's controls and of the quick access rows: learn a CC or a note, the **MIDI assignments** window (search,
+  filters, editing, deleting), badges on mapped controls, activity LEDs, XY pads with a message per axis, and **feedback** to controllers
+  with LED rings or motorised faders (off by default, untested on hardware). A Listen button ends MIDI learn as soon as it has its message.
+- **Meters** as controls: levels (peak, RMS, true peak, crest, correlation, balance, mid / side), LUFS and dynamic range, the key signal
+  of a sidechain, and an FX's own meter (before and after one FX); a value box can show a reading.
+- **XY pad** types (basic, pairs, corners), with behaviour (basic, inertia, spring), a pad out of sight keeps moving.
+- **The parameter link window** gets a FOH-Mate branch (XY pad properties, meter readings) and a Macros branch; its link buttons open it
+  on the current link.
+- Design mode, the windows left open and the last page come back after a restart.
+- Fixed: the rack latency tooltips showed through another window, such as the Macro Editor.
+
 ## 0.15
 
 - **Design mode** for the Performance panel (Edit mode only): the pencil button in the panel's title box, or right-click an empty area > Design mode. It shows a grid (Settings > Performance mode > Grid cell size) and opens a **Controls library** (controls, passive controls, display controls, each with a thumbnail) to drag onto the panel; the control snaps to the grid and gets its own identifier. Click a control to select it, drag it to move it, and resize it by its handles (the mouse cursor follows) (a vertical slider only vertically, an encoder stays square...); a line has a handle on each end, both on grid points; a frame is drawn just outside its cells, so what is inside never touches its edge. The panel has **pages** (tabs along its bottom: drag to reorder, double-click to rename; in design mode a + at the right adds one): every control sits on one page. The **Single Control** is the first real control: in design mode, double-click it (or right-click > Control inspector...) and pick the one parameter it controls, in any rack; it then works like a quick access control (an encoder, a pan, a drop-down, a toggle: automatic, or your choice), with an optional caption, name, value, frame and color, and its own **limits, curve and default value** (they belong to the control, not to the parameter; a parameter moved from outside stays where it is until the control is turned). Everything done in design mode can be undone. The **Slider** is the same control laid out in a line: horizontal or vertical (an Orientation setting), with the same options, limits, curve, default and marks, and the pan and width / Q band variants. The **Button** switches one parameter between an off and an on value you set (toggle, or momentary: on while held), shows its label (and the value if asked), and resizes freely. The **Label** (a text box: one or several lines, alignment, color, size, font), the **Value box** (a parameter's value and name, editable by double-click if you allow it) and the **Frame** (a container that owns the controls dropped on it, moves them with it, can have a title at the top or bottom) work too. The **Line** has a shape at each end (circle, square, diamond, arrow head, bar, none), a pattern (solid, dashed, dotted, double), a thickness and a color. Several controls can be selected at once (Cmd / Shift + click): they move together, and the inspector changes the options they share. Three buttons next to the pencil: a cog (options to come), a magnet that toggles sticking, and a grid menu (large, medium, small, or hidden: then controls stick to the sides of other controls and line up with them). The **XY pad** (basic model) moves two parameters with one handle: each axis has its own limits, curve and default, a slim track beside it shows its limits, marks and value, and a default can be centered on the pad or returned to when released. The other controls are placeholders for now; they, the grid cell size and the panel colors are saved with the project.
