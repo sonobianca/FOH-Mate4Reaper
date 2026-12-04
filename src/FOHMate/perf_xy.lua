@@ -16,6 +16,17 @@ function perf_xy_axis(c, a)
   local ax = perf_axis(c, a)
   local pm = ax.params
   local A = { ax = ax, pm = pm, a = a }
+  if pm.macro then                                               -- linked to a macro: the axis turns its position (0..1)
+    local mc = perf_macro_find(pm.macro)
+    if not mc then return A end
+    local mm = PERF_MM[ax.id]
+    if not mm then mm = {}; PERF_MM[ax.id] = mm end
+    A.live, A.macro, A.m, A.ekind, A.mm, A.M = true, true, mc, 'knob', mm, { inv = false }
+    A.norm = mc.pos or 0
+    A.shown, A.cpos, A.ta, A.tb, A.dpos, A.cen, A.dot, A.outside = A.norm, A.norm, 0, 1, 0.5, false, false, false
+    A.vtxt = ('%d %%'):format(math.floor(A.norm * 100 + 0.5))
+    return A
+  end
   local tr = pm.tr and perf_track(pm.tr)
   local fxi = tr and fx_guid_map(tr)[pm.fx]
   local r = tr and fxi and perf_row(ax)
@@ -82,6 +93,15 @@ end
 
 -- the control of the axis put at the place c (0..1): the parameter follows, through the axis' limits and curve
 function perf_xy_apply(A, newc)
+  if A.macro then                                                -- a macro: its position follows
+    local c1 = clamp(newc, 0, 1)
+    if c1 == A.cpos then return end
+    A.m.pos = c1
+    perf_macro_apply(A.m)
+    PERF_MACRO_DIRTY = reaper.time_precise()
+    A.cpos, A.norm, A.shown = c1, c1, c1
+    return
+  end
   local M, mm = A.M, A.mm
   local c1 = clamp(newc, A.ta, A.tb)
   if M.jumps then c1 = mm.jump_fn(c1, A.cpos) end
@@ -220,8 +240,8 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
   local grey = (ink & 0xFFFFFF00)
   local function colors(A, other)
     local base = pm.color and ((pm.color << 8) | 0xFF)
-    if not base and A.live then base = param_row_color(fx_color(A.tr, A.pm.fx, track_color(A.tr)), A.r) end
-    if not base and other and other.live then base = param_row_color(fx_color(other.tr, other.pm.fx, track_color(other.tr)), other.r) end
+    if not base and A.live and A.tr then base = param_row_color(fx_color(A.tr, A.pm.fx, track_color(A.tr)), A.r) end
+    if not base and other and other.live and other.tr then base = param_row_color(fx_color(other.tr, other.pm.fx, track_color(other.tr)), other.r) end
     base = base or 0x808080FF
     local rc = rack_colors(base, false)
     local on = A.live or pm.color
@@ -313,7 +333,7 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
   -- values, not the places: where both are at their lowest it is black (white in Daylight), where X is highest the X rack's
   -- color, where Y is highest the Y rack's, and where both are highest the sum of the two (Daylight: the colors mixed
   -- as paints, so their product). An axis with its direction reversed has its lowest value on the other side.
-  if X.live and Y.live and pm.color == nil and X.pm.tr ~= Y.pm.tr and ig.DrawList_AddRectFilledMultiColor then
+  if X.live and Y.live and not X.macro and not Y.macro and pm.color == nil and X.pm.tr ~= Y.pm.tr and ig.DrawList_AddRectFilledMultiColor then
     local day = S.daylight
     local function ch(c, sh) return (c >> sh) & 255 end
     local function corner(xhigh, yhigh)
@@ -362,7 +382,7 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
   if pm.show_name then
     local function label(A)
       return (A.pm.caption and A.pm.caption ~= '') and A.pm.caption
-             or (A.live and A.pm.pname) or (A.pm.tr and 'Parameter missing' or 'No parameter')
+             or (A.macro and ('Macro: ' .. A.m.name)) or (A.live and A.pm.pname) or (A.pm.tr and 'Parameter missing' or 'No parameter')
     end
     -- (the value, when asked for, is under the name)
     local ty = fit_text(label(Y), side - 12)
@@ -419,7 +439,7 @@ function perf_xy_fall(pm) return clamp((pm.rt and pm.rt.fall) or pm.fall or 1, 0
 -- the color of an axis' rack (nil: nothing linked and no color of its own)
 function perf_xy_base(c, A)
   if c.params.color then return (c.params.color << 8) | 0xFF end
-  if A.live then return param_row_color(fx_color(A.tr, A.pm.fx, track_color(A.tr)), A.r) end
+  if A.live and A.tr then return param_row_color(fx_color(A.tr, A.pm.fx, track_color(A.tr)), A.r) end
 end
 
 -- colors added together (Daylight: mixed as paints, white being nothing). parts: { { base color, weight } }
@@ -652,7 +672,7 @@ function perf_xy_multi(c, dl, x, y, w, h, ink, design, sel_col, selected)
 
   -- the names (and values), inside the pad, under the handle
   local function label(A)
-    return (A.pm.caption and A.pm.caption ~= '') and A.pm.caption or (A.live and A.pm.pname) or (A.pm.tr and 'Parameter missing' or 'No parameter')
+    return (A.pm.caption and A.pm.caption ~= '') and A.pm.caption or (A.macro and ('Macro: ' .. A.m.name)) or (A.live and A.pm.pname) or (A.pm.tr and 'Parameter missing' or 'No parameter')
   end
   if pm.show_name then
     local half = corners and (side / 2 - 8) or (side - 12)
@@ -786,6 +806,7 @@ function perf_xy_params_box(c)
     local p = ax.params
     if p.tr and not perf_link_text(p) then return (p.pname or '?') .. ' (gone)', 0xFF6060FF end
     if p.tr then return (p.caption and p.caption ~= '' and p.caption) or p.pname or '?', (ink & 0xFFFFFF00) | 0xB0 end
+    if p.macro then local mc = perf_macro_find(p.macro); return 'Macro: ' .. (mc and mc.name or '?'), (ink & 0xFFFFFF00) | 0xB0 end
     return 'none yet', (ink & 0xFFFFFF00) | 0x60
   end
   local axes, names, racks = {}, {}, {}
@@ -831,7 +852,7 @@ function perf_xy_params_box(c)
     local p = axes[a].params
     local nm = PERF_XY_NAMES[ptype][a]
     local function link()
-      if chain_button('##xylink' .. a, p.tr ~= nil, sz, ('Choose the %s parameter...'):format(nm), racks[a]) then
+      if chain_button('##xylink' .. a, p.tr ~= nil or p.macro ~= nil, sz, ('Choose the %s parameter...'):format(nm), racks[a]) then
         perf_open_cpick(axes[a])          -- (the window has the Unlink button)
       end
     end
@@ -881,6 +902,9 @@ function perf_xy_axis_options(c, a)
   if pm.tr then txt, tr, fxi = perf_link_text(pm) end
   if pm.tr and not txt then
     ig.TextColored(ctx, 0xFF6060FF, ('%s: not there any more (the FX or the rack was removed or changed).'):format(pm.pname or ''))
+  elseif pm.macro then
+    local mc = perf_macro_find(pm.macro)
+    ig.TextDisabled(ctx, 'Linked to the macro "' .. (mc and mc.name or '?') .. '": the axis turns its position.')
   elseif not pm.tr then
     ig.TextDisabled(ctx, 'No parameter linked yet (use its button above).')
   end

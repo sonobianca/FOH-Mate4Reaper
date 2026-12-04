@@ -258,7 +258,7 @@ end
 -- X: what draw_tree gives (its row drawing and the places of its lines).
 function perf_macro_tree_rows(X)
   local c = perf_find(CPICK.for_id)
-  if not c or (c.type ~= 'encoder' and c.type ~= 'slider') then return end
+  if not c or (c.type ~= 'encoder' and c.type ~= 'slider' and c.type ~= 'axis') then return end
   local P = X.P
   local opened = P.open['MAC'] == true
   X.draw_row({ id = 'MAC', h = X.h_rack, font = head_font, size = HEAD_FONT_SIZE, arrow = true, open = opened, name = 'Macros', col = X.TXT,
@@ -1054,8 +1054,16 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
       ig.DrawList_AddText(dl, nx, ty, (rc.ink & 0xFFFFFF00) | 0xC8, fit_text(clean_fx_name(fxname), nw))
       ty = ty + th + 3
     end
+    local pnx, pnw = nx, nw
+    if not show_rack then                                      -- the rack names are gone: its framed number stays, before the parameter name
+      local rn = rack_label(tr):match('^(%d+)') or '0'
+      local rw = ig.CalcTextSize(ctx, rn)
+      ig.DrawList_AddRect(dl, nx - 3, ty - 1, nx + rw + 3, ty + th + 1, (rc.ink & 0xFFFFFF00) | 0xC0, 3, 0, 1)
+      ig.DrawList_AddText(dl, nx, ty, rc.ink, rn)
+      pnx, pnw = nx + rw + 9, nw - rw - 9
+    end
     local pushed = push_bold(sect_font, SECT_FONT_SIZE)
-    ig.DrawList_AddText(dl, nx, ty, rc.ink, fit_text(l.pname, nw))
+    ig.DrawList_AddText(dl, pnx, ty, rc.ink, fit_text(l.pname, pnw))
     if pushed then ig.PopFont(ctx) end
     if show_val then
       -- two boxes side by side: what the parameter has at the macro's position (Current), and what an empty lane gives (Default)
@@ -1850,7 +1858,7 @@ function draw_perf_macro()
   end
   if PERF_MACRO_DIRTY and not ig.IsMouseDown(ctx, 0) and reaper.time_precise() - PERF_MACRO_DIRTY > 0.5 then perf_macros_save() end
   if not PMAC.win then return end
-  local vis, open = begin_window('perf_macro', 'Macro', 900, 640, true)
+  local vis, open = begin_window('perf_macro', 'Macro Editor', 900, 640, true)
   if vis then
     CONFIRM_HOST = 'perf_macro'                               -- a question asked here opens here, in front
     local m = perf_macro_find(PMAC.id)
@@ -1860,10 +1868,11 @@ function draw_perf_macro()
       -- the macro's name: a box you can type in (saved at once, unless another macro has that name: then it is red and the last
       -- good name stays), and a list to pick the macro to edit, with "New macro..." on top
       if PMAC.nm_id ~= m.id then PMAC.nm_id, PMAC.nm, PMAC.nm_bad = m.id, m.name, false end
-      ig.AlignTextToFramePadding(ctx)
-      ig.Text(ctx, 'Macro')
-      ig.SameLine(ctx)
-      ig.SetNextItemWidth(ctx, 220)
+      local pcap = push_bold(sect_font, 9)                       -- a tiny caption over the title box
+      ig.TextDisabled(ctx, 'Title')
+      if pcap then ig.PopFont(ctx) end
+      local bigf = push_bold(sect_font, SECT_FONT_SIZE + 5)      -- the title in a bigger font
+      ig.SetNextItemWidth(ctx, 300)
       if PMAC.nm_bad then ig.PushStyleColor(ctx, ig.Col_FrameBg(), 0xA02020FF) end
       local rv, nm = ig.InputText(ctx, '##mname', PMAC.nm)
       if PMAC.nm_bad then ig.PopStyleColor(ctx) end
@@ -1880,6 +1889,7 @@ function draw_perf_macro()
       ig.SameLine(ctx, 0, 2)
       if ig.ArrowButton(ctx, '##mlist', ig.Dir_Down()) then ig.OpenPopup(ctx, 'perf_macro_list') end
       if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'The macros: pick the one to edit') end
+      if bigf then ig.PopFont(ctx) end
       if ig.BeginPopup(ctx, 'perf_macro_list') then
         if ig.Selectable(ctx, 'New macro...') then perf_macro_new(true) end
         ig.Separator(ctx)
@@ -1887,6 +1897,21 @@ function draw_perf_macro()
           if ig.Selectable(ctx, x.name .. '##ml' .. x.id, x.id == m.id) and x.id ~= m.id then perf_macro_open(x); PMAC.lane, PMAC.sel, PMAC.edit = 1, nil, nil end
         end
         ig.EndPopup(ctx)
+      end
+      do                                                         -- what is in the macro, and what turns it
+        local nr, ne = 0, 0
+        for _, l in ipairs(m.lanes) do nr = nr + #l.regions; ne = ne + #(l.events or {}) end
+        local nc = 0
+        for _, c in ipairs(PERF_CTLS) do
+          if c.params then
+            if c.params.macro == m.id then nc = nc + 1 end
+            if c.type == 'xy' then
+              for _, a in ipairs({ 'y', 'x2', 'y2' }) do local q = c.params[a]; if type(q) == 'table' and q.macro == m.id then nc = nc + 1 end end
+            end
+          end
+        end
+        local function pl(n, w) return ('%d %s%s'):format(n, w, n == 1 and '' or 's') end
+        ig.TextDisabled(ctx, ('%s   -   %s   -   %s   -   %s linked'):format(pl(#m.lanes, 'parameter lane'), pl(nr, 'region'), pl(ne, 'event'), pl(nc, 'control')))
       end
       ig.Separator(ctx)
 
