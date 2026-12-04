@@ -1085,6 +1085,7 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   local nx = lx + 4 + fh + 8
   local nw = lx + INFO_W - nx - 4
   local ty = show_rack and (ly + 4) or (ly + 4 + math.floor((fh - th) / 2))
+  local name_rect                                            -- where the parameter's name is: grab it to move the lane
   if tr and fxi then
     local _, fxname = reaper.TrackFX_GetFXName(tr, fxi, '')
     if show_rack then
@@ -1110,6 +1111,7 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     local pushed = push_bold(sect_font, SECT_FONT_SIZE)
     ig.DrawList_AddText(dl, pnx, ty, rc.ink, fit_text(l.pname, pnw))
     if pushed then ig.PopFont(ctx) end
+    name_rect = { pnx, ty - 1, pnx + pnw, ty + th + 2 }
     if show_val then
       -- two boxes side by side: what the parameter has at the macro's position (Current), and what an empty lane gives (Default)
       local function two(n)                                   -- a text with every number kept to two decimals at most
@@ -1181,7 +1183,17 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   -- (submitted after the check box, the trash and the combo: they keep their clicks)
   ig.SetCursorScreenPos(ctx, lx, ly)
   ig.InvisibleButton(ctx, '##minfo' .. i, INFO_W, hh + 4)
-  if ig.IsItemClicked(ctx, 0) then PMAC.lane, PMAC.sel, PMAC.edit = i, nil, nil end
+  if ig.IsItemClicked(ctx, 0) then
+    PMAC.lane, PMAC.sel, PMAC.edit = i, nil, nil
+    local imx, imy = ig.GetMousePos(ctx)
+    if name_rect and imx >= name_rect[1] and imx <= name_rect[3] and imy >= name_rect[2] and imy <= name_rect[4] then PMAC.ldrag = { l = l } end
+  end
+  if PMAC.ldrag and PMAC.ldrag.l == l and ig.IsMouseDown(ctx, 0) then     -- the lane held by its name follows the pointer up and down
+    set_drag_cursor('v')
+    local _, dmy = ig.GetMousePos(ctx)
+    local tgt = clamp(i + math.floor((dmy - ly) / (lh + 4)), 1, #m.lanes)
+    if tgt ~= i then PMAC.lreorder = { from = i, to = tgt } end
+  end
 
   ---- the graph
   local bg = rc.sec_bg
@@ -2121,6 +2133,16 @@ function draw_perf_macro()
           draw_lane(m, i, l, cx, cy + (i - 1) * (lh + 4), lh, gx, gw, ink)
         end
         float_paint()
+        local lr = PMAC.lreorder                                 -- (a lane moved: after the lanes are drawn, not in the middle of them)
+        PMAC.lreorder = nil
+        if lr and m.lanes[lr.from] then
+          local moved = table.remove(m.lanes, lr.from)
+          table.insert(m.lanes, lr.to, moved)
+          if PMAC.lane == lr.from then PMAC.lane = lr.to end
+          if PMAC.edit and PMAC.edit.lane == lr.from then PMAC.edit.lane = lr.to end
+          PMAC.fl = nil
+        end
+        if PMAC.ldrag and not ig.IsMouseDown(ctx, 0) then PMAC.ldrag = nil; perf_save('Move a lane') end
         ig.SetCursorScreenPos(ctx, cx, cy + #m.lanes * (lh + 4))
         ig.Dummy(ctx, 1, 1)
         ig.EndChild(ctx)
