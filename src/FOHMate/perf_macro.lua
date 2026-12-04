@@ -1868,6 +1868,7 @@ function draw_perf_macro()
       -- the macro's name: a box you can type in (saved at once, unless another macro has that name: then it is red and the last
       -- good name stays), and a list to pick the macro to edit, with "New macro..." on top
       if PMAC.nm_id ~= m.id then PMAC.nm_id, PMAC.nm, PMAC.nm_bad = m.id, m.name, false end
+      frame_begin()                                              -- the top section, in a frame like the rest of the design
       local pcap = push_bold(sect_font, 9)                       -- a tiny caption over the title box
       ig.TextDisabled(ctx, 'Title')
       if pcap then ig.PopFont(ctx) end
@@ -1913,7 +1914,7 @@ function draw_perf_macro()
         local function pl(n, w) return ('%d %s%s'):format(n, w, n == 1 and '' or 's') end
         ig.TextDisabled(ctx, ('%s   -   %s   -   %s   -   %s linked'):format(pl(#m.lanes, 'parameter lane'), pl(nr, 'region'), pl(ne, 'event'), pl(nc, 'control')))
       end
-      ig.Separator(ctx)
+      frame_end()
 
       if PMAC.lane > #m.lanes then PMAC.lane, PMAC.sel, PMAC.edit = math.max(1, #m.lanes), nil, nil end
       PMAC.zx = clamp(PMAC.zx, 1, 40)
@@ -1974,7 +1975,9 @@ function draw_perf_macro()
       ig.SetCursorScreenPos(ctx, lx, by + RULER_H + 2)
       draw_hscroll(gx, by + RULER_H + 2, gw, ink)
       ig.SetCursorScreenPos(ctx, lx, by + RULER_H + SB_H + 8)
-      draw_toolbar(m, aw)
+      frame_begin()                                              -- the bottom section, framed as well
+      draw_toolbar(m, aw - 14)
+      frame_end()
       -- the mouse wheel over the lanes and rulers: Shift (or the sideways wheel) scrolls along the travel when zoomed in,
       -- Cmd zooms across (round the pointer), Opt / Alt zooms the lanes' height
       do
