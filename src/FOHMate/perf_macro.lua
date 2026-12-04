@@ -1484,6 +1484,13 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   if ig.IsItemHovered(ctx) and ig.IsMouseDoubleClicked(ctx, 0) and PMAC.sel and PMAC.sel.k == 'region' and selected then
     PMAC.edit = { lane = i, i = PMAC.sel.i }
   end
+  -- a double click on an empty place of the lane: all of its regions are picked (move them together, delete them...)
+  if ig.IsItemHovered(ctx) and ig.IsMouseDoubleClicked(ctx, 0) and #l.regions > 0 and not PMAC.sel and not find_hit(false) then
+    local ms = {}
+    for _, r in ipairs(l.regions) do ms[r] = true end
+    PMAC.msel, PMAC.range, PMAC.edit, PMAC.drag, PMAC.lane = ms, nil, nil, nil, i
+    PMAC.sel = { k = 'region', i = 1 }
+  end
   local d = PMAC.drag
   if d and d.lane == i and ig.IsItemActive(ctx) then
     local p, v = pos_at(mx), val_at(my)
