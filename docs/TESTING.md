@@ -7,8 +7,6 @@ New items get the next free number (next: 377).
 
 ## Open
 
-- [ ] 404. (0.15.227: the gradient was not drawn because the pad took the macro's color for BOTH axes; each axis now keeps its own: a macro axis its macro color, a parameter axis its rack's color. In the inspector, an axis linked to a macro shows its name and the 'Linked to the macro' line in the macro's color) (0.15.226) C1: a basic XY pad whose two axes have different colors (two racks of different colors, a macro and a rack, or two macros of different colors) has the color gradient over the pad; two axes of the same color: plain, as before. C2: the macro editor's top and bottom frames are tinted with the macro's color (background and outline).
-- [ ] 405. (0.15.229) XY pad inspector, an axis linked to a macro: a pencil button (the design mode's pencil, with its border) right beside the axis' name on the small pad ('Macro: Test'), and another before the 'Linked to the macro ...' line in that axis' section: both open the macro editor on that macro.
 - [ ] 335. (0.15.134) A control that is not shown keeps acting. XY pad with Inertia or Spring behavior: give the handle a push, then at once switch to another page (or close the Performance view): the handle keeps gliding / returns to its rest place and the FX parameters follow (hear or watch them in the FX window). Back on the page, the handle is where it ended. Check also a pad that is not moving costs nothing (CPU the same as before) and that nothing else acts differently on the visible page.
 
 - [ ] 370. (0.15.189) The + in the Macros row of the parameter window is centered in its square box, and a little in from the right edge.
