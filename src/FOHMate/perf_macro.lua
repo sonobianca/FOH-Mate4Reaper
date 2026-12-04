@@ -1303,39 +1303,6 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   local mx, my = ig.GetMousePos(ctx)
   local function pos_at(xx) return clamp(off + (xx - gx) / (zx * gw), 0, 1) end
   local function val_at(yy) return clamp(1 - (yy - top) / gv, 0, 1) end
-  do                                                         -- the section at the end of the lane: two handles, dragged up and down, set its limits
-    local sx1, sx2 = fx2 + 4, fx2 + 4 + LIM_W
-    local ccx = (sx1 + sx2) / 2
-    local lo_, hi_ = l.lo or 0, l.hi or 1
-    ig.DrawList_AddRectFilled(dl, sx1, ly, sx2, ly + hh + 4, bg, 4)
-    ig.DrawList_AddLine(dl, ccx, top, ccx, bot, (lc & 0xFFFFFF00) | 0x50, 1)
-    ig.DrawList_AddRectFilled(dl, ccx - 3, vy(hi_), ccx + 3, vy(lo_), (lc & 0xFFFFFF00) | 0x60, 2)
-    for _, hy in ipairs({ vy(hi_), vy(lo_) }) do
-      ig.DrawList_AddRectFilled(dl, sx1 + 5, hy - 2, sx2 - 5, hy + 2, lc, 2)
-      ig.DrawList_AddRect(dl, sx1 + 5, hy - 2, sx2 - 5, hy + 2, bg, 2, 0, 1)
-    end
-    ig.DrawList_AddRect(dl, sx1, ly, sx2, ly + hh + 4, selected and rc.ink or rc.border, 4, 0, selected and 2 or 1)
-    ig.SetCursorScreenPos(ctx, sx1, ly)
-    ig.InvisibleButton(ctx, '##mlim' .. i, LIM_W, hh + 4)
-    local _, lmy = ig.GetMousePos(ctx)
-    if ig.IsItemActivated(ctx) then
-      PMAC.lane = i
-      PMAC.limit = { lane = i, which = math.abs(lmy - vy(hi_)) <= math.abs(lmy - vy(lo_)) and 'hi' or 'lo' }
-    end
-    if ig.IsItemHovered(ctx) or ig.IsItemActive(ctx) then
-      set_drag_cursor('v')
-      if ig.IsItemHovered(ctx) and not ig.IsItemActive(ctx) then
-        ig.SetTooltip(ctx, ('Limits of the lane: %d %% to %d %%. Drag a handle up or down: the values never go past them.'):format(math.floor(lo_ * 100 + 0.5), math.floor(hi_ * 100 + 0.5)))
-      end
-    end
-    local ld = PMAC.limit
-    if ld and ld.lane == i and ig.IsItemActive(ctx) then
-      local v = val_at(lmy)
-      if ld.which == 'hi' then l.hi = clamp(v, (l.lo or 0) + 0.01, 1) else l.lo = clamp(v, 0, (l.hi or 1) - 0.01) end
-      l.last = nil; perf_macro_apply(m, true)
-    end
-    if ld and ld.lane == i and ig.IsItemDeactivated(ctx) then PMAC.limit = nil; perf_save('Change a macro') end
-  end
   local function point_at(r)                                  -- a point of the curve being edited, between its ends, under the pointer
     local cv = r.cv and curve_parse(r.cv)
     if not (cv and cv.kind == 'pts') then return nil end
@@ -1695,6 +1662,40 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
       if mx >= f[1] and mx <= f[3] and my >= f[2] and my <= f[4] then ig.SetTooltip(ctx, 'Drag to move the event. Right-click: rename it.') end
     end
     if editing then ig.SetTooltip(ctx, 'Editing the curve: click in the box to add a point, drag a point, right-click a point for its type and delete, right-click in the box for the curve menu. The big dots are the start and the end values.') end
+  end
+  -- (last: it has an item of its own, and the graph's mouse handling above reads the item before it)
+  do                                                         -- the section at the end of the lane: two handles, dragged up and down, set its limits
+    local sx1, sx2 = fx2 + 4, fx2 + 4 + LIM_W
+    local ccx = (sx1 + sx2) / 2
+    local lo_, hi_ = l.lo or 0, l.hi or 1
+    ig.DrawList_AddRectFilled(dl, sx1, ly, sx2, ly + hh + 4, bg, 4)
+    ig.DrawList_AddLine(dl, ccx, top, ccx, bot, (lc & 0xFFFFFF00) | 0x50, 1)
+    ig.DrawList_AddRectFilled(dl, ccx - 3, vy(hi_), ccx + 3, vy(lo_), (lc & 0xFFFFFF00) | 0x60, 2)
+    for _, hy in ipairs({ vy(hi_), vy(lo_) }) do
+      ig.DrawList_AddRectFilled(dl, sx1 + 5, hy - 2, sx2 - 5, hy + 2, lc, 2)
+      ig.DrawList_AddRect(dl, sx1 + 5, hy - 2, sx2 - 5, hy + 2, bg, 2, 0, 1)
+    end
+    ig.DrawList_AddRect(dl, sx1, ly, sx2, ly + hh + 4, selected and rc.ink or rc.border, 4, 0, selected and 2 or 1)
+    ig.SetCursorScreenPos(ctx, sx1, ly)
+    ig.InvisibleButton(ctx, '##mlim' .. i, LIM_W, hh + 4)
+    local _, lmy = ig.GetMousePos(ctx)
+    if ig.IsItemActivated(ctx) then
+      PMAC.lane = i
+      PMAC.limit = { lane = i, which = math.abs(lmy - vy(hi_)) <= math.abs(lmy - vy(lo_)) and 'hi' or 'lo' }
+    end
+    if ig.IsItemHovered(ctx) or ig.IsItemActive(ctx) then
+      set_drag_cursor('v')
+      if ig.IsItemHovered(ctx) and not ig.IsItemActive(ctx) then
+        ig.SetTooltip(ctx, ('Limits of the lane: %d %% to %d %%. Drag a handle up or down: the values never go past them.'):format(math.floor(lo_ * 100 + 0.5), math.floor(hi_ * 100 + 0.5)))
+      end
+    end
+    local ld = PMAC.limit
+    if ld and ld.lane == i and ig.IsItemActive(ctx) then
+      local v = val_at(lmy)
+      if ld.which == 'hi' then l.hi = clamp(v, (l.lo or 0) + 0.01, 1) else l.lo = clamp(v, 0, (l.hi or 1) - 0.01) end
+      l.last = nil; perf_macro_apply(m, true)
+    end
+    if ld and ld.lane == i and ig.IsItemDeactivated(ctx) then PMAC.limit = nil; perf_save('Change a macro') end
   end
 end
 
