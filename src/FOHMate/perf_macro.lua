@@ -32,7 +32,8 @@ local function macros_encode()
       local evs = {}
       for _, e in ipairs(l.events or {}) do evs[#evs + 1] = ('%.6f:%.6f:%s'):format(e.x, e.v, mesc(e.name)) end
       lanes[#lanes + 1] = table.concat({ l.tr, l.fx, tostring(l.idx), mesc(l.pname), l.on and '1' or '0', '0',
-                                         (l.hold == 'none' and 'n') or (l.hold == 'default' and 'd') or 'e', table.concat(regs, '/'), table.concat(evs, '/'), l.def and ('%.6f'):format(l.def) or '' }, ';')
+                                         (l.hold == 'none' and 'n') or (l.hold == 'default' and 'd') or 'e', table.concat(regs, '/'), table.concat(evs, '/'), l.def and ('%.6f'):format(l.def) or '',
+                                         ('%.6f'):format(l.lo or 0), ('%.6f'):format(l.hi or 1) }, ';')
     end
     lines[#lines + 1] = ('%s,%s,%.6f,%s'):format(m.id, mesc(m.name), m.pos or 0, table.concat(lanes, '|'))
   end
@@ -50,7 +51,7 @@ local function macros_decode(str)
         for part in (ls .. ';'):gmatch('([^;]*);') do f[#f + 1] = part end
         if f[1] and f[1] ~= '' and tonumber(f[3]) then
           local l = { tr = f[1], fx = f[2], idx = tonumber(f[3]), pname = perf_unesc(f[4]), on = f[5] ~= '0',
-                      hold = (f[7] == 'n' and 'none') or (f[7] == 'd' and 'default') or 'edge', regions = {}, events = {}, def = tonumber(f[10]) }
+                      hold = (f[7] == 'n' and 'none') or (f[7] == 'd' and 'default') or 'edge', regions = {}, events = {}, def = tonumber(f[10]), lo = tonumber(f[11]), hi = tonumber(f[12]) }
           for tok in (f[8] or ''):gmatch('[^/]+') do
             local a, b, v0, v1, rev, cv = tok:match('^([%d%.%-]+):([%d%.%-]+):([%d%.%-]+):([%d%.%-]+):?(%d?):?(.*)$')
             if a then
@@ -141,7 +142,7 @@ function perf_macro_region_value(r, x)
   return clamp(r.v0 + (r.v1 - r.v0) * sh, 0, 1)
 end
 
-function perf_macro_lane_value(l, pos)
+local function lane_value_raw(l, pos)
   if #l.regions == 0 and #(l.events or {}) == 0 then return l.def end   -- an empty lane: its default value
   for _, r in ipairs(l.regions) do
     if pos >= r.a and pos <= r.b then
@@ -164,6 +165,13 @@ function perf_macro_lane_value(l, pos)
   for _, r in ipairs(l.regions) do if r.a < fx then fx, fv = r.a, perf_macro_region_value(r, 0) end end
   for _, e in ipairs(l.events or {}) do if e.x < fx then fx, fv = e.x, e.v end end
   return fv
+end
+
+-- (the lane's hard limits, set by the two handles at the end of the lane, hold every value)
+function perf_macro_lane_value(l, pos)
+  local v = lane_value_raw(l, pos)
+  if v and (l.lo or l.hi) then v = clamp(v, l.lo or 0, l.hi or 1) end
+  return v
 end
 
 -- puts the parameters of a macro where its position says (force: even where nothing changed)
@@ -324,6 +332,7 @@ PMAC.zx, PMAC.zy, PMAC.off, PMAC.lane = 1, 1, 0, 1      -- zoom across and up, w
 PMAC.sel = nil                                           -- { k = 'region' | 'event', i = index } in the lane selected
 PMAC.tree = false                                        -- the tree that adds parameters is shown
 local INFO_W, LANE_H, RULER_H, SB_H, FLAG_H = 210, 100, 18, 12, 15
+local LIM_W = 34                                         -- the section at the end of a lane: the two handles for its limits
 local BAND_H = 12                                        -- the band at the top of a region: the handle to move it (the rest of the box picks an area)
 local PADX, PADY = 9, 9                                  -- room around the graph inside the lane's frame, so handles at 0 and 100 % are never cropped
 
@@ -1031,6 +1040,12 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     draw_icon(dl, tx0, ty0, fh, 'trash', true, thov, true)
     if thov then ig.SetTooltip(ctx, 'Remove this lane from the macro') end
     -- reverse: the lane the other way along the travel (the arrow the XY pad uses)
+    do                                                       -- (a border, like the trash)
+      local inkc = ig.GetStyleColor(ctx, ig.Col_Text())
+      local rhov = mouse_in(tx0, ty0 + fh + 3, tx0 + fh, ty0 + 2 * fh + 3)
+      ig.DrawList_AddRectFilled(dl, tx0, ty0 + fh + 3, tx0 + fh, ty0 + 2 * fh + 3, (inkc & 0xFFFFFF00) | (rhov and 0x30 or 0x18), 4)
+      ig.DrawList_AddRect(dl, tx0, ty0 + fh + 3, tx0 + fh, ty0 + 2 * fh + 3, (inkc & 0xFFFFFF00) | (rhov and 0xC0 or 0x70), 4, 0, 1)
+    end
     ig.SetCursorScreenPos(ctx, tx0, ty0 + fh + 3)
     if return_button('##minv' .. i, false, fh, 'Reverse the lane: its regions, events and curves go the other way along the travel') then
       reverse_lane(l); l.last = nil; perf_macro_apply(m, true); perf_save('Change a macro')
@@ -1157,6 +1172,23 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     end
   end
   local lc = param_name_color(base, dark)
+  do                                                         -- the values the limits keep out of reach: striped
+    local lo_, hi_ = l.lo or 0, l.hi or 1
+    local function stripes(y1, y2)
+      if y2 - y1 < 1 then return end
+      ig.DrawList_PushClipRect(dl, fx1, y1, fx2, y2, true)
+      ig.DrawList_AddRectFilled(dl, fx1, y1, fx2, y2, (ink & 0xFFFFFF00) | 0x14)
+      local h = y2 - y1
+      local x = fx1 - h
+      while x < fx2 do
+        ig.DrawList_AddLine(dl, x, y2, x + h, y1, (ink & 0xFFFFFF00) | 0x40, 1)
+        x = x + 7
+      end
+      ig.DrawList_PopClipRect(dl)
+    end
+    if hi_ < 1 - 1e-6 then stripes(ly + PADY - 1, ly + PADY + (1 - hi_) * gv) end
+    if lo_ > 1e-6 then stripes(ly + PADY + (1 - lo_) * gv, ly + PADY + gv + 1) end
+  end
   local editing = PMAC.edit and PMAC.edit.lane == i and PMAC.edit.i
   -- the regions: a box as high as the lane, its curve inside, a grip in the middle of each side, a handle at the start value and the end value
   local top, bot = ly + PADY, ly + PADY + gv
@@ -1271,6 +1303,39 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
   local mx, my = ig.GetMousePos(ctx)
   local function pos_at(xx) return clamp(off + (xx - gx) / (zx * gw), 0, 1) end
   local function val_at(yy) return clamp(1 - (yy - top) / gv, 0, 1) end
+  do                                                         -- the section at the end of the lane: two handles, dragged up and down, set its limits
+    local sx1, sx2 = fx2 + 4, fx2 + 4 + LIM_W
+    local ccx = (sx1 + sx2) / 2
+    local lo_, hi_ = l.lo or 0, l.hi or 1
+    ig.DrawList_AddRectFilled(dl, sx1, ly, sx2, ly + hh + 4, bg, 4)
+    ig.DrawList_AddLine(dl, ccx, top, ccx, bot, (lc & 0xFFFFFF00) | 0x50, 1)
+    ig.DrawList_AddRectFilled(dl, ccx - 3, vy(hi_), ccx + 3, vy(lo_), (lc & 0xFFFFFF00) | 0x60, 2)
+    for _, hy in ipairs({ vy(hi_), vy(lo_) }) do
+      ig.DrawList_AddRectFilled(dl, sx1 + 5, hy - 2, sx2 - 5, hy + 2, lc, 2)
+      ig.DrawList_AddRect(dl, sx1 + 5, hy - 2, sx2 - 5, hy + 2, bg, 2, 0, 1)
+    end
+    ig.DrawList_AddRect(dl, sx1, ly, sx2, ly + hh + 4, selected and rc.ink or rc.border, 4, 0, selected and 2 or 1)
+    ig.SetCursorScreenPos(ctx, sx1, ly)
+    ig.InvisibleButton(ctx, '##mlim' .. i, LIM_W, hh + 4)
+    local _, lmy = ig.GetMousePos(ctx)
+    if ig.IsItemActivated(ctx) then
+      PMAC.lane = i
+      PMAC.limit = { lane = i, which = math.abs(lmy - vy(hi_)) <= math.abs(lmy - vy(lo_)) and 'hi' or 'lo' }
+    end
+    if ig.IsItemHovered(ctx) or ig.IsItemActive(ctx) then
+      set_drag_cursor('v')
+      if ig.IsItemHovered(ctx) and not ig.IsItemActive(ctx) then
+        ig.SetTooltip(ctx, ('Limits of the lane: %d %% to %d %%. Drag a handle up or down: the values never go past them.'):format(math.floor(lo_ * 100 + 0.5), math.floor(hi_ * 100 + 0.5)))
+      end
+    end
+    local ld = PMAC.limit
+    if ld and ld.lane == i and ig.IsItemActive(ctx) then
+      local v = val_at(lmy)
+      if ld.which == 'hi' then l.hi = clamp(v, (l.lo or 0) + 0.01, 1) else l.lo = clamp(v, 0, (l.hi or 1) - 0.01) end
+      l.last = nil; perf_macro_apply(m, true)
+    end
+    if ld and ld.lane == i and ig.IsItemDeactivated(ctx) then PMAC.limit = nil; perf_save('Change a macro') end
+  end
   local function point_at(r)                                  -- a point of the curve being edited, between its ends, under the pointer
     local cv = r.cv and curve_parse(r.cv)
     if not (cv and cv.kind == 'pts') then return nil end
@@ -1924,7 +1989,7 @@ function draw_perf_macro()
       local fh = ig.GetFrameHeightWithSpacing(ctx)
       local lx, y0 = ig.GetCursorScreenPos(ctx)
       local sbw = 16                                             -- (the lanes' own scroll bar)
-      local gx, gw = lx + INFO_W + 8 + PADX, aw - INFO_W - 8 - sbw - 2 * PADX
+      local gx, gw = lx + INFO_W + 8 + PADX, aw - INFO_W - 8 - sbw - 2 * PADX - (LIM_W + 6)
       local dl = ig.GetWindowDrawList(ctx)
       local below = fh + SB_H + RULER_H + 16                      -- the bottom ruler, the scroll bar, the toolbar
       local avail = ah - RULER_H - 4 - below
