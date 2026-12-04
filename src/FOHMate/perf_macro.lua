@@ -658,12 +658,37 @@ end
 
 PMAC_CLIP = nil                                           -- { k = 'region' | 'event', it = a copy of it }
 
+local function msel_list(m)
+  local out = {}
+  for k, l in ipairs(m.lanes) do
+    for _, r in ipairs(l.regions) do if PMAC.msel and PMAC.msel[r] then out[#out + 1] = { l = l, r = r, k = k } end end
+  end
+  return out
+end
+
 local function macro_item(l, sel)
   if not (l and sel) then return nil end
   return sel.k == 'region' and l.regions[sel.i] or (sel.k == 'event' and l.events and l.events[sel.i]) or nil
 end
 
 local function macro_copy(m, l, sel, cut)
+  local ms = msel_list(m)
+  if #ms > 1 then                                             -- several regions picked (all in one lane): they go together, keeping their distances
+    for _, x in ipairs(ms) do if x.l ~= ms[1].l then return end end
+    table.sort(ms, function(p, q) return p.r.a < q.r.a end)
+    local a0, list = ms[1].r.a, {}
+    for _, x in ipairs(ms) do list[#list + 1] = { a = x.r.a - a0, b = x.r.b - a0, v0 = x.r.v0, v1 = x.r.v1, cv = x.r.cv } end
+    PMAC_CLIP = { k = 'regions', list = list }
+    if cut then
+      for _, x in ipairs(ms) do
+        for q, r in ipairs(x.l.regions) do if r == x.r then table.remove(x.l.regions, q); break end end
+      end
+      PMAC.sel, PMAC.edit, PMAC.msel = nil, nil, nil
+      perf_macro_apply(m, true)
+      perf_save('Change a macro')
+    end
+    return
+  end
   local it = macro_item(l, sel)
   if not it then return end
   local c = {}
@@ -867,6 +892,40 @@ local function macro_paste(m, l)
     if same then request_confirm(('Replace the event "%s" at this position?'):format(l.events[same].name), put, 'Replace') else put() end
     return
   end
+  if c.k == 'regions' then                                    -- several regions: from the macro's position on, as far apart as they were
+    local news = {}
+    for _, x in ipairs(c.list) do
+      local na, nb = pos + x.a, math.min(1, pos + x.b)
+      if nb - na >= 0.005 then
+        local R = { a = na, b = nb, v0 = x.v0, v1 = x.v1, cv = x.cv }
+        perf_macro_pts(R)
+        news[#news + 1] = R
+      end
+    end
+    if #news == 0 then return end
+    local clash = false
+    for _, N in ipairs(news) do
+      for _, r in ipairs(l.regions) do if r.a < N.b - 1e-9 and r.b > N.a + 1e-9 then clash = true end end
+    end
+    local function put_all(mode)
+      if not mode then
+        local ms = {}
+        for _, N in ipairs(news) do l.regions[#l.regions + 1] = N; ms[N] = true end
+        PMAC.msel, PMAC.edit = ms, nil
+        PMAC.sel = { k = 'region', i = #l.regions }
+        perf_macro_apply(m, true)
+        perf_save('Change a macro')
+      else
+        for _, N in ipairs(news) do macro_place_region(m, l, N, mode) end
+      end
+    end
+    if not clash then put_all(nil); return end
+    request_confirm('The pasted regions overlap regions of this lane.\n\nSplit the existing regions to make room, replace the old curves under them (the rest of the old curves stay), or combine the curves where they overlap?',
+      function() put_all('split') end, 'Split the existing',
+      nil, { { label = 'Replace the curves', fn = function() put_all('replace') end },
+             { label = 'Combine the curves', fn = function() put_all('combine') end } })
+    return
+  end
   local it = c.it
   local N = { a = pos, b = math.min(1, pos + (it.b - it.a)), v0 = it.v0, v1 = it.v1, cv = it.cv }
   perf_macro_pts(N)
@@ -895,14 +954,6 @@ end
 
 -- the regions picked with Cmd-click (several at once: a set keyed by the region itself), the area picked by dragging in the lanes
 -- (PMAC.range = { a, b, l1, l2 }: from a to b along the travel, in lanes l1 to l2)
-local function msel_list(m)
-  local out = {}
-  for k, l in ipairs(m.lanes) do
-    for _, r in ipairs(l.regions) do if PMAC.msel and PMAC.msel[r] then out[#out + 1] = { l = l, r = r, k = k } end end
-  end
-  return out
-end
-
 local function range_regions(m)                                 -- the regions the area touches, with the lane
   local rg, out = PMAC.range, {}
   if not rg then return out end
@@ -1814,7 +1865,13 @@ local function float_begin(m, i, l, lane_top, lh, gx, gw)
     { 'cut', 'Cut the ' .. (sel and sel.k or 'region or event') .. ' (select one first)', false, sel ~= nil },
     { 'paste', PMAC_CLIP and ('Paste the copied ' .. PMAC_CLIP.k .. ' in this lane, at the macro\'s position.') or 'Copy or cut a region or an event first.', false, PMAC_CLIP ~= nil } }
   if nms > 1 then
-    btns = { { 'trash', ('Delete the %d selected regions'):format(nms), false, true } }
+    local ms1 = msel_list(m)
+    local one = true
+    for _, x in ipairs(ms1) do if x.l ~= ms1[1].l then one = false end end
+    local why = one and '' or ' (only when the picked regions are all in one lane)'
+    btns = { { 'copy', ('Copy the %d picked regions'):format(nms) .. why, false, one }, { 'cut', ('Cut the %d picked regions'):format(nms) .. why, false, one },
+             { 'paste', PMAC_CLIP and 'Paste what was copied or cut, at the macro\'s position.' or 'Copy or cut a region or an event first.', false, PMAC_CLIP ~= nil },
+             { 'trash', ('Delete the %d selected regions'):format(nms), false, true, sep = true } }
   elseif sel and sel.k == 'region' then
     local cvp = item.cv and curve_parse(item.cv)
     local q = editing and PMAC.edit.pt
