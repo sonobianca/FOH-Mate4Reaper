@@ -7,7 +7,7 @@ New items get the next free number (next: 377).
 
 ## Open
 
-- [ ] 397. (0.15.222: more padding inside, a neutral grey background, a more visible outline) (0.15.217) The top section of the macro editor (title, name box, counts) and the bottom section (Add parameters, the two zoom sliders) each have a slim outline like the framed groups of the inspector. Check the spacing: nothing touches the outline, the zoom sliders still sit at the right edge, the lanes keep their size and the position slider still lines up above the info boxes.
+- [ ] 397. (0.15.223: the lanes leave room for the bottom frame, which is no longer cropped by the window's bottom edge) (0.15.222: more padding inside, a neutral grey background, a more visible outline) (0.15.217) The top section of the macro editor (title, name box, counts) and the bottom section (Add parameters, the two zoom sliders) each have a slim outline like the framed groups of the inspector. Check the spacing: nothing touches the outline, the zoom sliders still sit at the right edge, the lanes keep their size and the position slider still lines up above the info boxes.
 - [ ] 335. (0.15.134) A control that is not shown keeps acting. XY pad with Inertia or Spring behavior: give the handle a push, then at once switch to another page (or close the Performance view): the handle keeps gliding / returns to its rest place and the FX parameters follow (hear or watch them in the FX window). Back on the page, the handle is where it ended. Check also a pad that is not moving costs nothing (CPU the same as before) and that nothing else acts differently on the visible page.
 
 - [ ] 370. (0.15.189) The + in the Macros row of the parameter window is centered in its square box, and a little in from the right edge.

@@ -2041,7 +2041,7 @@ function draw_perf_macro()
       local sbw = 16                                             -- (the lanes' own scroll bar)
       local gx, gw = lx + INFO_W + 8 + PADX, aw - INFO_W - 8 - sbw - 2 * PADX - (LIM_W + 6)
       local dl = ig.GetWindowDrawList(ctx)
-      local below = fh + SB_H + RULER_H + 16                      -- the bottom ruler, the scroll bar, the toolbar
+      local below = fh + SB_H + RULER_H + 36                      -- the bottom ruler, the scroll bar, the toolbar
       local avail = ah - RULER_H - 4 - below
       local lanes_h = PMAC.tree and math.max(120, avail * 0.5) or math.max(120, avail)
 
