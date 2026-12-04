@@ -335,7 +335,7 @@ function perf_xy(c, dl, x, y, w, h, ink, design, sel_col, selected)
   -- values, not the places: where both are at their lowest it is black (white in Daylight), where X is highest the X rack's
   -- color, where Y is highest the Y rack's, and where both are highest the sum of the two (Daylight: the colors mixed
   -- as paints, so their product). An axis with its direction reversed has its lowest value on the other side.
-  if X.live and Y.live and not X.macro and not Y.macro and pm.color == nil and X.pm.tr ~= Y.pm.tr and ig.DrawList_AddRectFilledMultiColor then
+  if X.live and Y.live and pm.color == nil and basex ~= basey and ig.DrawList_AddRectFilledMultiColor then
     local day = S.daylight
     local function ch(c, sh) return (c >> sh) & 255 end
     local function corner(xhigh, yhigh)

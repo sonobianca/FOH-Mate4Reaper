@@ -1955,7 +1955,9 @@ local function mframe_begin(key)
   local w = ig.GetContentRegionAvail(ctx)
   MFRAME[#MFRAME + 1] = { key = key, x = x, y = y, w = w }
   local h = PMAC.fh and PMAC.fh[key]
-  if h then ig.DrawList_AddRectFilled(ig.GetWindowDrawList(ctx), x, y, x + w, y + h, S.daylight and 0x80808030 or 0x80808038, 5) end
+  local mc = perf_macro_find(PMAC.id)                         -- (the macro's color tints the background)
+  local rgb = mc and perf_macro_rgb(mc) or 0x808080
+  if h then ig.DrawList_AddRectFilled(ig.GetWindowDrawList(ctx), x, y, x + w, y + h, (rgb << 8) | (S.daylight and 0x30 or 0x3C), 5) end
   ig.Dummy(ctx, 1, 4)
   ig.BeginGroup(ctx)
   ig.Indent(ctx, 12)
@@ -1970,7 +1972,8 @@ local function mframe_end()
   local _, y2 = ig.GetItemRectMax(ctx)
   PMAC.fh = PMAC.fh or {}
   PMAC.fh[f.key] = y2 - f.y
-  ig.DrawList_AddRect(ig.GetWindowDrawList(ctx), f.x + 0.5, f.y, f.x + f.w - 0.5, y2, 0x808080A0, 5, 0, 1)
+  local mcc = perf_macro_find(PMAC.id)
+  ig.DrawList_AddRect(ig.GetWindowDrawList(ctx), f.x + 0.5, f.y, f.x + f.w - 0.5, y2, ((mcc and perf_macro_rgb(mcc) or 0x808080) << 8) | 0xB0, 5, 0, 1)
   if f.key == 'top' then
     local m = perf_macro_find(PMAC.id)
     if m then ig.DrawList_AddRectFilled(ig.GetWindowDrawList(ctx), f.x + 1, f.y + 3, f.x + 6, y2 - 3, perf_macro_rgba(m), 2) end
