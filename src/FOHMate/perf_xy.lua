@@ -907,6 +907,15 @@ function perf_xy_axis_options(c, a)
     ig.TextColored(ctx, 0xFF6060FF, ('%s: not there any more (the FX or the rack was removed or changed).'):format(pm.pname or ''))
   elseif pm.macro then
     local mc = perf_macro_find(pm.macro)
+    local ph = math.floor(ig.GetFrameHeight(ctx))              -- the pencil (the design mode's): opens the macro editor on this macro
+    local pbx, pby = ig.GetCursorScreenPos(ctx)
+    ig.InvisibleButton(ctx, '##xyedmac' .. a, ph, ph)
+    local phov = ig.IsItemHovered(ctx)
+    draw_pencil(ig.GetWindowDrawList(ctx), pbx, pby, ph, false, mc ~= nil, phov, perf_ink(), false)
+    if phov and mc then ig.SetTooltip(ctx, 'Edit the macro "' .. mc.name .. '" in the macro editor') end
+    if ig.IsItemClicked(ctx, 0) and mc then perf_macro_open(mc) end
+    ig.SameLine(ctx)
+    ig.AlignTextToFramePadding(ctx)
     ig.TextColored(ctx, mc and perf_macro_rgba(mc) or 0x808080FF, 'Linked to the macro "' .. (mc and mc.name or '?') .. '": the axis turns its position.')
   elseif not pm.tr then
     ig.TextDisabled(ctx, 'No parameter linked yet (use its button above).')
