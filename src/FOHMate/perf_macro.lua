@@ -1938,6 +1938,33 @@ local function draw_toolbar(m, aw)
   if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'Make the lanes taller or shorter (the info box shows less when they get short)') end
 end
 
+-- the frames of the editor's top and bottom sections: roomier than the inspector's groups, on a neutral grey background. The background
+-- is drawn first, with the height the frame had last frame.
+local MFRAME = {}
+local function mframe_begin(key)
+  local x, y = ig.GetCursorScreenPos(ctx)
+  local w = ig.GetContentRegionAvail(ctx)
+  MFRAME[#MFRAME + 1] = { key = key, x = x, y = y, w = w }
+  local h = PMAC.fh and PMAC.fh[key]
+  if h then ig.DrawList_AddRectFilled(ig.GetWindowDrawList(ctx), x, y, x + w, y + h, S.daylight and 0x80808030 or 0x80808038, 5) end
+  ig.Dummy(ctx, 1, 4)
+  ig.BeginGroup(ctx)
+  ig.Indent(ctx, 12)
+end
+
+local function mframe_end()
+  local f = table.remove(MFRAME)
+  if not f then return end
+  ig.Unindent(ctx, 12)
+  ig.EndGroup(ctx)
+  ig.Dummy(ctx, 1, 4)
+  local _, y2 = ig.GetItemRectMax(ctx)
+  PMAC.fh = PMAC.fh or {}
+  PMAC.fh[f.key] = y2 - f.y
+  ig.DrawList_AddRect(ig.GetWindowDrawList(ctx), f.x + 0.5, f.y, f.x + f.w - 0.5, y2, 0x808080A0, 5, 0, 1)
+  ig.Dummy(ctx, 0, 2)
+end
+
 function draw_perf_macro()
   -- the parameters follow their macros when a project opens (once), and a position turned by a control is saved a moment later
   if PERF_MACRO_APPLY then
@@ -1956,7 +1983,7 @@ function draw_perf_macro()
       -- the macro's name: a box you can type in (saved at once, unless another macro has that name: then it is red and the last
       -- good name stays), and a list to pick the macro to edit, with "New macro..." on top
       if PMAC.nm_id ~= m.id then PMAC.nm_id, PMAC.nm, PMAC.nm_bad = m.id, m.name, false end
-      frame_begin()                                              -- the top section, in a frame like the rest of the design
+      mframe_begin('top')                                        -- the top section, framed
       local pcap = push_bold(sect_font, 9)                       -- a tiny caption over the title box
       ig.TextDisabled(ctx, 'Title')
       if pcap then ig.PopFont(ctx) end
@@ -2002,7 +2029,7 @@ function draw_perf_macro()
         local function pl(n, w) return ('%d %s%s'):format(n, w, n == 1 and '' or 's') end
         ig.TextDisabled(ctx, ('%s   -   %s   -   %s   -   %s linked'):format(pl(#m.lanes, 'parameter lane'), pl(nr, 'region'), pl(ne, 'event'), pl(nc, 'control')))
       end
-      frame_end()
+      mframe_end()
 
       if PMAC.lane > #m.lanes then PMAC.lane, PMAC.sel, PMAC.edit = math.max(1, #m.lanes), nil, nil end
       PMAC.zx = clamp(PMAC.zx, 1, 40)
@@ -2063,9 +2090,9 @@ function draw_perf_macro()
       ig.SetCursorScreenPos(ctx, lx, by + RULER_H + 2)
       draw_hscroll(gx, by + RULER_H + 2, gw, ink)
       ig.SetCursorScreenPos(ctx, lx, by + RULER_H + SB_H + 8)
-      frame_begin()                                              -- the bottom section, framed as well
-      draw_toolbar(m, aw - 14)
-      frame_end()
+      mframe_begin('bottom')                                     -- the bottom section, framed as well
+      draw_toolbar(m, aw - 20)
+      mframe_end()
       -- the mouse wheel over the lanes and rulers: Shift (or the sideways wheel) scrolls along the travel when zoomed in,
       -- Cmd zooms across (round the pointer), Opt / Alt zooms the lanes' height
       do
