@@ -22,7 +22,7 @@ language and keep them small.
   Tag `v0.14.106-rollback` marks the state before that change. In code and UI, "FX" is the word
   for what is inside a rack: always call them "FX", never "plugins" or "inserts". "Rack" is used,
   never "strip".
-- Version: the `VERSION` constant in the script. Last public release: v0.11.9. Tag
+- Version: the `VERSION` constant in the script. Last public release: v0.16.0 (2026-12-03, tag `v0.16.0`; Bianca asked me to push, merge and tag it that time). Tag
   `v0.11.14-pre-reorg` marks the state before the repo reorganization.
 - Racks are REAPER tracks with the `RACK:` prefix (constant `PREFIX`). Sidechain busses are hidden
   `SC BUS:` tracks. Racks must never be routed to the master.
