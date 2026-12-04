@@ -7,7 +7,6 @@ New items get the next free number (next: 411).
 
 ## Open
 
-- [ ] 410. (0.15.236) Macro editor: a single click (no drag) on an empty place of a lane puts the playhead (the red line, the macro's position) there: the parameters follow, the position slider and the ruler marker too. Dragging there still picks an area, and a click on a region, an event or a handle does not move it.
 
 ## Delayed (back to it later)
 
