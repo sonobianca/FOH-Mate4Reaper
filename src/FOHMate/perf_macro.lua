@@ -1538,7 +1538,7 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
         PMAC.drag.group, PMAC.drag.pairs, PMAC.drag.vstart = grp, prs, val_at(my)
       end
     elseif not hit then                                        -- nothing under the pointer: dragging picks an area
-      PMAC.drag = { lane = i, k = 'range', mode = 'range', p0 = pos_at(mx), i0 = i, mx0 = mx }
+      PMAC.drag = { lane = i, k = 'range', mode = 'range', p0 = pos_at(mx), i0 = i, mx0 = mx, empty = true }
     else
       PMAC.drag = nil
     end
@@ -1687,7 +1687,15 @@ local function draw_lane(m, i, l, lx, ly, lh, gx, gw, ink)
     end
     perf_macro_apply(m, true)
   end
-  if d and d.lane == i and ig.IsItemDeactivated(ctx) then PMAC.drag = nil; if d.k ~= 'range' then perf_save('Change a macro') end end
+  if d and d.lane == i and ig.IsItemDeactivated(ctx) then
+    PMAC.drag = nil
+    if d.k ~= 'range' then perf_save('Change a macro')
+    elseif d.empty and not PMAC.range then                     -- a single click on an empty place: the playhead goes there
+      m.pos = d.p0
+      perf_macro_apply(m)
+      PERF_MACRO_DIRTY = reaper.time_precise()
+    end
+  end
   -- right-click: an event's flag (its name), a curve point being edited (remove it), a region being edited (the curve menu)
   if ig.IsItemClicked(ctx, 1) then
     local done = false

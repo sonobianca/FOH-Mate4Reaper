@@ -3,13 +3,11 @@
 Open items to check in REAPER, newest version first. Report by number (e.g. "3 ok, 7 fails: ...").
 Done items are not kept here: they go to `docs/archive/TESTING-done-YYYY-MM-DD.md` at the end of each day
 (one file per day, never read at the start of a session).
-New items get the next free number (next: 410).
+New items get the next free number (next: 411).
 
 ## Open
 
-- [ ] 408. (0.15.234) Macro editor: copy, cut and paste with several regions picked in one lane (Cmd-click, or double-click an empty place of the lane). C1: the floating toolbar for several picked regions has copy, cut, paste and the trash (copy and cut grey when the picked regions are in more than one lane); Cmd+C, Cmd+X, Cmd+V and the right-click menu work too. C2: paste (in any lane, or another macro) puts the regions from the macro's position on, as far apart as they were, and picks them; regions that would pass 100 % are cut short or left out. C3: when they overlap regions of the lane, one question: Split the existing / Replace the curves / Combine the curves / Cancel, applied to each pasted region. C4: cut removes the picked regions.
-
-- [ ] 409. (0.15.235) Copy, cut and paste of a picked AREA (drag in a lane). C1: a floating toolbar appears above the area with copy, cut, paste and the trash (delete the selection); copy and cut are grey when no region is in the area. C2: copy / Cmd+C copies ALL the regions in the area (the parts inside it, cropped at its edges), keeping their distances (before only the first one was copied); cut / Cmd+X copies them and takes the area out (no question); paste / Cmd+V puts them at the macro's position, as far apart as they were. A single region in the area is pasted as a single region. If the area covers several lanes, only the first lane's regions are copied.
+- [ ] 410. (0.15.236) Macro editor: a single click (no drag) on an empty place of a lane puts the playhead (the red line, the macro's position) there: the parameters follow, the position slider and the ruler marker too. Dragging there still picks an area, and a click on a region, an event or a handle does not move it.
 
 ## Delayed (back to it later)
 
