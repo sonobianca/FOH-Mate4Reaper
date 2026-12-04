@@ -233,7 +233,11 @@ function perf_macro_delete(m)
   request_confirm(('Delete the macro "%s"?\n\nThe parameters stay where they are. The controls linked to it are left without one.'):format(m.name),
     function()
       for i, x in ipairs(PERF_MACROS) do if x == m then table.remove(PERF_MACROS, i); break end end
-      if PMAC.id == m.id then PMAC.win = false end
+      if PMAC.id == m.id then                                 -- the editor stays open: on another macro, or empty when there is none
+        PMAC.sel, PMAC.edit, PMAC.range, PMAC.msel, PMAC.lane = nil, nil, nil, nil, 1
+        PMAC.id = PERF_MACROS[1] and PERF_MACROS[1].id or nil
+        PMAC.nm_id = nil
+      end
       perf_save('Delete a macro')
     end, 'Delete')
 end
@@ -1977,8 +1981,13 @@ function draw_perf_macro()
   if vis then
     CONFIRM_HOST = 'perf_macro'                               -- a question asked here opens here, in front
     local m = perf_macro_find(PMAC.id)
-    if not m then
-      ig.TextDisabled(ctx, 'That macro is gone.')
+    if not m and PERF_MACROS[1] then m = PERF_MACROS[1]; PMAC.id, PMAC.lane, PMAC.sel, PMAC.edit, PMAC.nm_id = m.id, 1, nil, nil, nil end
+    if not m then                                             -- no macro at all: an empty editor
+      mframe_begin('top')
+      ig.TextDisabled(ctx, 'No macro yet.')
+      if ig.Button(ctx, 'New macro...') then perf_macro_new(true) end
+      mframe_end()
+      ig.TextDisabled(ctx, 'A macro is a position that turns several parameters at once, each along its own lane of regions and events.')
     else
       -- the macro's name: a box you can type in (saved at once, unless another macro has that name: then it is red and the last
       -- good name stays), and a list to pick the macro to edit, with "New macro..." on top
@@ -2005,6 +2014,16 @@ function draw_perf_macro()
       ig.SameLine(ctx, 0, 2)
       if ig.ArrowButton(ctx, '##mlist', ig.Dir_Down()) then ig.OpenPopup(ctx, 'perf_macro_list') end
       if ig.IsItemHovered(ctx) then ig.SetTooltip(ctx, 'The macros: pick the one to edit') end
+      ig.SameLine(ctx, 0, 8)                                      -- the trash: deletes this macro, after a question
+      do
+        local dh = math.floor(ig.GetFrameHeight(ctx))
+        local dx0, dy0 = ig.GetCursorScreenPos(ctx)
+        ig.InvisibleButton(ctx, '##mdelm', dh, dh)
+        local dhov = ig.IsItemHovered(ctx)
+        draw_icon(ig.GetWindowDrawList(ctx), dx0, dy0, dh, 'trash', true, dhov, true)
+        if dhov then ig.SetTooltip(ctx, 'Delete this macro (asks first). The parameters stay where they are.') end
+        if ig.IsItemClicked(ctx, 0) then perf_macro_delete(m) end
+      end
       if bigf then ig.PopFont(ctx) end
       if ig.BeginPopup(ctx, 'perf_macro_list') then
         if ig.Selectable(ctx, 'New macro...') then perf_macro_new(true) end
